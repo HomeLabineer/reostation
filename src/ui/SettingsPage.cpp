@@ -1,5 +1,6 @@
 #include "SettingsPage.h"
 #include "Async.h"
+#include "PinLock.h"
 #include "Theme.h"
 
 #include <QCheckBox>
@@ -15,6 +16,8 @@
 #include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
+#include <QTimer>
+#include <QApplication>
 #include <QVBoxLayout>
 
 using device::Field;
@@ -72,11 +75,36 @@ SettingsPage::SettingsPage(QWidget *program, QWidget *parent) : QWidget(parent),
     auto *right = new QVBoxLayout;
     right->addWidget(m_scroll, 1);
     right->addWidget(m_bar);
-    auto *all = new QHBoxLayout(this);
+    m_inside = new QWidget;
+    auto *all = new QHBoxLayout(m_inside);
     all->setContentsMargins(0, 0, 0, 0);
     all->setSpacing(14);
     all->addWidget(m_list);
     all->addLayout(right, 1);
+    m_lock = new PinLock;
+    m_lock->hide();
+    auto *outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->addWidget(m_inside);
+    outer->addWidget(m_lock);
+    connect(m_lock, &PinLock::opened, this, [this] {
+        m_lock->hide();
+        m_inside->show();
+        m_idle->start();
+        if (m_waiting)
+            load();
+    });
+    // Someone who walks away from an open settings page leaves it locked.
+    m_idle = new QTimer(this);
+    m_idle->setInterval(5 * 60 * 1000);
+    m_idle->setSingleShot(true);
+    connect(m_idle, &QTimer::timeout, this, [this] {
+        if (QApplication::activeModalWidget() || m_saving)
+            m_idle->start();
+        else
+            lock();
+    });
+    qApp->installEventFilter(this);
 
     m_program->setParent(this);
     m_program->hide();
@@ -94,9 +122,44 @@ SettingsPage::SettingsPage(QWidget *program, QWidget *parent) : QWidget(parent),
     });
 }
 
+void SettingsPage::setPin(const QString &sealed)
+{
+    m_pin = sealed;
+    m_lock->setSealed(sealed);
+    if (sealed.isEmpty()) {
+        m_idle->stop();
+        m_lock->hide();
+        m_inside->show();
+    } else if (isVisible()) {
+        m_idle->start();
+    }
+}
+
+bool SettingsPage::locked() const { return !m_pin.isEmpty() && m_inside->isHidden(); }
+
+void SettingsPage::lock()
+{
+    m_idle->stop();
+    if (m_pin.isEmpty())
+        return;
+    m_inside->hide();
+    m_lock->reset();
+    m_lock->show();
+    if (isVisible())
+        m_lock->setFocus();
+}
+
+bool SettingsPage::eventFilter(QObject *, QEvent *e)
+{
+    if (m_idle->isActive() && (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress || e->type() == QEvent::KeyPress || e->type() == QEvent::Wheel))
+        m_idle->start();
+    return false;
+}
+
 void SettingsPage::setDevice(const bc::Endpoint &ep, const QByteArray &cert, const QList<Camera> &cams)
 {
     m_ep = ep;
+    m_lock->setPassword(ep.password);
     m_cert = cert;
     m_cams = cams;
     m_changes.clear();
@@ -146,6 +209,11 @@ bool SettingsPage::leave()
 {
     if (m_saving)
         return false;
+    if (locked()) { // whoever can't open it can still go elsewhere; what was typed is dropped
+        m_changes.clear();
+        show(m_page);
+        return true;
+    }
     if (changes()
         && QMessageBox::question(this, tr("Leave without saving?"), tr("The changes you made here are not saved yet."),
                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Discard)
@@ -174,7 +242,8 @@ void SettingsPage::load()
     const int request = ++m_request;
     m_page = {};
     m_changes.clear();
-    m_loading = m_what != Program;
+    m_waiting = locked() && m_what != Program; // asks once it is opened
+    m_loading = m_what != Program && !m_waiting;
     updateBar();
     if (m_what == Program) {
         if (m_scroll->widget() != m_program) {
@@ -183,6 +252,8 @@ void SettingsPage::load()
         }
         return;
     }
+    if (m_waiting)
+        return;
     say(m_what == Recorder ? tr("Asking the recorder…") : tr("Asking the camera…"));
     int any = -1;
     for (const Camera &c : std::as_const(m_cams))

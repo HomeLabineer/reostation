@@ -310,7 +310,7 @@ PlaybackView::Pane *PlaybackView::addPane(const Camera &cam)
     p->cam = cam;
     p->view = new MpvWidget(MpvWidget::Mode::Recording, m_canvas);
     p->view->setMinimumSize(0, 0);
-    p->view->setTitle(cam.name);
+    p->view->setTitle(cam.name, cam.channel);
     p->view->installEventFilter(this);
     p->feed = new RecordingFeed(p->view);
     p->bar = new QWidget(p->view);

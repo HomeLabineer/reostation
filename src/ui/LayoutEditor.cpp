@@ -81,6 +81,30 @@ QRectF LayoutEditor::shaped(QRectF r, int edges) const
     return {edges & Qt::LeftEdge ? r.right() - w : r.left(), edges & Qt::TopEdge ? r.bottom() - h : r.top(), w, h};
 }
 
+// The same place and size the picture itself gives it, so one covers the other.
+QRectF LayoutEditor::labelOf(const Placement &t) const
+{
+    const QRect r = pixels(t.rect).toRect().adjusted(1, 1, -1, -1);
+    const QString text = fontMetrics().elidedText(m_names.value(t.channel), Qt::ElideRight, r.width() - 32);
+    const QSize s(fontMetrics().horizontalAdvance(text) + 16, fontMetrics().height() + 6);
+    return layouts::labelRect(r.size(), s, m_labels.value(t.channel)).translated(r.topLeft());
+}
+
+QRectF LayoutEditor::labelRect(int channel) const
+{
+    for (const Placement &t : m_tiles)
+        if (t.channel == channel)
+            return labelOf(t);
+    return {};
+}
+
+void LayoutEditor::setLabels(const QHash<int, QPointF> &l)
+{
+    m_labels = l;
+    update();
+    emit labelsChanged();
+}
+
 void LayoutEditor::setKeepShape(bool on)
 {
     m_keepShape = on;
@@ -134,6 +158,9 @@ void LayoutEditor::mousePressEvent(QMouseEvent *e)
         m_press = e->position();
         m_start = m_tiles.last().rect;
         m_edges = edgesAt(pixels(m_start), m_press);
+        const QRectF label = labelOf(m_tiles.last());
+        m_onLabel = label.contains(m_press);
+        m_labelStart = label.topLeft();
     }
     setFocus();
     update();
@@ -144,10 +171,34 @@ void LayoutEditor::mouseMoveEvent(QMouseEvent *e)
 {
     if (!m_down) {
         const int i = tileAt(e->position()), g = i < 0 ? 0 : edgesAt(pixels(m_tiles[i].rect), e->position());
+        if (i >= 0 && labelOf(m_tiles[i]).contains(e->position())) {
+            setCursor(Qt::OpenHandCursor);
+            return;
+        }
         const bool lr = g & (Qt::LeftEdge | Qt::RightEdge), tb = g & (Qt::TopEdge | Qt::BottomEdge);
         const bool falling = g == (Qt::LeftEdge | Qt::TopEdge) || g == (Qt::RightEdge | Qt::BottomEdge);
         setCursor(i < 0 ? Qt::ArrowCursor : lr && tb ? (falling ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor)
                   : lr ? Qt::SizeHorCursor : tb ? Qt::SizeVerCursor : Qt::SizeAllCursor);
+        return;
+    }
+    if (m_onLabel) {
+        const Placement &t = m_tiles.last();
+        const QRect r = pixels(t.rect).toRect().adjusted(1, 1, -1, -1);
+        const QSize s = labelOf(t).size().toSize();
+        const QPointF to = m_labelStart + e->position() - m_press - r.topLeft();
+        QPointF place = layouts::labelPlace(r.size(), s, to);
+        if (!(e->modifiers() & Qt::AltModifier))
+            for (double x : {0.0, 0.5, 1.0}) {
+                const QPoint line = layouts::labelRect(r.size(), s, {x, x}).topLeft();
+                if (qAbs(line.x() - to.x()) < kSnap)
+                    place.setX(x);
+                if (qAbs(line.y() - to.y()) < kSnap)
+                    place.setY(x);
+            }
+        m_labels[t.channel] = place;
+        setCursor(Qt::ClosedHandCursor);
+        update();
+        emit labelsChanged();
         return;
     }
     const double dx = (e->position().x() - m_press.x()) / width(), dy = (e->position().y() - m_press.y()) / height();
@@ -177,13 +228,18 @@ void LayoutEditor::mouseMoveEvent(QMouseEvent *e)
     emit changed();
 }
 
-void LayoutEditor::mouseReleaseEvent(QMouseEvent *) { m_down = false; }
+void LayoutEditor::mouseReleaseEvent(QMouseEvent *) { m_down = m_onLabel = false; }
 
 void LayoutEditor::keyPressEvent(QKeyEvent *e)
 {
     const QPointF d = e->key() == Qt::Key_Left ? QPointF(-0.01, 0) : e->key() == Qt::Key_Right ? QPointF(0.01, 0)
                       : e->key() == Qt::Key_Up ? QPointF(0, -0.01) : e->key() == Qt::Key_Down ? QPointF(0, 0.01) : QPointF();
-    if (!d.isNull() && m_hasSelection) {
+    if (!d.isNull() && m_hasSelection && e->modifiers() & Qt::ControlModifier) {
+        QPointF &l = m_labels[m_tiles.last().channel];
+        l = {qBound(0.0, l.x() + 2 * d.x(), 1.0), qBound(0.0, l.y() + 2 * d.y(), 1.0)};
+        update();
+        emit labelsChanged();
+    } else if (!d.isNull() && m_hasSelection) {
         QRectF r = m_tiles.last().rect;
         if (e->modifiers() & Qt::ShiftModifier)
             r.setSize({r.width() + d.x(), r.height() + d.y()});
@@ -216,12 +272,11 @@ void LayoutEditor::paintEvent(QPaintEvent *)
             for (const QPointF &c : {r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()})
                 p.drawRect(QRectF(c.x() - 5, c.y() - 5, 10, 10));
         }
-        const QString name = m_names.value(m_tiles[i].channel);
-        const QRectF label = QRectF(0, 0, p.fontMetrics().horizontalAdvance(name) + 20, p.fontMetrics().height() + 10);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0, 0, 0, 180));
-        p.drawRoundedRect(label.translated(r.center() - label.center()), 4, 4);
+        const QRectF label = labelOf(m_tiles[i]);
+        p.setPen(QPen(line, 1.5));
+        p.setBrush(QColor(0, 0, 0, 200));
+        p.drawRoundedRect(label, 4, 4);
         p.setPen(Qt::white);
-        p.drawText(label.translated(r.center() - label.center()), Qt::AlignCenter, name);
+        p.drawText(label, Qt::AlignCenter, fontMetrics().elidedText(m_names.value(m_tiles[i].channel), Qt::ElideRight, int(label.width()) - 14));
     }
 }

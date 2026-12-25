@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <functional>
 
+class AboutPage;
 class CameraList;
 class CutPage;
 class LiveView;
@@ -33,6 +34,7 @@ public:
     void showPlayback(int channel);
     void showRecorder();
     void showSettings();
+    void showAbout();
     SettingsPage *settingsPage() const { return m_setup; }
     void openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void showCut();
@@ -60,6 +62,8 @@ private:
     void updateList();
     QWidget *programSettings();
     bool leaveSettings();
+    void redrawNames();
+    void askForPin(const std::function<void(const QString &)> &keep);
     void setBoxes(bool on);
 
     Settings m_settings;
@@ -73,7 +77,8 @@ private:
     CutPage *m_cut;
     SettingsPage *m_setup;
     QLabel *m_folder, *m_device;
-    QToolButton *m_setupButton;
+    QToolButton *m_setupButton, *m_aboutButton;
+    AboutPage *m_about;
     QByteArray m_certificate;
     RecorderMonitor *m_monitor;
     CameraList *m_list;

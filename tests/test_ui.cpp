@@ -1,5 +1,8 @@
 #include "CutLanes.h"
 #include "LayoutEditor.h"
+#include "PinLock.h"
+#include <QLineEdit>
+#include <QTemporaryDir>
 #include "SaveDialog.h"
 #include "Timeline.h"
 #include <QSignalSpy>
@@ -11,6 +14,74 @@ class TestUi : public QObject
     Q_OBJECT
     const QDate day{2025, 3, 12};
 private slots:
+    void labelsStayInTheirCorner()
+    {
+        const QSize label(100, 20);
+        for (const QSize &s : {QSize(400, 200), QSize(1600, 900)}) {
+            QCOMPARE(layouts::labelRect(s, label, {0, 0}).topLeft(), QPoint(8, 8));
+            const QRect r = layouts::labelRect(s, label, {1, 1});
+            QCOMPARE(s.width() - r.x() - 100, 8);
+            QCOMPARE(s.height() - r.y() - 20, 8);
+            QCOMPARE(layouts::labelRect(s, label, layouts::labelPlace(s, label, {60, 90})).topLeft(), QPoint(60, 90));
+        }
+        QCOMPARE(layouts::labelRect({50, 10}, label, {1, 1}).topLeft(), QPoint(8, 8)); // no room at all
+        QTemporaryDir dir;
+        layouts::State s;
+        s.labels[3] = {0.25, 1};
+        QVERIFY(s.save(dir.filePath("l.json")));
+        QCOMPARE(layouts::State::load(dir.filePath("l.json")).labels, s.labels);
+    }
+    void labelsCanBeDragged()
+    {
+        LayoutEditor e;
+        e.resize(1000, 500);
+        e.setNames({{1, "Porch"}, {2, "Drive"}});
+        e.setTiles({{1, QRectF(0, 0, 0.5, 0.5)}, {2, QRectF(0.5, 0, 0.5, 0.5)}});
+        const auto before = e.tiles();
+        QSignalSpy moved(&e, &LayoutEditor::labelsChanged);
+        const auto drag = [&](int ch, QPointF by, Qt::KeyboardModifiers m = {}) {
+            const QPointF a = e.labelRect(ch).center(), b = a + by;
+            QTest::mousePress(&e, Qt::LeftButton, m, a.toPoint());
+            QMouseEvent move(QEvent::MouseMove, b, e.mapToGlobal(b), Qt::NoButton, Qt::LeftButton, m);
+            QCoreApplication::sendEvent(&e, &move);
+            QTest::mouseRelease(&e, Qt::LeftButton, m, b.toPoint());
+        };
+        drag(2, {900, 900}); // stops at its own picture's corner
+        QCOMPARE(e.labels().value(2), QPointF(1, 1));
+        QVERIFY(QRectF(500, 0, 500, 250).contains(e.labelRect(2)));
+        drag(1, {30, 40}, Qt::AltModifier);
+        QVERIFY(qAbs(e.labelRect(1).x() - 39) < 2 && qAbs(e.labelRect(1).y() - 49) < 2);
+        drag(1, {-25, -35}); // near the corner again: snaps to it
+        QCOMPARE(e.labels().value(1), QPointF(0, 0));
+        QCOMPARE(moved.size(), 3);
+        for (const Placement &p : before)
+            QVERIFY(e.tiles().contains(p)); // the cameras stayed
+    }
+    void pinOpensTheSettings()
+    {
+        QVERIFY(pin::valid("1234") && !pin::valid("123") && !pin::valid("12a4") && !pin::valid("1234567890123"));
+        const QString s = pin::seal("4711");
+        QVERIFY(!s.contains("4711") && s != pin::seal("4711"));
+        QVERIFY(pin::fits("4711", s) && !pin::fits("4712", s) && !pin::fits("", s) && !pin::fits("4711", ""));
+        PinLock l;
+        l.setSealed(s);
+        l.setPassword("recorder");
+        QSignalSpy open(&l, &PinLock::opened);
+        auto *e = l.findChild<QLineEdit *>();
+        const auto type = [&](const char *t) { e->setText(t); QTest::keyClick(e, Qt::Key_Return); };
+        type("");
+        type("0000");
+        QCOMPARE(open.size(), 0);
+        type("4711");
+        type("recorder");
+        QCOMPARE(open.size(), 2);
+        for (int i = 0; i < 5; ++i)
+            type("0000");
+        QVERIFY(!e->isEnabled()); // has to wait now
+        l.reset();
+        type("4711");
+        QCOMPARE(open.size(), 2);
+    }
     void lanesFoldAndDrag()
     {
         Edit e({0, 60000}, {10000, 50000}, Edit::All);

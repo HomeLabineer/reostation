@@ -242,12 +242,12 @@ void CutPage::addPane(const Footage &f)
     p->footage = f;
     p->view = new MpvWidget(MpvWidget::Mode::File, m_stage);
     p->view->setMinimumSize(0, 0); // small tiles must keep to their place
-    p->view->setTitle(m_panes.isEmpty() ? QString() : f.name);
+    p->view->setTitle(m_panes.isEmpty() ? QString() : f.name, f.channel);
     p->view->setMessage(tr("Fetching the footage in Clear…"));
     p->view->setCovered(true);
     m_panes << p;
     if (m_panes.size() == 2)
-        m_panes.first()->view->setTitle(m_panes.first()->footage.name);
+        m_panes.first()->view->setTitle(m_panes.first()->footage.name, m_panes.first()->footage.channel);
     connect(p->view, &MpvWidget::clicked, this, [this] { setFocus(); setPlaying(!isPlaying()); });
     connect(p->view, &MpvWidget::started, this, [this, p] {
         if (p->loaded)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(porchlight VERSION 0.4.0 LANGUAGES CXX)
+project(porchlight VERSION 0.5.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,7 +51,7 @@ if(UI_SOURCES)
     install(FILES packaging/icon-${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps
             RENAME io.github.homelabineer.Porchlight.png)
   endforeach()
-  qt_add_resources(porchlight icons PREFIX / FILES ${ICONS} packaging/arrow-light.png packaging/arrow-dark.png packaging/check.png)
+  qt_add_resources(porchlight icons PREFIX / FILES ${ICONS} packaging/arrow-light.png packaging/arrow-dark.png packaging/check.png THIRD_PARTY.md)
 endif()
 
 enable_testing()
@@ -59,7 +59,7 @@ add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE porchlight_core Qt6::Test PkgConfig::AV)
 add_test(NAME core COMMAND test_core)
 
-add_executable(test_ui tests/test_ui.cpp src/ui/Layouts.cpp src/ui/LayoutEditor.cpp src/ui/LayoutEditor.h src/ui/Timeline.cpp src/ui/Timeline.h src/ui/SaveDialog.cpp src/ui/SaveDialog.h
+add_executable(test_ui tests/test_ui.cpp src/ui/Layouts.cpp src/ui/PinLock.cpp src/ui/PinLock.h src/ui/LayoutEditor.cpp src/ui/LayoutEditor.h src/ui/Timeline.cpp src/ui/Timeline.h src/ui/SaveDialog.cpp src/ui/SaveDialog.h
   src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h)
 target_include_directories(test_ui PRIVATE src/ui)
 target_link_libraries(test_ui PRIVATE porchlight_core Qt6::Widgets Qt6::Test)

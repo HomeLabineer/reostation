@@ -10,6 +10,8 @@ Not affiliated with Reolink.
 
 - Live view with sound, one camera at a time; double-click a camera to fill the page
 - Layouts: fitted to each camera's shape, even grid, one large, two large, or your own with every camera's size and position set by hand
+- Camera names on the pictures: on or off, and dragged where you want them while customising a layout
+- An optional PIN in front of the settings
 - Open one camera for Clear (full quality) or Fluent (lighter) video, and scroll to zoom, drag to look around. Several cameras together always use Fluent
 - Recordings by day, on a timeline you can zoom, with sound and 0.25x to 16x speed
 - Recordings from several cameras side by side, kept at the same moment, with everyone's sound together or each camera muted on its own

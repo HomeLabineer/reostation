@@ -2,6 +2,7 @@
 #pragma once
 #include <QHash>
 #include <QList>
+#include <QRect>
 #include <QRectF>
 #include <QString>
 
@@ -19,6 +20,11 @@ struct Layout {
 
 namespace layouts {
 
+// Where a camera's label sits, as a share of the room it has: 0,0 top left, 1,1 bottom right.
+// So it stays in its corner whatever size the picture has.
+QRect labelRect(const QSize &picture, const QSize &label, const QPointF &place);
+QPointF labelPlace(const QSize &picture, const QSize &label, const QPointF &topLeft);
+
 enum class Preset { Fitted, Grid, OneLarge, TwoLarge };
 QString key(Preset p);
 
@@ -31,6 +37,7 @@ struct State {
     QList<int> order;
     bool singleClear = true; // full quality when one camera fills the page; layouts are always light
     QHash<int, double> shapes;
+    QHash<int, QPointF> labels; // by camera, the same in every layout; missing is top left
     QList<Layout> custom;
 
     const Layout *find(const QString &name) const;

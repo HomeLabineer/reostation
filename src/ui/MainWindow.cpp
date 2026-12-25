@@ -1,10 +1,12 @@
 #include "MainWindow.h"
+#include "AboutPage.h"
 #include "Async.h"
 #include "CameraList.h"
 #include "CutPage.h"
 #include "CutSave.h"
 #include "LiveView.h"
 #include "MpvWidget.h"
+#include "PinLock.h"
 #include "PlaybackView.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
@@ -161,6 +163,16 @@ MainWindow::MainWindow()
     m_setupButton->setIconSize({18, 18});
     m_setupButton->setFocusPolicy(Qt::TabFocus);
     connect(m_setupButton, &QToolButton::clicked, this, &MainWindow::showSettings);
+    m_about = new AboutPage;
+    m_pages->addWidget(m_about);
+    m_aboutButton = new QToolButton;
+    m_aboutButton->setIcon(theme::icon(QStringLiteral("about")));
+    m_aboutButton->setToolTip(tr("About Porchlight"));
+    m_aboutButton->setAccessibleName(m_aboutButton->toolTip());
+    m_aboutButton->setCheckable(true);
+    m_aboutButton->setIconSize({18, 18});
+    m_aboutButton->setFocusPolicy(Qt::TabFocus);
+    connect(m_aboutButton, &QToolButton::clicked, this, &MainWindow::showAbout);
     m_look = new QAction(tr("Light or dark"), this);
     auto *themes = new QMenu(this);
     auto *group = new QActionGroup(this);
@@ -206,6 +218,7 @@ MainWindow::MainWindow()
     foot->setContentsMargins(0, 4, 0, 0);
     foot->addWidget(m_setupButton);
     foot->addStretch();
+    foot->addWidget(m_aboutButton);
     box->addLayout(foot);
 
     auto *middle = new QWidget;
@@ -303,6 +316,9 @@ MainWindow::MainWindow()
     }
     m_setup = new SettingsPage(programSettings());
     m_pages->addWidget(m_setup);
+    m_setup->setPin(m_settings.pin);
+    m_setup->lock();
+    connect(m_live, &LiveView::labelsMoved, this, &MainWindow::redrawNames);
     connect(m_setup, &SettingsPage::message, this, [this](const QString &t) { note(t); });
     connect(m_setup, &SettingsPage::renamed, this, [this](int channel, const QString &name) {
         for (Camera &c : m_cams)
@@ -390,6 +406,26 @@ QWidget *MainWindow::programSettings()
     auto *note = label(tr("Porchlight's own labels. The ones the cameras write into the picture are in each camera's settings."), "muted");
     note->setWordWrap(true);
     pictures->addWidget(note);
+    auto *lock = card(tr("PIN for the settings"));
+    auto *state = label({}, "muted");
+    auto *set = row(lock, state, {});
+    auto *remove = new QPushButton(tr("Remove PIN"));
+    qobject_cast<QHBoxLayout *>(lock->itemAt(lock->count() - 1)->layout())->insertWidget(1, remove);
+    const auto tell = [=, this] {
+        const bool on = !m_settings.pin.isEmpty();
+        state->setText(on ? tr("Asked for every time the settings are opened, and after five minutes without use.") : tr("Off. Anyone at this computer can change the settings."));
+        set->setText(on ? tr("Change PIN…") : tr("Set PIN…"));
+        remove->setVisible(on);
+    };
+    tell();
+    const auto keep = [=, this](const QString &sealed) {
+        m_settings.pin = sealed;
+        m_settings.save();
+        m_setup->setPin(sealed);
+        tell();
+    };
+    connect(set, &QPushButton::clicked, this, [=, this] { askForPin(keep); });
+    connect(remove, &QPushButton::clicked, this, [=] { keep({}); });
     all->addStretch();
     return body;
 }
@@ -409,6 +445,11 @@ void MainWindow::setNames(bool on)
 {
     m_settings.names = MpvWidget::titles = on;
     m_names->setChecked(on);
+    redrawNames();
+}
+
+void MainWindow::redrawNames()
+{
     for (auto *v : findChildren<MpvWidget *>())
         for (auto *w : v->findChildren<QWidget *>())
             w->update();
@@ -432,6 +473,7 @@ void MainWindow::updateList()
     m_card->setChecked(page == m_recorder);
     m_cutButton->setChecked(page == m_cut);
     m_setupButton->setChecked(page == m_setup);
+    m_aboutButton->setChecked(page == m_about);
     m_cutButton->setVisible(m_cut->isOpen() || CutPage::hasSaved()); // new cuts start in Recordings
     m_list->setPicking(page == m_playback);
     m_list->setSelected(page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
@@ -527,6 +569,39 @@ void MainWindow::start()
     }, [this](const QString &p) { connectTo(m_settings, p, false); }, [this](const QString &e) { askForDevice(e); });
 }
 
+void MainWindow::askForPin(const std::function<void(const QString &)> &keep)
+{
+    auto *d = new QDialog(this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setWindowTitle(tr("PIN for the settings"));
+    auto *form = new QFormLayout(d);
+    auto *one = new QLineEdit, *two = new QLineEdit;
+    for (QLineEdit *e : {one, two}) {
+        e->setEchoMode(QLineEdit::Password);
+        e->setMaxLength(pin::Longest);
+        e->setMinimumWidth(220);
+    }
+    form->addRow(tr("&New PIN"), one);
+    form->addRow(tr("&Again"), two);
+    auto *hint = new QLabel(tr("%1 to %2 digits. The recorder's password opens the settings too, in case you forget it.").arg(pin::Shortest).arg(pin::Longest));
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto *b = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    auto *go = b->addButton(tr("Set PIN"), QDialogButtonBox::AcceptRole);
+    go->setEnabled(false);
+    go->setDefault(true);
+    form->addRow(b);
+    const auto look = [=] { go->setEnabled(pin::valid(one->text()) && one->text() == two->text()); };
+    connect(one, &QLineEdit::textChanged, d, look);
+    connect(two, &QLineEdit::textChanged, d, look);
+    connect(b, &QDialogButtonBox::rejected, d, &QDialog::reject);
+    connect(b, &QDialogButtonBox::accepted, d, [=] {
+        keep(pin::seal(one->text()));
+        d->accept();
+    });
+    d->open();
+}
+
 void MainWindow::askForDevice(const QString &problem)
 {
     m_error = problem;
@@ -589,8 +664,10 @@ void MainWindow::connectTo(const Settings &s, const QString &password, bool reme
         return f;
     }, [=, this](const Found &f) {
         m_error.clear();
+        const QString pin = m_settings.pin;
         m_settings = s;
-        m_settings.names = MpvWidget::titles; // may have changed while connecting
+        m_settings.names = MpvWidget::titles; // these may have changed while connecting
+        m_settings.pin = pin;
         m_settings.certificate = f.cert;
         m_settings.save();
         m_ep = ep;
@@ -699,15 +776,31 @@ void MainWindow::showSettings()
     if (m_pages->currentWidget() != m_setup) {
         m_pages->setCurrentWidget(m_setup);
         const int open = m_live->maximised();
+        m_setup->lock();
         m_setup->open(open >= 0 ? open : SettingsPage::Program);
     }
     updateList();
 }
 
+void MainWindow::showAbout()
+{
+    if (!leaveSettings())
+        return;
+    m_cut->leave();
+    m_live->setActive(false);
+    m_playback->leave();
+    m_pages->setCurrentWidget(m_about);
+    updateList();
+}
+
 bool MainWindow::leaveSettings()
 {
-    if (m_pages->currentWidget() != m_setup || m_setup->leave())
+    if (m_pages->currentWidget() != m_setup)
         return true;
+    if (m_setup->leave()) {
+        m_setup->lock();
+        return true;
+    }
     updateList(); // the button just pressed goes back up
     return false;
 }

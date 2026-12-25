@@ -1,4 +1,5 @@
 #include "MpvWidget.h"
+#include "Layouts.h"
 #include "Timeline.h"
 
 #include <QFontMetrics>
@@ -19,6 +20,7 @@ class Overlay : public QWidget
 public:
     explicit Overlay(QWidget *parent) : QWidget(parent) { setAttribute(Qt::WA_TransparentForMouseEvents); }
     QString title, message, zoom;
+    int channel = -1;
     QList<Box> boxes;
     bool covered = false;
 
@@ -52,7 +54,7 @@ protected:
             const QFontMetrics fm(p.font());
             const QString t = fm.elidedText(text, Qt::ElideRight, width() - 32);
             const int w = fm.horizontalAdvance(t) + 16, h = fm.height() + 6;
-            const QRect r(centred ? (width() - w) / 2 : 8, centred ? (height() - h) / 2 : 8, w, h);
+            const QRect r = centred ? QRect((width() - w) / 2, (height() - h) / 2, w, h) : layouts::labelRect(size(), {w, h}, MpvWidget::titlePlaces.value(channel));
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(0, 0, 0, 160));
             p.drawRoundedRect(r, 4, 4);
@@ -185,8 +187,9 @@ MpvWidget::~MpvWidget()
     mpv_terminate_destroy(m_mpv);
 }
 
-void MpvWidget::setTitle(const QString &t)
+void MpvWidget::setTitle(const QString &t, int channel)
 {
+    static_cast<Overlay *>(m_overlay)->channel = channel;
     static_cast<Overlay *>(m_overlay)->title = t;
     m_overlay->update();
 }

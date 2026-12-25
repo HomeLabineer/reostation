@@ -141,6 +141,20 @@ QList<Placement> arrange(Preset preset, const QList<int> &channels, const QHash<
     return out;
 }
 
+static constexpr int kLabelGap = 8;
+
+QRect labelRect(const QSize &picture, const QSize &label, const QPointF &place)
+{
+    const auto at = [](int room, double share) { return kLabelGap + qRound(qMax(0, room - 2 * kLabelGap) * share); };
+    return {QPoint(at(picture.width() - label.width(), place.x()), at(picture.height() - label.height(), place.y())), label};
+}
+
+QPointF labelPlace(const QSize &picture, const QSize &label, const QPointF &topLeft)
+{
+    const auto share = [](int room, double at) { return room <= 2 * kLabelGap ? 0.0 : qBound(0.0, (at - kLabelGap) / (room - 2 * kLabelGap), 1.0); };
+    return {share(picture.width() - label.width(), topLeft.x()), share(picture.height() - label.height(), topLeft.y())};
+}
+
 const Layout *State::find(const QString &name) const
 {
     for (const Layout &l : custom)
@@ -173,6 +187,9 @@ State State::load(const QString &path)
     const QJsonObject shapes = o.value("shapes").toObject();
     for (auto it = shapes.begin(); it != shapes.end(); ++it)
         s.shapes[it.key().toInt()] = it.value().toDouble(16.0 / 9);
+    const QJsonObject labels = o.value("labels").toObject();
+    for (auto it = labels.begin(); it != labels.end(); ++it)
+        s.labels[it.key().toInt()] = {qBound(0.0, it->toObject().value("x").toDouble(), 1.0), qBound(0.0, it->toObject().value("y").toDouble(), 1.0)};
     for (const auto &v : o.value("custom").toArray()) {
         Layout l{v.toObject().value("name").toString(), {}, v.toObject().value("shape").toDouble()};
         if (l.shape < 0.1 || l.shape > 10)
@@ -195,7 +212,9 @@ bool State::save(const QString &path) const
     QJsonArray orderJson, customJson;
     for (int c : order)
         orderJson << c;
-    QJsonObject shapesJson;
+    QJsonObject shapesJson, labelsJson;
+    for (auto it = labels.begin(); it != labels.end(); ++it)
+        labelsJson[QString::number(it.key())] = QJsonObject{{"x", it->x()}, {"y", it->y()}};
     for (auto it = shapes.begin(); it != shapes.end(); ++it)
         shapesJson[QString::number(it.key())] = it.value();
     for (const Layout &l : custom) {
@@ -208,7 +227,7 @@ bool State::save(const QString &path) const
     QSaveFile f(path);
     return f.open(QIODevice::WriteOnly)
         && f.write(QJsonDocument(QJsonObject{{"current", current}, {"singleClear", singleClear}, {"order", orderJson},
-                                             {"shapes", shapesJson}, {"custom", customJson}}).toJson()) > 0
+                                             {"shapes", shapesJson}, {"labels", labelsJson}, {"custom", customJson}}).toJson()) > 0
         && f.commit();
 }
 

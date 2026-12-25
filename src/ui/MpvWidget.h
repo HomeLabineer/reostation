@@ -2,6 +2,7 @@
 #pragma once
 #include "Boxes.h"
 #include "ByteQueue.h"
+#include <QHash>
 #include <QMutex>
 #include <QOpenGLWidget>
 #include <memory>
@@ -43,7 +44,8 @@ public:
     // Where a point of the picture (0..1 each way) currently appears in the widget.
     QPointF pictureToWidget(const QPointF &p) const;
 
-    void setTitle(const QString &t);
+    void setTitle(const QString &t, int channel);
+    static inline QHash<int, QPointF> titlePlaces; // see layouts::labelRect; call update() like for titles
     static inline bool titles = true; // call update() on what is on screen after a change
     bool titleShown() const; // always while there is a message, or nobody knows which camera it is about
     void setBoxes(const QList<Box> &b);

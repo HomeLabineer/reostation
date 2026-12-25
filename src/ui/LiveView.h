@@ -50,6 +50,7 @@ signals:
     void boxesChanged(bool on);
     void fullScreenRequested();
     void message(const QString &text);
+    void labelsMoved(); // MpvWidget::titlePlaces is different now
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -69,6 +70,7 @@ private:
     void updateBar();
     void updateTileBar(Tile &t);
     void updateEditPanel();
+    void showLabels(const QHash<int, QPointF> &places);
     void makeLarge(int channel);
     void save();
 
@@ -77,6 +79,8 @@ private:
     layouts::State m_state;
     int m_single = -1, m_sound = -1;
     double m_editShape = 0;
+    QList<Placement> m_editFrom; // as it was before editing
+    QString m_editName;
     bool m_active = false, m_filling = false, m_boxes = false;
 
     QWidget *m_canvas, *m_bar, *m_editPanel;
@@ -86,7 +90,7 @@ private:
     QToolButton *m_full;
     QWidget *m_quality;
     QLineEdit *m_name;
-    QToolButton *m_add, *m_remove, *m_saveButton;
+    QToolButton *m_add, *m_remove, *m_saveButton, *m_resetLabels;
     QCheckBox *m_keepShape;
     QList<QDoubleSpinBox *> m_numbers;
     QLabel *m_hint;

@@ -44,6 +44,7 @@ static QString stateFile()
 LiveView::LiveView(QWidget *parent) : QWidget(parent)
 {
     m_state = layouts::State::load(stateFile());
+    MpvWidget::titlePlaces = m_state.labels;
     const auto button = [this](const QString &text, const QString &tip) {
         auto *b = new QToolButton;
         b->setText(text);
@@ -149,6 +150,8 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     row1->addWidget(m_add);
     m_remove = button(tr("Remove"), tr("Take the selected camera out of this layout (Delete)"));
     row1->addWidget(m_remove);
+    m_resetLabels = button(tr("Reset labels"), tr("Put every camera's name back at the top left"));
+    row1->addWidget(m_resetLabels);
     row1->addStretch();
     m_keepShape = new QCheckBox(tr("Keep camera shape"));
     m_keepShape->setToolTip(tr("Avoids black bars around the picture"));
@@ -172,7 +175,7 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
         });
     }
     row2->addStretch();
-    m_hint = new QLabel(tr("Drag to move, drag an edge to resize. Alt turns snapping off."));
+    m_hint = new QLabel(tr("Drag cameras, their edges or their labels. Alt turns snapping off."));
     row2->addWidget(m_hint);
     panel->addLayout(row1);
     panel->addLayout(row2);
@@ -193,6 +196,8 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
         sync();
         updateEditPanel();
     });
+    connect(m_editor, &LayoutEditor::labelsChanged, this, [this] { showLabels(m_editor->labels()); });
+    connect(m_resetLabels, &QToolButton::clicked, this, [this] { m_editor->setLabels({}); });
     connect(m_remove, &QToolButton::clicked, m_editor, &LayoutEditor::removeSelected);
     connect(m_keepShape, &QCheckBox::toggled, m_editor, &LayoutEditor::setKeepShape);
 
@@ -254,7 +259,7 @@ void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams)
         t->cam = c;
         t->view = new MpvWidget(MpvWidget::Mode::Live, m_canvas);
         t->view->setMinimumSize(0, 0);
-        t->view->setTitle(c.name);
+        t->view->setTitle(c.name, c.channel);
         t->view->installEventFilter(this);
         t->feed = new RecordingFeed(t->view);
         t->retry = new QTimer(t->view);
@@ -632,11 +637,14 @@ void LiveView::edit()
     const QRect before = page(); // the editing tools take room, but must not change the proportions
     m_editShape = double(before.width()) / qMax(1, before.height());
     m_name->setText(m_state.current.startsWith(kCustom) ? m_state.current.mid(kCustom.size()) : freeName());
+    m_editName = m_name->text();
+    m_editFrom = from;
     m_editPanel->show();
     m_editor->show();
     layout()->activate();
     m_editor->setGeometry(page());
     m_editor->setTiles(from);
+    m_editor->setLabels(m_state.labels);
     m_editor->setFocus();
     sync();
 }
@@ -673,14 +681,34 @@ QString LiveView::freeName() const
     return name;
 }
 
+void LiveView::showLabels(const QHash<int, QPointF> &places)
+{
+    if (MpvWidget::titlePlaces == places)
+        return;
+    MpvWidget::titlePlaces = places;
+    emit labelsMoved();
+}
+
 bool LiveView::saveEdit(const QString &wanted)
 {
     const QString name = wanted.trimmed().isEmpty() ? freeName() : wanted.trimmed();
     if (m_editor->isHidden())
         return false;
+    // Labels belong to the cameras, so moving only those needs no layout of its own.
+    const auto sorted = [](QList<Placement> l) {
+        std::sort(l.begin(), l.end(), [](const Placement &a, const Placement &b) { return a.channel < b.channel; });
+        return l;
+    };
+    if (m_editor->labels() != m_state.labels && name == m_editName && sorted(m_editor->tiles()) == sorted(m_editFrom)) {
+        m_state.labels = m_editor->labels();
+        save();
+        cancelEdit();
+        return true;
+    }
     if (m_state.find(name) && m_state.current != kCustom + name
         && QMessageBox::question(this, tr("Replace layout"), tr("There already is a layout called “%1”. Replace it?").arg(name)) != QMessageBox::Yes)
         return false;
+    m_state.labels = m_editor->labels();
     m_state.put({name, m_editor->tiles(), m_editShape});
     setLayoutKey(kCustom + name);
     return true;
@@ -692,5 +720,6 @@ void LiveView::cancelEdit()
         return;
     m_editor->hide();
     m_editPanel->hide();
+    showLabels(m_state.labels); // as saved
     sync();
 }
