@@ -1,0 +1,597 @@
+#include "LiveView.h"
+#include "LayoutEditor.h"
+#include "MpvWidget.h"
+
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QStandardPaths>
+#include <QTimer>
+#include <QToolButton>
+#include <QUrl>
+#include <QVBoxLayout>
+
+using layouts::Preset;
+
+static const QString kCustom = QStringLiteral("custom:");
+
+struct LiveView::Tile {
+    Camera cam;
+    MpvWidget *view = nullptr;
+    QWidget *bar = nullptr;
+    QToolButton *speaker = nullptr, *large = nullptr;
+    QTimer *retry = nullptr;
+    int failures = 0;
+    Stream stream = Stream::None;
+};
+
+static QString stateFile()
+{
+    return LiveView::statePath.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/porchlight/layouts.json")
+        : LiveView::statePath;
+}
+
+LiveView::LiveView(QWidget *parent) : QWidget(parent)
+{
+    m_state = layouts::State::load(stateFile());
+    const auto button = [this](const QString &text, const QString &tip) {
+        auto *b = new QToolButton;
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setMinimumHeight(30);
+        return b;
+    };
+
+    m_bar = new QWidget;
+    auto *bar = new QHBoxLayout(m_bar);
+    bar->setContentsMargins(0, 0, 0, 0);
+    m_layouts = new QComboBox;
+    m_layouts->setAccessibleName(tr("Layout"));
+    m_layouts->setMinimumWidth(190);
+    connect(m_layouts, &QComboBox::activated, this, [this] { setLayoutKey(m_layouts->currentData().toString()); });
+    bar->addWidget(m_layouts);
+    m_edit = button(tr("Customise…"), tr("Set every camera's size and position yourself"));
+    connect(m_edit, &QToolButton::clicked, this, &LiveView::edit);
+    bar->addWidget(m_edit);
+    m_delete = button(tr("Delete layout"), tr("Remove this layout of yours"));
+    connect(m_delete, &QToolButton::clicked, this, [this] {
+        const QString name = m_state.current.mid(kCustom.size());
+        if (QMessageBox::question(this, tr("Delete layout"), tr("Delete the layout “%1”?").arg(name)) != QMessageBox::Yes)
+            return;
+        m_state.custom.removeIf([&](const Layout &l) { return l.name == name; });
+        setLayoutKey(layouts::key(Preset::Fitted));
+    });
+    bar->addWidget(m_delete);
+    bar->addStretch();
+    m_quiet = button(tr("Sound off"), tr("Stop listening"));
+    connect(m_quiet, &QToolButton::clicked, this, [this] { setSound(-1); });
+    bar->addWidget(m_quiet);
+    m_fluent = button(tr("Fluent"), tr("Lighter video"));
+    m_clear = button(tr("Clear"), tr("Full quality"));
+    auto *group = new QButtonGroup(this);
+    for (auto *b : {m_fluent, m_clear}) {
+        b->setCheckable(true);
+        group->addButton(b);
+        bar->addWidget(b);
+    }
+    connect(m_fluent, &QToolButton::clicked, this, [this] { setClear(false); });
+    connect(m_clear, &QToolButton::clicked, this, [this] { setClear(true); });
+
+    m_editPanel = new QWidget;
+    auto *panel = new QVBoxLayout(m_editPanel);
+    panel->setContentsMargins(0, 0, 0, 0);
+    auto *row1 = new QHBoxLayout, *row2 = new QHBoxLayout;
+    m_name = new QLineEdit;
+    m_name->setPlaceholderText(tr("Layout name"));
+    m_name->setAccessibleName(tr("Layout name"));
+    m_name->setMaximumWidth(240);
+    row1->addWidget(m_name);
+    m_saveButton = button(tr("Save layout"), tr("Keep it under this name"));
+    connect(m_saveButton, &QToolButton::clicked, this, [this] { saveEdit(m_name->text()); });
+    connect(m_name, &QLineEdit::returnPressed, m_saveButton, &QToolButton::click);
+    connect(m_name, &QLineEdit::textChanged, this, [this](const QString &t) { m_saveButton->setEnabled(!t.trimmed().isEmpty()); });
+    row1->addWidget(m_saveButton);
+    auto *cancel = button(tr("Cancel"), tr("Leave the layout as it was (Esc)"));
+    connect(cancel, &QToolButton::clicked, this, &LiveView::cancelEdit);
+    row1->addWidget(cancel);
+    row1->addSpacing(12);
+    m_add = button(tr("Add camera"), tr("Put another camera in this layout"));
+    m_add->setPopupMode(QToolButton::InstantPopup);
+    m_add->setMenu(new QMenu(m_add));
+    row1->addWidget(m_add);
+    m_remove = button(tr("Remove"), tr("Take the selected camera out of this layout (Delete)"));
+    row1->addWidget(m_remove);
+    row1->addStretch();
+    m_keepShape = new QCheckBox(tr("Keep camera shape"));
+    m_keepShape->setToolTip(tr("Avoids black bars around the picture"));
+    m_keepShape->setChecked(true);
+    row2->addWidget(m_keepShape);
+    row2->addSpacing(12);
+    for (const QString &t : {tr("Left"), tr("Top"), tr("Width"), tr("Height")}) {
+        auto *n = new QDoubleSpinBox;
+        n->setRange(0, 100);
+        n->setDecimals(1);
+        n->setSuffix(QStringLiteral(" %"));
+        n->setAccessibleName(t);
+        n->setKeyboardTracking(false);
+        row2->addWidget(new QLabel(t));
+        row2->addWidget(n);
+        m_numbers << n;
+        connect(n, &QDoubleSpinBox::valueChanged, this, [this] {
+            if (!m_filling)
+                m_editor->setSelectedRect({m_numbers[0]->value() / 100, m_numbers[1]->value() / 100, m_numbers[2]->value() / 100, m_numbers[3]->value() / 100});
+        });
+    }
+    row2->addStretch();
+    m_hint = new QLabel(tr("Drag to move, drag an edge to resize. Alt turns snapping off."));
+    row2->addWidget(m_hint);
+    panel->addLayout(row1);
+    panel->addLayout(row2);
+    m_editPanel->hide();
+
+    m_canvas = new QWidget;
+    m_canvas->setMinimumSize(320, 180);
+    m_canvas->setAutoFillBackground(true);
+    QPalette dark = m_canvas->palette();
+    dark.setColor(QPalette::Window, QColor(0x15, 0x17, 0x1a));
+    m_canvas->setPalette(dark);
+    m_canvas->installEventFilter(this);
+    m_editor = new LayoutEditor(m_canvas);
+    m_editor->hide();
+    connect(m_editor, &LayoutEditor::changed, this, [this] {
+        if (m_editor->isHidden())
+            return;
+        sync();
+        updateEditPanel();
+    });
+    connect(m_remove, &QToolButton::clicked, m_editor, &LayoutEditor::removeSelected);
+    connect(m_keepShape, &QCheckBox::toggled, m_editor, &LayoutEditor::setKeepShape);
+
+    auto *box = new QVBoxLayout(this);
+    box->setContentsMargins(0, 0, 0, 0);
+    box->setSpacing(6);
+    box->addWidget(m_bar);
+    box->addWidget(m_editPanel);
+    box->addWidget(m_canvas, 1);
+    updateBar();
+}
+
+LiveView::~LiveView() { clearTiles(); }
+
+void LiveView::clearTiles()
+{
+    const auto old = std::exchange(m_tiles, {}); // closing a view sends events that look through the list
+    for (Tile *t : old) {
+        t->view->removeEventFilter(this);
+        t->view->disconnect(this);
+        delete t->view;
+        delete t;
+    }
+}
+
+void LiveView::save()
+{
+    if (!m_state.save(stateFile()))
+        emit message(tr("The layout could not be saved to disk"));
+}
+
+LiveView::Tile *LiveView::tile(int channel) const
+{
+    for (Tile *t : m_tiles)
+        if (t->cam.channel == channel)
+            return t;
+    return nullptr;
+}
+
+MpvWidget *LiveView::view(int channel) const
+{
+    const Tile *t = tile(channel);
+    return t ? t->view : nullptr;
+}
+
+void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams)
+{
+    cancelEdit();
+    clearTiles();
+    m_ep = ep;
+    m_single = m_sound = -1;
+    QHash<int, QString> names;
+    for (const Camera &c : cams) {
+        names[c.channel] = c.name;
+        if (!m_state.order.contains(c.channel))
+            m_state.order << c.channel;
+        auto *t = new Tile;
+        t->cam = c;
+        t->view = new MpvWidget(MpvWidget::Mode::Live, m_canvas);
+        t->view->setMinimumSize(0, 0);
+        t->view->setTitle(c.name);
+        t->view->installEventFilter(this);
+        t->retry = new QTimer(t->view);
+        t->retry->setSingleShot(true);
+
+        t->bar = new QWidget(t->view);
+        t->bar->setObjectName(QStringLiteral("tileBar"));
+        t->bar->setStyleSheet(QStringLiteral(
+            "#tileBar{background:rgba(0,0,0,160);border-radius:4px}"
+            "QToolButton{color:white;background:transparent;border:none;padding:4px 8px}"
+            "QToolButton:hover{background:rgba(255,255,255,50);border-radius:4px}"
+            "QToolButton:disabled{color:#8a8f96}"));
+        auto *row = new QHBoxLayout(t->bar);
+        row->setContentsMargins(2, 2, 2, 2);
+        row->setSpacing(0);
+        t->large = new QToolButton;
+        t->large->setText(tr("Make large"));
+        t->speaker = new QToolButton;
+        for (auto *b : {t->large, t->speaker}) {
+            b->setCursor(Qt::ArrowCursor);
+            row->addWidget(b);
+        }
+        t->bar->hide();
+        const int ch = c.channel;
+        connect(t->large, &QToolButton::clicked, this, [this, ch] { makeLarge(ch); });
+        connect(t->speaker, &QToolButton::clicked, this, [this, ch] { setSound(m_sound == ch ? -1 : ch); });
+        connect(t->retry, &QTimer::timeout, this, [this, t] {
+            if (t->stream != Stream::None)
+                play(*t);
+        });
+        connect(t->view, &MpvWidget::started, this, [this, t] {
+            t->failures = 0;
+            updateTileBar(*t);
+        });
+        connect(t->view, &MpvWidget::ended, this, [this, t] {
+            if (t->stream == Stream::None)
+                return;
+            t->view->setMessage(tr("No picture. Trying again…"));
+            t->retry->start(qMin(30, 2 << qMin(t->failures++, 4)) * 1000);
+        });
+        connect(t->view, &MpvWidget::videoSizeChanged, this, [this, t] {
+            const QSize s = t->view->videoSize();
+            const double shape = double(s.width()) / s.height();
+            if (qAbs(m_state.shapes.value(t->cam.channel) - shape) < 0.01)
+                return;
+            m_state.shapes[t->cam.channel] = shape;
+            m_editor->setShapes(m_state.shapes);
+            save();
+            arrange();
+        });
+        connect(t->view, &MpvWidget::doubleClicked, this, [this, ch] { maximise(m_single < 0 ? ch : -1); });
+        m_tiles << t;
+    }
+    m_editor->setNames(names);
+    m_editor->setShapes(m_state.shapes);
+    fillLayouts();
+    sync();
+}
+
+void LiveView::play(Tile &t)
+{
+    t.retry->stop();
+    QUrl url;
+    url.setScheme(QStringLiteral("rtsp"));
+    url.setHost(m_ep.host);
+    url.setPort(554);
+    url.setUserName(m_ep.user, QUrl::DecodedMode);
+    url.setPassword(m_ep.password, QUrl::DecodedMode);
+    url.setPath(QStringLiteral("/Preview_%1_%2").arg(t.cam.channel + 1, 2, 10, QLatin1Char('0')).arg(t.stream == Stream::Clear ? u"main" : u"sub"));
+    t.view->setMessage(tr("Connecting…"));
+    t.view->setAudioTrack(t.cam.channel == m_sound);
+    t.view->playUrl(url.toString(QUrl::FullyEncoded));
+}
+
+void LiveView::setActive(bool on)
+{
+    if (on == m_active)
+        return;
+    m_active = on;
+    if (!on)
+        cancelEdit();
+    sync();
+}
+
+QList<Placement> LiveView::placements() const
+{
+    if (m_single >= 0)
+        return {{m_single, QRectF(0, 0, 1, 1)}};
+    if (!m_editor->isHidden())
+        return m_editor->tiles();
+    if (m_state.current.startsWith(kCustom))
+        if (const Layout *l = m_state.find(m_state.current.mid(kCustom.size())))
+            return l->tiles;
+    QList<int> channels;
+    for (int c : m_state.order)
+        if (tile(c))
+            channels << c;
+    for (Preset p : {Preset::Grid, Preset::OneLarge, Preset::TwoLarge})
+        if (m_state.current == layouts::key(p))
+            return layouts::arrange(p, channels, m_state.shapes, m_canvas->size());
+    return layouts::arrange(Preset::Fitted, channels, m_state.shapes, m_canvas->size());
+}
+
+QRect LiveView::page() const
+{
+    double shape = 0;
+    if (m_single >= 0)
+        shape = 0;
+    else if (!m_editor->isHidden())
+        shape = m_editShape;
+    else if (m_state.current.startsWith(kCustom))
+        if (const Layout *l = m_state.find(m_state.current.mid(kCustom.size())))
+            shape = l->shape;
+    if (shape <= 0)
+        return m_canvas->rect();
+    const QSizeF s = QSizeF(shape, 1).scaled(m_canvas->size(), Qt::KeepAspectRatio);
+    return QRectF((m_canvas->width() - s.width()) / 2, (m_canvas->height() - s.height()) / 2, s.width(), s.height()).toRect();
+}
+
+void LiveView::sync()
+{
+    const auto places = placements();
+    for (Tile *t : m_tiles) {
+        bool wanted = false;
+        for (const Placement &p : places)
+            wanted |= p.channel == t->cam.channel;
+        const Stream s = !m_active || !wanted || !t->cam.online ? Stream::None : m_single >= 0 && m_state.singleClear ? Stream::Clear : Stream::Fluent;
+        if (wanted && !t->cam.online)
+            t->view->setMessage(tr("Offline"));
+        if (s != t->stream) {
+            t->stream = s;
+            t->failures = 0;
+            if (s == Stream::None) {
+                t->retry->stop();
+                t->view->stop();
+            } else {
+                play(*t);
+            }
+        }
+        t->view->setZoomable(m_single >= 0);
+        updateTileBar(*t);
+    }
+    arrange();
+    updateBar();
+}
+
+void LiveView::arrange()
+{
+    const auto places = placements();
+    const QRect area = page();
+    const double w = area.width(), h = area.height();
+    for (Tile *t : m_tiles) {
+        bool found = false;
+        for (const Placement &p : places)
+            found |= p.channel == t->cam.channel;
+        t->view->setVisible(found);
+    }
+    for (const Placement &p : places) { // later ones lie on top
+        Tile *t = tile(p.channel);
+        if (!t)
+            continue;
+        const int left = qRound(p.rect.left() * w), top = qRound(p.rect.top() * h);
+        const int gap = m_single >= 0 ? 0 : 1;
+        t->view->setGeometry(QRect(left, top, qRound(p.rect.right() * w) - left, qRound(p.rect.bottom() * h) - top).adjusted(gap, gap, -gap, -gap).translated(area.topLeft()));
+        t->view->raise();
+    }
+    m_editor->setGeometry(area);
+    m_editor->raise();
+}
+
+bool LiveView::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == m_canvas && e->type() == QEvent::Resize) {
+        arrange();
+    } else if (e->type() == QEvent::Enter || e->type() == QEvent::Leave || e->type() == QEvent::Resize) {
+        for (Tile *t : m_tiles)
+            if (t->view == o) {
+                t->bar->setProperty("hover", e->type() == QEvent::Enter || (e->type() == QEvent::Resize && t->bar->property("hover").toBool()));
+                updateTileBar(*t);
+            }
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+void LiveView::updateTileBar(Tile &t)
+{
+    const int ch = t.cam.channel;
+    const bool on = m_sound == ch;
+    const bool hasSound = !t.view->hasPicture() || t.view->hasSoundTrack();
+    t.speaker->setIcon(style()->standardIcon(on ? QStyle::SP_MediaVolume : QStyle::SP_MediaVolumeMuted));
+    t.speaker->setText(on ? tr("Sound on") : tr("Sound off"));
+    t.speaker->setToolButtonStyle(Qt::ToolButtonTextOnly); // desktop icons are often dark, which this bar is too
+    t.speaker->setEnabled(hasSound);
+    t.speaker->setToolTip(!hasSound ? tr("This camera sends no sound") : on ? tr("Stop listening") : tr("Listen to this camera"));
+    const bool big = m_single < 0 && (m_state.current == layouts::key(Preset::OneLarge) || m_state.current == layouts::key(Preset::TwoLarge));
+    t.large->setVisible(big && m_state.order.value(0) != ch);
+    t.bar->setVisible((t.bar->property("hover").toBool() || on) && t.stream != Stream::None && m_editor->isHidden());
+    t.bar->adjustSize();
+    t.bar->move(qMax(0, t.view->width() - t.bar->width() - 6), 6);
+}
+
+void LiveView::updateBar()
+{
+    const bool single = m_single >= 0;
+    m_clear->setVisible(single);
+    m_fluent->setVisible(single);
+    (m_state.singleClear ? m_clear : m_fluent)->setChecked(true);
+    const bool editing = !m_editor->isHidden();
+    m_layouts->setEnabled(m_single < 0 && !editing);
+    m_edit->setEnabled(m_single < 0 && !editing && !m_tiles.isEmpty());
+    m_delete->setVisible(m_state.current.startsWith(kCustom) && !editing);
+    const Tile *s = tile(m_sound);
+    m_quiet->setVisible(s);
+    if (s)
+        m_quiet->setText(tr("Listening to %1  ×").arg(s->cam.name));
+}
+
+void LiveView::setBarVisible(bool on) { m_bar->setVisible(on); }
+
+bool LiveView::escape()
+{
+    if (!m_editor->isHidden()) {
+        cancelEdit();
+        return true;
+    }
+    bool zoomed = false;
+    for (Tile *t : m_tiles)
+        if (t->view->zoom() > 1) {
+            t->view->resetZoom();
+            zoomed = true;
+        }
+    if (zoomed)
+        return true;
+    if (m_single >= 0) {
+        maximise(-1);
+        return true;
+    }
+    return false;
+}
+
+void LiveView::maximise(int channel)
+{
+    if (channel == m_single || (channel >= 0 && !tile(channel)))
+        return;
+    cancelEdit();
+    m_single = channel;
+    sync();
+    emit maximisedChanged(channel);
+}
+
+int LiveView::playing() const
+{
+    int n = 0;
+    for (const Tile *t : m_tiles)
+        n += t->view->hasPicture();
+    return n;
+}
+
+int LiveView::shown() const
+{
+    int n = 0;
+    for (const Tile *t : m_tiles)
+        n += t->stream != Stream::None;
+    return n;
+}
+
+void LiveView::setClear(bool on)
+{
+    m_state.singleClear = on;
+    save();
+    sync();
+}
+
+void LiveView::setSound(int channel)
+{
+    m_sound = tile(channel) ? channel : -1;
+    for (Tile *t : m_tiles) {
+        t->view->setAudioTrack(t->cam.channel == m_sound);
+        updateTileBar(*t);
+    }
+    updateBar();
+}
+
+void LiveView::makeLarge(int channel)
+{
+    m_state.order.removeAll(channel);
+    m_state.order.prepend(channel);
+    save();
+    sync();
+}
+
+void LiveView::fillLayouts()
+{
+    m_layouts->clear();
+    m_layouts->addItem(tr("Fit to camera shapes"), layouts::key(Preset::Fitted));
+    m_layouts->addItem(tr("Even grid"), layouts::key(Preset::Grid));
+    m_layouts->addItem(tr("One large"), layouts::key(Preset::OneLarge));
+    m_layouts->addItem(tr("Two large"), layouts::key(Preset::TwoLarge));
+    if (!m_state.custom.isEmpty())
+        m_layouts->insertSeparator(m_layouts->count());
+    for (const Layout &l : m_state.custom)
+        m_layouts->addItem(l.name, kCustom + l.name);
+    int at = m_layouts->findData(m_state.current);
+    if (at < 0) {
+        m_state.current = layouts::key(Preset::Fitted);
+        at = 0;
+    }
+    m_layouts->setCurrentIndex(at);
+}
+
+void LiveView::setLayoutKey(const QString &k)
+{
+    cancelEdit();
+    if (m_single >= 0)
+        maximise(-1);
+    m_state.current = k;
+    fillLayouts();
+    save();
+    sync();
+}
+
+void LiveView::edit()
+{
+    if (m_single >= 0 || m_tiles.isEmpty())
+        return;
+    const auto from = placements();
+    const QRect before = page(); // the editing tools take room, but must not change the proportions
+    m_editShape = double(before.width()) / qMax(1, before.height());
+    m_name->setText(m_state.current.startsWith(kCustom) ? m_state.current.mid(kCustom.size()) : QString());
+    m_saveButton->setEnabled(!m_name->text().isEmpty());
+    m_editPanel->show();
+    m_editor->show();
+    layout()->activate();
+    m_editor->setGeometry(page());
+    m_editor->setTiles(from);
+    m_editor->setFocus();
+    sync();
+}
+
+void LiveView::updateEditPanel()
+{
+    m_filling = true;
+    const QRectF r = m_editor->selectedRect();
+    const bool any = m_editor->selected() >= 0;
+    const double v[] = {r.x(), r.y(), r.width(), r.height()};
+    for (int i = 0; i < 4; ++i) {
+        m_numbers[i]->setEnabled(any);
+        m_numbers[i]->setValue(v[i] * 100);
+    }
+    m_filling = false;
+    m_remove->setEnabled(any && m_editor->tiles().size() > 1);
+    m_add->menu()->clear();
+    for (const Tile *t : std::as_const(m_tiles)) {
+        bool in = false;
+        for (const Placement &p : m_editor->tiles())
+            in |= p.channel == t->cam.channel;
+        const int ch = t->cam.channel;
+        if (!in)
+            m_add->menu()->addAction(t->cam.name, this, [this, ch] { m_editor->add(ch); });
+    }
+    m_add->setEnabled(!m_add->menu()->isEmpty());
+}
+
+bool LiveView::saveEdit(const QString &wanted)
+{
+    const QString name = wanted.trimmed();
+    if (m_editor->isHidden() || name.isEmpty())
+        return false;
+    if (m_state.find(name) && m_state.current != kCustom + name
+        && QMessageBox::question(this, tr("Replace layout"), tr("There already is a layout called “%1”. Replace it?").arg(name)) != QMessageBox::Yes)
+        return false;
+    m_state.put({name, m_editor->tiles(), m_editShape});
+    setLayoutKey(kCustom + name);
+    return true;
+}
+
+void LiveView::cancelEdit()
+{
+    if (m_editor->isHidden())
+        return;
+    m_editor->hide();
+    m_editPanel->hide();
+    sync();
+}

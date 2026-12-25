@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Porchlight
+GenericName=Security camera viewer
+Comment=Watch cameras, look back and save clips from a Reolink recorder
+Exec=porchlight
+Icon=io.github.homelabineer.Porchlight
+Terminal=false
+Categories=AudioVideo;Video;Qt;
+Keywords=camera;nvr;cctv;reolink;recording;
+StartupNotify=true

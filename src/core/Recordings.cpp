@@ -1,0 +1,169 @@
+#include "Recordings.h"
+#include "Remuxer.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QXmlStreamReader>
+
+namespace recordings {
+
+static QByteArray timeXml(const char *name, const QDateTime &t)
+{
+    const auto n = [](int v) { return QByteArray::number(v); };
+    return QByteArray("<") + name + ">\n<year>" + n(t.date().year()) + "</year>\n<month>" + n(t.date().month())
+        + "</month>\n<day>" + n(t.date().day()) + "</day>\n<hour>" + n(t.time().hour()) + "</hour>\n<minute>"
+        + n(t.time().minute()) + "</minute>\n<second>" + n(t.time().second()) + "</second>\n</" + name + ">\n";
+}
+
+static QByteArray uidXml(const Camera &c)
+{
+    return c.uid.isEmpty() ? QByteArray() : "<uid>" + c.uid.toHtmlEscaped().toUtf8() + "</uid>\n";
+}
+
+static const QByteArray kHead = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n";
+
+int kindsFromText(const QByteArray &t)
+{
+    int k = 0;
+    if (t.contains("people") || t.contains("face"))
+        k |= Detection::Person;
+    if (t.contains("vehicle"))
+        k |= Detection::Vehicle;
+    if (t.contains("dog_cat"))
+        k |= Detection::Animal;
+    if (t.contains("visitor"))
+        k |= Detection::Visitor;
+    if (t.contains("md") || t.contains("pir"))
+        k |= Detection::Motion;
+    return k ? k : int(Detection::Other);
+}
+
+static QDateTime readTime(QXmlStreamReader &x)
+{
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
+    while (x.readNextStartElement()) {
+        const auto name = x.name().toString();
+        const int v = x.readElementText().toInt();
+        if (name == u"year") y = v;
+        else if (name == u"month") mo = v;
+        else if (name == u"day") d = v;
+        else if (name == u"hour") h = v;
+        else if (name == u"minute") mi = v;
+        else if (name == u"second") s = v;
+    }
+    return QDateTime(QDate(y, mo, d), QTime(h, mi, s));
+}
+
+QList<Detection> parseDetections(const QByteArray &xml, bool *finished)
+{
+    QList<Detection> out;
+    *finished = true;
+    QXmlStreamReader x(xml);
+    while (!x.atEnd()) {
+        if (x.readNext() != QXmlStreamReader::StartElement)
+            continue;
+        if (x.name() == u"bFinished") {
+            *finished = x.readElementText().toInt() != 0;
+        } else if (x.name() == u"alarmVideo") {
+            Detection d;
+            while (x.readNextStartElement()) {
+                if (x.name() == u"startTime")
+                    d.start = readTime(x);
+                else if (x.name() == u"endTime")
+                    d.end = readTime(x);
+                else if (x.name() == u"alarmType")
+                    d.kinds = kindsFromText(x.readElementText().toUtf8());
+                else
+                    x.skipCurrentElement();
+            }
+            if (d.start.isValid() && d.end.isValid() && d.end >= d.start)
+                out << d;
+        }
+    }
+    return out;
+}
+
+QList<Detection> detections(bc::Session &s, const Camera &cam, const QDateTime &start, const QDateTime &end)
+{
+    const QByteArray ch = "<channelId>" + QByteArray::number(cam.channel) + "</channelId>\n";
+    const QByteArray opened = s.request(272, cam.channel,
+        kHead + "<findAlarmVideo version=\"1.1\">\n" + ch + uidXml(cam)
+            + "<logicChnBitmap>255</logicChnBitmap>\n<streamType>0</streamType>\n<notSearchVideo>0</notSearchVideo>\n"
+            + timeXml("startTime", start) + timeXml("endTime", end)
+            + "<alarmType>md, pir, io, people, face, vehicle, dog_cat, visitor, other, package, cry, crossline, "
+              "intrusion, loitering, legacy, loss</alarmType>\n</findAlarmVideo>\n</body>", 30000);
+    const auto a = opened.indexOf("<fileHandle>"), b = opened.indexOf("</fileHandle>");
+    if (a < 0 || b < a)
+        return {};
+    const QByteArray next = kHead + "<findAlarmVideo version=\"1.1\">\n" + ch + opened.mid(a, b - a) + "</fileHandle>\n</findAlarmVideo>\n</body>";
+    QList<Detection> out;
+    try {
+        for (int page = 0; page < 200; ++page) {
+            bool finished = true;
+            const auto part = parseDetections(s.request(273, cam.channel, next, 30000), &finished);
+            out += part;
+            if (finished || part.isEmpty())
+                break;
+        }
+    } catch (const bc::Cancelled &) {
+        throw;
+    } catch (const bc::Error &) {
+        if (out.isEmpty())
+            throw;
+    }
+    try {
+        s.request(274, cam.channel, next, 5000);
+    } catch (const bc::Cancelled &) {
+        throw;
+    } catch (const bc::Error &) { // closing the search is only good manners
+    }
+    return out;
+}
+
+void fetch(bc::Session &s, const Camera &cam, const QDateTime &start, const QDateTime &end, bool mainStream,
+           const std::function<bool(const QByteArray &)> &sink)
+{
+    s.stream(143, 144, cam.channel,
+             kHead + "<FileInfoList version=\"1.1\">\n<FileInfo>\n" + uidXml(cam)
+                 + "<logicChnBitmap>255</logicChnBitmap>\n<channelId>" + QByteArray::number(cam.channel)
+                 + "</channelId>\n<supportSub>" + (mainStream ? "0" : "1") + "</supportSub>\n<streamType>"
+                 + (mainStream ? "mainStream" : "subStream") + "</streamType>\n" + timeXml("startTime", start)
+                 + timeXml("endTime", end) + "</FileInfo>\n</FileInfoList>\n</body>", sink);
+}
+
+Clip save(const bc::Endpoint &ep, const Camera &cam, const QDateTime &start, const QDateTime &end, bool mainStream,
+          const QString &path, const std::function<bool(double)> &progress)
+{
+    if (QFileInfo::exists(path))
+        throw bc::Error(QStringLiteral("%1 already exists").arg(path));
+    const QString part = path + QStringLiteral(".part");
+    const double wanted = qMax<qint64>(1, start.secsTo(end));
+    Clip clip{path};
+    try {
+        bc::Session s(ep);
+        s.login();
+        Remuxer out = Remuxer::toFile(part);
+        MediaParser parser([&](MediaFrame &&f) { out.add(std::move(f)); });
+        bool stopped = false;
+        fetch(s, cam, start, end, mainStream, [&](const QByteArray &d) {
+            parser.feed(d);
+            stopped = !progress(qMin(1.0, double(out.durationUs()) / 1e6 / wanted));
+            return !stopped;
+        });
+        if (stopped)
+            throw bc::Cancelled();
+        out.finish();
+        clip.seconds = double(out.durationUs()) / 1e6;
+        clip.audio = out.hasAudio();
+    } catch (...) {
+        QFile::remove(part);
+        throw;
+    }
+    if (!QFile::rename(part, path)) {
+        QFile::remove(part);
+        throw bc::Error(QStringLiteral("Could not write %1").arg(path));
+    }
+    return clip;
+}
+
+} // namespace recordings

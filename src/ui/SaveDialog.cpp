@@ -1,0 +1,186 @@
+#include "SaveDialog.h"
+#include "Async.h"
+
+#include <QCheckBox>
+#include <QDateTimeEdit>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QSaveFile>
+
+static QString safe(QString s)
+{
+    static const QRegularExpression bad(QStringLiteral("[\\x00-\\x1f/\\\\:*?\"<>|]+"));
+    s = s.replace(bad, QStringLiteral("-")).simplified();
+    while (s.startsWith(u'.') || s.startsWith(u'-'))
+        s.remove(0, 1);
+    return s.left(100).trimmed();
+}
+
+QString SaveDialog::folderName(const QString &title, const QDate &day)
+{
+    const QString t = safe(title);
+    return t.isEmpty() ? QString() : day.toString(Qt::ISODate) + u' ' + t;
+}
+
+QString SaveDialog::fileName(const Camera &cam, const QDateTime &from, const QDateTime &to)
+{
+    const QString f = QStringLiteral("yyyyMMddHHmmss");
+    return QStringLiteral("%1-%2-%3.mp4").arg(safe(cam.name), from.toString(f), to.toString(f));
+}
+
+SaveDialog::SaveDialog(const bc::Endpoint &ep, const QList<Camera> &cams, int current, const QDateTime &from,
+                       const QDateTime &to, const QString &folder, QWidget *parent)
+    : QDialog(parent), m_ep(ep), m_cams(cams), m_base(folder), m_cancel(std::make_shared<std::atomic<bool>>(false))
+{
+    setWindowTitle(tr("Save clip"));
+    setMinimumWidth(460);
+    auto *form = new QFormLayout;
+    m_title = new QLineEdit;
+    m_title->setPlaceholderText(tr("What happened?"));
+    form->addRow(tr("&Name"), m_title);
+    const auto time = [&](const QDateTime &t) {
+        auto *e = new QDateTimeEdit(t);
+        e->setDisplayFormat(QStringLiteral("yyyy-MM-dd  HH:mm:ss"));
+        e->setCalendarPopup(true);
+        connect(e, &QDateTimeEdit::dateTimeChanged, this, &SaveDialog::check);
+        return e;
+    };
+    m_from = time(from);
+    m_to = time(to);
+    form->addRow(tr("&From"), m_from);
+    form->addRow(tr("&To"), m_to);
+    auto *boxes = new QGridLayout;
+    for (int i = 0; i < m_cams.size(); ++i) {
+        auto *b = new QCheckBox(m_cams[i].name);
+        b->setChecked(m_cams[i].channel == current);
+        connect(b, &QCheckBox::toggled, this, &SaveDialog::check);
+        boxes->addWidget(b, i / 2, i % 2);
+        m_boxes << b;
+    }
+    form->addRow(tr("Cameras"), boxes);
+    m_notes = new QPlainTextEdit;
+    m_notes->setPlaceholderText(tr("Optional. Saved as notes.txt next to the video."));
+    m_notes->setFixedHeight(70);
+    form->addRow(tr("N&otes"), m_notes);
+    m_status = new QLabel;
+    m_status->setWordWrap(true);
+    m_progress = new QProgressBar;
+    m_progress->setRange(0, 1000);
+    m_progress->hide();
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    m_save = buttons->addButton(tr("Save clip"), QDialogButtonBox::AcceptRole);
+    m_save->setDefault(true);
+    connect(m_save, &QPushButton::clicked, this, &SaveDialog::begin);
+    connect(buttons, &QDialogButtonBox::rejected, this, &SaveDialog::reject);
+    connect(m_title, &QLineEdit::textChanged, this, &SaveDialog::check);
+    auto *box = new QVBoxLayout(this);
+    box->addLayout(form);
+    box->addWidget(m_status);
+    box->addWidget(m_progress);
+    box->addWidget(buttons);
+    check();
+}
+
+SaveDialog::~SaveDialog() { *m_cancel = true; }
+
+void SaveDialog::reject()
+{
+    *m_cancel = true;
+    QDialog::reject();
+}
+
+void SaveDialog::check()
+{
+    const qint64 secs = m_from->dateTime().secsTo(m_to->dateTime());
+    int count = 0;
+    for (auto *b : m_boxes)
+        count += b->isChecked();
+    const QString name = folderName(m_title->text(), m_from->date());
+    QString problem;
+    if (secs <= 0)
+        problem = tr("The end has to come after the start.");
+    else if (secs > 6 * 3600)
+        problem = tr("Clips can be up to 6 hours long.");
+    else if (!count)
+        problem = tr("Pick at least one camera.");
+    else if (name.isEmpty())
+        problem = tr("Give it a name to save.");
+    m_save->setEnabled(problem.isEmpty());
+    m_status->setText(problem.isEmpty() ? tr("Saves to %1").arg(QDir::toNativeSeparators(m_base + u'/' + name)) : problem);
+}
+
+void SaveDialog::begin()
+{
+    check();
+    if (!m_save->isEnabled())
+        return;
+    const QString dir = m_base + u'/' + folderName(m_title->text(), m_from->date());
+    const QDateTime from = m_from->dateTime(), to = m_to->dateTime();
+    const QString notes = m_notes->toPlainText().trimmed(), title = m_title->text().trimmed();
+    QList<Camera> cams;
+    for (int i = 0; i < m_boxes.size(); ++i)
+        if (m_boxes[i]->isChecked())
+            cams << m_cams[i];
+    for (QWidget *w : std::initializer_list<QWidget *>{m_title, m_from, m_to, m_notes, m_save})
+        w->setEnabled(false);
+    for (auto *b : m_boxes)
+        b->setEnabled(false);
+    m_progress->setValue(0);
+    m_progress->show();
+    m_status->setText(tr("Saving…"));
+
+    const bc::Endpoint ep = m_ep;
+    const auto cancel = m_cancel;
+    QPointer<SaveDialog> self(this);
+    runAsync(this, [=] {
+        if (!QDir().mkpath(dir))
+            throw bc::Error(QStringLiteral("Could not create %1").arg(dir));
+        QStringList files, shortOnes;
+        for (int i = 0; i < cams.size(); ++i) {
+            const QString path = dir + u'/' + fileName(cams[i], from, to);
+            int last = -1;
+            const auto clip = recordings::save(ep, cams[i], from, to, true, path, [&](double p) {
+                const int v = int((i + p) / double(cams.size()) * 1000);
+                if (v != last) {
+                    last = v;
+                    QMetaObject::invokeMethod(QCoreApplication::instance(), [self, v] {
+                        if (self)
+                            self->m_progress->setValue(v);
+                    }, Qt::QueuedConnection);
+                }
+                return !cancel->load();
+            });
+            files << QFileInfo(path).fileName();
+            const qint64 wanted = from.secsTo(to);
+            if (clip.seconds < double(wanted) - 5)
+                shortOnes << QStringLiteral("%1: %2 of %3 seconds").arg(cams[i].name).arg(qRound(clip.seconds)).arg(wanted);
+        }
+        if (!notes.isEmpty() && !QFileInfo::exists(dir + QStringLiteral("/notes.txt"))) {
+            QSaveFile f(dir + QStringLiteral("/notes.txt"));
+            const QString text = QStringLiteral("%1\n\n%2\n\n%3 to %4\n%5\n").arg(title, notes, from.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                                                                               to.toString(QStringLiteral("HH:mm:ss")), files.join(u'\n'));
+            if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0 || !f.commit())
+                throw bc::Error(QStringLiteral("The video was saved, but notes.txt could not be written"));
+        }
+        return std::pair(dir, shortOnes.join(u'\n'));
+    }, [this](const std::pair<QString, QString> &r) {
+        emit saved(r.first, r.second);
+        accept();
+    }, [this](const QString &error) {
+        for (QWidget *w : std::initializer_list<QWidget *>{m_title, m_from, m_to, m_notes})
+            w->setEnabled(true);
+        for (auto *b : m_boxes)
+            b->setEnabled(true);
+        m_progress->hide();
+        check();
+        m_status->setText(error);
+    });
+}

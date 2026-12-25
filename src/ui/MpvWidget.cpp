@@ -1,0 +1,493 @@
+#include "MpvWidget.h"
+
+#include <QFontMetrics>
+#include <QGuiApplication>
+#include <QOpenGLContext>
+#include <QPainter>
+#include <mpv/client.h>
+#include <mpv/render_gl.h>
+#include <mpv/stream_cb.h>
+#include <QMouseEvent>
+#include <QWheelEvent>
+#include <cmath>
+#include <stdexcept>
+
+// The camera name and any message, on a layer of their own above the video.
+class Overlay : public QWidget
+{
+public:
+    explicit Overlay(QWidget *parent) : QWidget(parent) { setAttribute(Qt::WA_TransparentForMouseEvents); }
+    QString title, message, zoom;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto label = [&](const QString &text, bool centred) {
+            const QFontMetrics fm(p.font());
+            const QString t = fm.elidedText(text, Qt::ElideRight, width() - 32);
+            const int w = fm.horizontalAdvance(t) + 16, h = fm.height() + 6;
+            const QRect r(centred ? (width() - w) / 2 : 8, centred ? (height() - h) / 2 : 8, w, h);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0, 0, 0, 160));
+            p.drawRoundedRect(r, 4, 4);
+            p.setPen(Qt::white);
+            p.drawText(r, Qt::AlignCenter, t);
+        };
+        if (!title.isEmpty())
+            label(title, false);
+        if (!message.isEmpty())
+            label(message, true);
+        if (!zoom.isEmpty()) {
+            const QFontMetrics fm(p.font());
+            const int w = fm.horizontalAdvance(zoom) + 16, h = fm.height() + 6;
+            const QRect r(width() - w - 8, height() - h - 8, w, h);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0, 0, 0, 160));
+            p.drawRoundedRect(r, 4, 4);
+            p.setPen(Qt::white);
+            p.drawText(r, Qt::AlignCenter, zoom);
+        }
+    }
+};
+
+// libmpv calls these from its own threads.
+struct MpvCallbacks {
+    using Cookie = std::shared_ptr<ByteQueue>;
+    static void *glAddress(void *, const char *name)
+    {
+        auto *c = QOpenGLContext::currentContext();
+        return c ? reinterpret_cast<void *>(c->getProcAddress(name)) : nullptr;
+    }
+    static void redraw(void *w)
+    {
+        auto *self = static_cast<MpvWidget *>(w);
+        QMetaObject::invokeMethod(self, [self] { self->update(); }, Qt::QueuedConnection);
+    }
+    static void wake(void *w)
+    {
+        auto *self = static_cast<MpvWidget *>(w);
+        QMetaObject::invokeMethod(self, [self] { self->handleEvents(); }, Qt::QueuedConnection);
+    }
+    static int open(void *w, char *, mpv_stream_cb_info *info)
+    {
+        auto *self = static_cast<MpvWidget *>(w);
+        QMutexLocker lock(&self->m_queueMutex);
+        if (!self->m_queue)
+            return MPV_ERROR_LOADING_FAILED;
+        info->cookie = new Cookie(self->m_queue);
+        info->read_fn = [](void *c, char *buf, uint64_t n) -> int64_t {
+            return (*static_cast<Cookie *>(c))->read(buf, qint64(qMin<uint64_t>(n, 1 << 20)));
+        };
+        info->close_fn = [](void *c) {
+            (*static_cast<Cookie *>(c))->abort();
+            delete static_cast<Cookie *>(c);
+        };
+        info->cancel_fn = [](void *c) { (*static_cast<Cookie *>(c))->abort(); };
+        return 0;
+    }
+};
+
+MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
+{
+    setMinimumSize(160, 90);
+    m_overlay = new Overlay(this);
+    m_mpv = mpv_create();
+    if (!m_mpv)
+        throw std::runtime_error("Could not start the video player");
+    const auto set = [this](const char *k, const char *v) { mpv_set_option_string(m_mpv, k, v); };
+    set("config", "no");
+    set("vo", "libmpv");
+    // Copying modes on purpose: Intel's driver crashes if a video is closed while one of its own
+    // frames is still being drawn. A copy costs little at camera frame rates.
+    set("hwdec", "vaapi-copy,nvdec-copy,vulkan-copy");
+    set("terminal", "no");
+    set("osc", "no");
+    set("osd-level", "0");
+    set("load-scripts", "no");
+    set("clipboard-backends", ""); // a camera viewer has no business reading the clipboard
+    set("ytdl", "no");
+    set("audio-client-name", "Porchlight");
+    if (silent)
+        set("ao", "null");
+    set("keep-open", "yes");
+    set("rtsp-transport", "tcp");
+    set("network-timeout", "10");
+    if (mode == Mode::Live) {
+        set("profile", "low-latency");
+        set("aid", "no");
+        set("cache", "no");
+        set("demuxer-lavf-o-append", "fflags=nobuffer");
+    } else {
+        set("cache", "yes");
+        set("demuxer-max-bytes", "64MiB");
+        set("demuxer-max-back-bytes", "64MiB");
+        set("demuxer-lavf-format", "mpegts");
+        // We made this stream ourselves, so there is little to find out about it.
+        set("demuxer-lavf-analyzeduration", "0.5");
+        set("demuxer-lavf-probesize", "2000000");
+    }
+    if (mpv_initialize(m_mpv) < 0) {
+        mpv_destroy(m_mpv);
+        throw std::runtime_error("Could not start the video player");
+    }
+    mpv_stream_cb_add_ro(m_mpv, "porchlight", this, &MpvCallbacks::open);
+    mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_mpv, 0, "eof-reached", MPV_FORMAT_FLAG);
+    mpv_set_wakeup_callback(m_mpv, &MpvCallbacks::wake, this);
+}
+
+MpvWidget::~MpvWidget()
+{
+    mpv_set_wakeup_callback(m_mpv, nullptr, nullptr);
+    {
+        QMutexLocker lock(&m_queueMutex);
+        if (m_queue)
+            m_queue->abort();
+    }
+    makeCurrent();
+    if (m_render) {
+        mpv_render_context_set_update_callback(m_render, nullptr, nullptr);
+        mpv_render_context_free(m_render);
+    }
+    doneCurrent();
+    mpv_terminate_destroy(m_mpv);
+}
+
+void MpvWidget::setTitle(const QString &t)
+{
+    static_cast<Overlay *>(m_overlay)->title = t;
+    m_overlay->update();
+}
+
+void MpvWidget::setMessage(const QString &t)
+{
+    static_cast<Overlay *>(m_overlay)->message = t;
+    m_overlay->update();
+}
+
+void MpvWidget::resizeEvent(QResizeEvent *e)
+{
+    QOpenGLWidget::resizeEvent(e);
+    m_overlay->setGeometry(rect());
+    applyZoom();
+}
+
+void MpvWidget::load(const QByteArray &url)
+{
+    m_wanted = -1;
+    command({"loadfile", url, "replace"}, ++m_serial);
+}
+
+void MpvWidget::command(const QByteArrayList &args, quint64 id)
+{
+    QList<const char *> c;
+    for (const auto &a : args)
+        c << a.constData();
+    c << nullptr;
+    mpv_command_async(m_mpv, id, c.data());
+}
+
+void MpvWidget::playUrl(const QString &url)
+{
+    m_picture = false;
+    load(url.toUtf8());
+    update();
+}
+
+void MpvWidget::playQueue(std::shared_ptr<ByteQueue> queue)
+{
+    {
+        QMutexLocker lock(&m_queueMutex);
+        if (m_queue)
+            m_queue->abort();
+        m_queue = std::move(queue);
+    }
+    m_position = 0;
+    load("porchlight://recording");
+}
+
+void MpvWidget::stop()
+{
+    {
+        QMutexLocker lock(&m_queueMutex);
+        if (m_queue)
+            m_queue->abort();
+        m_queue.reset();
+    }
+    m_picture = false;
+    m_wanted = -1;
+    ++m_serial;
+    command({"stop"});
+    update();
+}
+
+void MpvWidget::setPaused(bool on)
+{
+    m_paused = on;
+    int v = on;
+    mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_FLAG, &v);
+}
+
+void MpvWidget::setSpeed(double s) { mpv_set_property_async(m_mpv, 0, "speed", MPV_FORMAT_DOUBLE, &s); }
+
+void MpvWidget::setMuted(bool on)
+{
+    // Silence it rather than drop the sound track: a recording can't rewind to pick the track up again.
+    int v = on;
+    mpv_set_property_async(m_mpv, 0, "mute", MPV_FORMAT_FLAG, &v);
+}
+
+void MpvWidget::setAudioTrack(bool on)
+{
+    const char *v = on ? "auto" : "no";
+    mpv_set_property_async(m_mpv, 0, "aid", MPV_FORMAT_STRING, &v);
+}
+
+bool MpvWidget::hasSoundTrack() const
+{
+    int64_t n = 0;
+    mpv_get_property(m_mpv, "track-list/count", MPV_FORMAT_INT64, &n);
+    for (int64_t i = 0; i < n; ++i) {
+        char *t = mpv_get_property_string(m_mpv, ("track-list/" + QByteArray::number(qlonglong(i)) + "/type").constData());
+        const bool audio = !qstrcmp(t, "audio");
+        mpv_free(t);
+        if (audio)
+            return true;
+    }
+    return false;
+}
+
+QSizeF MpvWidget::shownSize() const
+{
+    const QSizeF v = m_videoSize.isEmpty() ? QSizeF(16, 9) : QSizeF(m_videoSize);
+    return v.scaled(size(), Qt::KeepAspectRatio) * m_zoom;
+}
+
+QPointF MpvWidget::pictureToWidget(const QPointF &p) const
+{
+    const QSizeF s = shownSize();
+    return QPointF(width() / 2.0 + m_pan.x() + (p.x() - 0.5) * s.width(), height() / 2.0 + m_pan.y() + (p.y() - 0.5) * s.height());
+}
+
+void MpvWidget::applyZoom()
+{
+    const QSizeF s = shownSize();
+    if (s.isEmpty())
+        return;
+    // Never drag the picture further than its own edge.
+    const double mx = qMax(0.0, (s.width() - width()) / 2), my = qMax(0.0, (s.height() - height()) / 2);
+    m_pan = {qBound(-mx, m_pan.x(), mx), qBound(-my, m_pan.y(), my)};
+    double zoom = std::log2(m_zoom), x = m_pan.x() / s.width(), y = m_pan.y() / s.height();
+    mpv_set_property_async(m_mpv, 0, "video-zoom", MPV_FORMAT_DOUBLE, &zoom);
+    mpv_set_property_async(m_mpv, 0, "video-pan-x", MPV_FORMAT_DOUBLE, &x);
+    mpv_set_property_async(m_mpv, 0, "video-pan-y", MPV_FORMAT_DOUBLE, &y);
+    static_cast<Overlay *>(m_overlay)->zoom = m_zoom > 1 ? QStringLiteral("%1×").arg(m_zoom, 0, 'f', 1) : QString();
+    m_overlay->update();
+    if (!m_dragging)
+        m_zoom > 1 ? setCursor(Qt::OpenHandCursor) : unsetCursor();
+}
+
+void MpvWidget::zoomAt(const QPointF &at, double factor)
+{
+    // Keep aiming at the same spot while the pointer rests, even if the first steps had to
+    // hold the picture centred because it was still smaller than the window.
+    if (m_zoom <= 1 || (at - m_aimAt).manhattanLength() > 3) {
+        const QSizeF s = shownSize();
+        m_aimAt = at;
+        m_aim = {(at.x() - width() / 2.0 - m_pan.x()) / s.width(), (at.y() - height() / 2.0 - m_pan.y()) / s.height()};
+    }
+    m_zoom = qBound(1.0, m_zoom * factor, 16.0);
+    if (m_zoom < 1.02)
+        m_zoom = 1;
+    const QPointF fromCentre = at - QPointF(width() / 2.0, height() / 2.0);
+    const QSizeF s = shownSize();
+    m_pan = fromCentre - QPointF(m_aim.x() * s.width(), m_aim.y() * s.height()); // what is under the pointer stays there
+    applyZoom();
+}
+
+void MpvWidget::panBy(const QPointF &d)
+{
+    m_pan += d;
+    m_aimAt = {-100, -100};
+    applyZoom();
+}
+
+void MpvWidget::setZoomable(bool on)
+{
+    m_zoomable = on;
+    if (!on && m_zoom > 1)
+        resetZoom();
+}
+
+void MpvWidget::resetZoom()
+{
+    m_zoom = 1;
+    m_pan = {};
+    applyZoom();
+}
+
+void MpvWidget::wheelEvent(QWheelEvent *e)
+{
+    if (m_zoomable && m_picture && e->angleDelta().y())
+        zoomAt(e->position(), std::pow(1.25, e->angleDelta().y() / 120.0));
+    e->accept();
+}
+
+void MpvWidget::mousePressEvent(QMouseEvent *e)
+{
+    if (e->button() != Qt::LeftButton)
+        return;
+    m_down = true;
+    m_dragging = false;
+    m_pressed = m_last = e->position();
+}
+
+void MpvWidget::mouseMoveEvent(QMouseEvent *e)
+{
+    if (!m_down || m_zoom <= 1)
+        return;
+    if (!m_dragging && (e->position() - m_pressed).manhattanLength() < 6)
+        return;
+    m_dragging = true;
+    setCursor(Qt::ClosedHandCursor);
+    panBy(e->position() - m_last);
+    m_last = e->position();
+}
+
+void MpvWidget::mouseReleaseEvent(QMouseEvent *e)
+{
+    if (e->button() != Qt::LeftButton || !m_down)
+        return;
+    m_down = false;
+    const bool click = !m_dragging && (e->position() - m_pressed).manhattanLength() < 6;
+    m_dragging = false;
+    applyZoom();
+    if (click)
+        emit clicked();
+}
+
+bool MpvWidget::audible() const
+{
+    int muted = 1;
+    mpv_get_property(m_mpv, "mute", MPV_FORMAT_FLAG, &muted);
+    char *track = mpv_get_property_string(m_mpv, "current-tracks/audio/id");
+    double pts = -1; // only known while sound is really being played
+    mpv_get_property(m_mpv, "audio-pts", MPV_FORMAT_DOUBLE, &pts);
+    const bool ok = !muted && track && pts >= 0 && qAbs(pts - m_position) < 2;
+    mpv_free(track);
+    return ok;
+}
+
+bool MpvWidget::saveSnapshot(const QString &path)
+{
+    const QByteArray p = path.toUtf8();
+    const char *args[] = {"screenshot-to-file", p.constData(), "video", nullptr};
+    return mpv_command(m_mpv, args) >= 0;
+}
+
+QString MpvWidget::hwdec() const
+{
+    char *v = mpv_get_property_string(m_mpv, "hwdec-current");
+    const QString out = QString::fromUtf8(v);
+    mpv_free(v);
+    return out;
+}
+
+void MpvWidget::handleEvents()
+{
+    for (;;) {
+        const mpv_event *e = mpv_wait_event(m_mpv, 0);
+        if (e->event_id == MPV_EVENT_NONE)
+            return;
+        if (e->event_id == MPV_EVENT_COMMAND_REPLY) {
+            if (!e->reply_userdata || e->reply_userdata != m_serial || e->error < 0)
+                continue;
+            const mpv_node &r = static_cast<const mpv_event_command *>(e->data)->result;
+            for (int i = 0; r.format == MPV_FORMAT_NODE_MAP && i < r.u.list->num; ++i)
+                if (!qstrcmp(r.u.list->keys[i], "playlist_entry_id"))
+                    m_wanted = r.u.list->values[i].u.int64;
+            continue;
+        }
+        if (e->event_id == MPV_EVENT_START_FILE) {
+            m_current = static_cast<const mpv_event_start_file *>(e->data)->playlist_entry_id;
+            continue;
+        }
+        if (m_wanted < 0 || m_current != m_wanted)
+            continue;
+        if (e->event_id == MPV_EVENT_PLAYBACK_RESTART) {
+            m_picture = true;
+            int64_t w = 0, h = 0;
+            mpv_get_property(m_mpv, "dwidth", MPV_FORMAT_INT64, &w);
+            mpv_get_property(m_mpv, "dheight", MPV_FORMAT_INT64, &h);
+            if (w > 0 && h > 0 && m_videoSize != QSize(int(w), int(h))) {
+                m_videoSize = QSize(int(w), int(h));
+                applyZoom();
+                emit videoSizeChanged();
+            }
+            setMessage({});
+            emit started();
+        } else if (e->event_id == MPV_EVENT_END_FILE) {
+            const auto *f = static_cast<const mpv_event_end_file *>(e->data);
+            if (f->reason == MPV_END_FILE_REASON_ERROR) {
+                m_picture = false;
+                emit ended(QString::fromUtf8(mpv_error_string(f->error)));
+            } else if (f->reason == MPV_END_FILE_REASON_EOF) {
+                emit ended({});
+            }
+        } else if (e->event_id == MPV_EVENT_PROPERTY_CHANGE) {
+            const auto *p = static_cast<const mpv_event_property *>(e->data);
+            if (p->format == MPV_FORMAT_DOUBLE) {
+                m_position = *static_cast<double *>(p->data);
+                emit positionChanged(m_position);
+            } else if (p->format == MPV_FORMAT_FLAG && *static_cast<int *>(p->data)) {
+                emit ended({});
+            }
+        }
+        update();
+    }
+}
+
+void MpvWidget::initializeGL()
+{
+    if (m_render) { // Qt made a new context, e.g. after the widget moved
+        mpv_render_context_free(m_render);
+        m_render = nullptr;
+    }
+    mpv_opengl_init_params gl{&MpvCallbacks::glAddress, nullptr};
+    void *wayland = nullptr, *x11 = nullptr;
+#if QT_CONFIG(wayland)
+    if (auto *n = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>())
+        wayland = n->display();
+#endif
+#if QT_CONFIG(xcb)
+    if (auto *n = qGuiApp->nativeInterface<QNativeInterface::QX11Application>())
+        x11 = n->display();
+#endif
+    mpv_render_param params[5] = {{MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
+                                  {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl}};
+    int n = 2;
+    if (wayland) // lets the graphics card hand decoded pictures straight to the screen
+        params[n++] = {MPV_RENDER_PARAM_WL_DISPLAY, wayland};
+    if (x11)
+        params[n++] = {MPV_RENDER_PARAM_X11_DISPLAY, x11};
+    if (mpv_render_context_create(&m_render, m_mpv, params) < 0) {
+        m_render = nullptr;
+        setMessage(tr("This computer's graphics driver can't show video"));
+        return;
+    }
+    mpv_render_context_set_update_callback(m_render, &MpvCallbacks::redraw, this);
+}
+
+void MpvWidget::paintGL()
+{
+    const qreal dpr = devicePixelRatioF();
+    if (m_render) {
+        mpv_opengl_fbo fbo{int(defaultFramebufferObject()), int(width() * dpr), int(height() * dpr), 0};
+        int flip = 1, wait = 0;
+        mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {MPV_RENDER_PARAM_FLIP_Y, &flip},
+                                     {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &wait}, {MPV_RENDER_PARAM_INVALID, nullptr}};
+        mpv_render_context_render(m_render, params);
+    }
+}

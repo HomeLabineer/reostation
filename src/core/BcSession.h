@@ -1,0 +1,64 @@
+// One blocking connection to a device over its native protocol.
+// Use a session from the thread that created it; cancel() may be called from any thread.
+#pragma once
+#include <QByteArray>
+#include <QString>
+#include <QTcpSocket>
+#include <atomic>
+#include <functional>
+#include <stdexcept>
+
+namespace bc {
+
+struct Error : std::runtime_error {
+    explicit Error(const QString &m) : std::runtime_error(m.toStdString()) {}
+};
+struct Cancelled : Error {
+    Cancelled() : Error(QStringLiteral("Cancelled")) {}
+};
+
+struct Endpoint {
+    QString host;
+    quint16 port = 9000;
+    QString user = QStringLiteral("admin");
+    QString password;
+};
+
+class Session
+{
+public:
+    explicit Session(const Endpoint &ep);
+    ~Session();
+
+    void login();
+    // Sends a command and returns the XML of the answer. channel < 0 addresses the device itself.
+    QByteArray request(quint32 command, int channel, const QByteArray &body, int timeoutMs = 15000);
+    // Sends a command whose answer is followed by binary data, delivered to sink until
+    // the device ends it. sink returns false to stop early.
+    void stream(quint32 command, quint32 stopCommand, int channel, const QByteArray &body,
+                const std::function<bool(const QByteArray &)> &sink);
+    void cancel() { m_cancelled = true; }
+
+private:
+    struct Message {
+        quint32 command = 0, id = 0;
+        quint16 status = 0;
+        QByteArray xml;
+        QByteArray payload;
+        bool rawBody = false;
+    };
+    quint32 nextId(int channel);
+    void send(quint32 command, quint32 id, int channel, const QByteArray &body, bool aes);
+    void write(const QByteArray &data);
+    Message receive(int timeoutMs, quint32 streamId = 0);
+    QByteArray decrypt(const QByteArray &data, quint8 offset, quint16 type, int headerSize) const;
+
+    Endpoint m_ep;
+    QTcpSocket m_socket;
+    QByteArray m_buffer;
+    QByteArray m_aesKey;
+    quint32 m_counter = 0;
+    std::atomic<bool> m_cancelled{false};
+};
+
+} // namespace bc

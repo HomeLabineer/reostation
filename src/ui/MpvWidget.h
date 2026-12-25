@@ -1,0 +1,89 @@
+// A video surface drawn by libmpv into Qt's own OpenGL context.
+#pragma once
+#include "ByteQueue.h"
+#include <QMutex>
+#include <QOpenGLWidget>
+#include <memory>
+
+struct mpv_handle;
+struct mpv_render_context;
+
+class MpvWidget : public QOpenGLWidget
+{
+    Q_OBJECT
+public:
+    enum class Mode { Live, Recording };
+    explicit MpvWidget(Mode mode, QWidget *parent = nullptr);
+    ~MpvWidget() override;
+
+    void playUrl(const QString &url);
+    void playQueue(std::shared_ptr<ByteQueue> queue);
+    void stop();
+    void setPaused(bool on);
+    bool isPaused() const { return m_paused; }
+    void setSpeed(double s);
+    void setMuted(bool on);
+    bool audible() const; // a sound track is playing and not muted
+    static inline bool silent = false; // for tests: play sound without a speaker
+    bool saveSnapshot(const QString &path);
+    double position() const { return m_position; }
+    bool hasPicture() const { return m_picture; }
+
+    void setAudioTrack(bool on); // live streams only fetch sound while it is wanted
+    bool hasSoundTrack() const;
+    QSize videoSize() const { return m_videoSize; }
+    double zoom() const { return m_zoom; }
+    void zoomAt(const QPointF &at, double factor);
+    void panBy(const QPointF &delta);
+    void resetZoom();
+    void setZoomable(bool on);
+    // Where a point of the picture (0..1 each way) currently appears in the widget.
+    QPointF pictureToWidget(const QPointF &p) const;
+
+    void setTitle(const QString &t);
+    void setMessage(const QString &t);
+    QString hwdec() const;
+
+signals:
+    void positionChanged(double seconds);
+    void started();
+    void ended(const QString &error); // empty when the video simply finished
+    void doubleClicked();
+    void clicked();
+    void videoSizeChanged();
+
+protected:
+    void initializeGL() override;
+    void paintGL() override;
+    void resizeEvent(QResizeEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override { emit doubleClicked(); }
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
+
+private:
+    friend struct MpvCallbacks;
+    void handleEvents();
+    QSizeF shownSize() const;
+    void applyZoom();
+    void command(const QByteArrayList &args, quint64 id = 0);
+    void load(const QByteArray &url);
+
+    mpv_handle *m_mpv = nullptr;
+    mpv_render_context *m_render = nullptr;
+    QMutex m_queueMutex;
+    std::shared_ptr<ByteQueue> m_queue;
+    QWidget *m_overlay;
+    // Events from a video that was replaced meanwhile are ignored.
+    quint64 m_serial = 0;
+    qint64 m_wanted = -1, m_current = -1;
+    double m_position = 0;
+    QSize m_videoSize;
+    double m_zoom = 1;
+    QPointF m_pan; // of the picture's centre from the widget's, in pixels
+    QPointF m_pressed, m_last;
+    QPointF m_aimAt, m_aim; // where the wheel is zooming, and the spot of the picture there
+    bool m_zoomable = true, m_down = false, m_dragging = false;
+    bool m_paused = false, m_picture = false;
+};

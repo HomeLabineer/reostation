@@ -1,0 +1,145 @@
+#include "LayoutEditor.h"
+#include "SaveDialog.h"
+#include "Timeline.h"
+#include <QSignalSpy>
+#include <QWheelEvent>
+#include <QtTest>
+
+class TestUi : public QObject
+{
+    Q_OBJECT
+    const QDate day{2025, 3, 12};
+private slots:
+    void clickPicksTheTime()
+    {
+        Timeline t;
+        t.resize(864, 104); // 100 seconds a pixel
+        t.setDay(day);
+        QSignalSpy spy(&t, &Timeline::timePicked);
+        QTest::mouseClick(&t, Qt::LeftButton, {}, {432, 50});
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy[0][0].toDateTime(), QDateTime(day, QTime(12, 0)));
+    }
+    void shiftDragSelects()
+    {
+        Timeline t;
+        t.resize(864, 104);
+        t.setDay(day);
+        QSignalSpy picked(&t, &Timeline::timePicked);
+        QTest::mousePress(&t, Qt::LeftButton, Qt::ShiftModifier, {360, 50});
+        QTest::mouseMove(&t, {72, 50});
+        QTest::mouseRelease(&t, Qt::LeftButton, Qt::ShiftModifier, {72, 50});
+        QVERIFY(t.hasSelection());
+        QCOMPARE(t.selectionStart(), QDateTime(day, QTime(2, 0)));
+        QCOMPARE(t.selectionEnd(), QDateTime(day, QTime(10, 0)));
+        QCOMPARE(picked.size(), 0);
+    }
+    void wheelZoomsAroundThePointer()
+    {
+        Timeline t;
+        t.resize(864, 104);
+        t.setDay(day);
+        for (int i = 0; i < 12; ++i) {
+            QWheelEvent e({432, 50}, t.mapToGlobal(QPointF(432, 50)), {}, {0, 120}, Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(&t, &e);
+        }
+        QSignalSpy spy(&t, &Timeline::timePicked);
+        QTest::mouseClick(&t, Qt::LeftButton, {}, {432, 50});
+        QVERIFY(qAbs(spy[0][0].toDateTime().secsTo(QDateTime(day, QTime(12, 0)))) <= 1);
+        QTest::mouseClick(&t, Qt::LeftButton, {}, {863, 50});
+        QVERIFY(spy[1][0].toDateTime() < QDateTime(day, QTime(13, 0)));
+    }
+    void presetsFitWithoutOverlap()
+    {
+        using namespace layouts;
+        const QHash<int, double> shapes{{0, 2.67}, {1, 1.33}, {2, 2.67}, {4, 2.67}, {5, 1.33}, {6, 2.67}, {7, 1.33}, {8, 0.56}};
+        for (int n : {1, 2, 3, 7, 16, 36})
+            for (const QSizeF area : {QSizeF(1100, 780), QSizeF(2560, 1200), QSizeF(500, 1400)})
+                for (Preset p : {Preset::Fitted, Preset::Grid, Preset::OneLarge, Preset::TwoLarge}) {
+                    QList<int> ch;
+                    for (int i = 0; i < n; ++i)
+                        ch << i;
+                    const auto t = arrange(p, ch, shapes, area);
+                    QCOMPARE(t.size(), n);
+                    for (int i = 0; i < n; ++i) {
+                        QVERIFY(QRectF(-1e-6, -1e-6, 1 + 2e-6, 1 + 2e-6).contains(t[i].rect));
+                        QVERIFY(t[i].rect.width() > 0.01 && t[i].rect.height() > 0.01);
+                        if (p != Preset::Grid) { // no black bars
+                            const double shape = t[i].rect.width() * area.width() / (t[i].rect.height() * area.height());
+                            QVERIFY(qAbs(shape - shapes.value(i, 16.0 / 9)) < 0.01);
+                        }
+                        for (int j = 0; j < i; ++j) {
+                            const QRectF o = t[i].rect.intersected(t[j].rect);
+                            QVERIFY(o.width() < 1e-6 || o.height() < 1e-6);
+                        }
+                    }
+                    if (p == Preset::OneLarge && n > 2)
+                        for (int i = 1; i < n; ++i)
+                            QVERIFY(t[0].rect.width() * t[0].rect.height() > t[i].rect.width() * t[i].rect.height());
+                }
+    }
+    void layoutsSurviveSaving()
+    {
+        QTemporaryDir dir;
+        layouts::State s;
+        s.current = "custom:Night";
+        s.order = {4, 0, 1};
+        s.singleClear = false;
+        s.shapes[4] = 2.5;
+        s.put({"Night", {{4, QRectF(0, 0, 0.5, 0.5)}, {1, QRectF(0.5, 0.25, 0.25, 0.5)}}, 1.5});
+        QVERIFY(s.save(dir.filePath("a/layouts.json")));
+        const auto r = layouts::State::load(dir.filePath("a/layouts.json"));
+        QCOMPARE(r.current, s.current);
+        QCOMPARE(r.order, s.order);
+        QCOMPARE(r.singleClear, false);
+        QCOMPARE(r.shapes, s.shapes);
+        QVERIFY(r.find("Night") && r.find("Night")->shape == 1.5 && r.find("Night")->tiles == s.custom[0].tiles);
+        QFile bad(dir.filePath("bad.json"));
+        QVERIFY(bad.open(QIODevice::WriteOnly) && bad.write("{\"custom\":[{\"name\":\"x\",\"tiles\":[{\"x\":9,\"w\":-3}]}]}") > 0);
+        bad.close();
+        QVERIFY(layouts::State::load(bad.fileName()).custom.isEmpty());
+    }
+    void editorMovesResizesAndSnaps()
+    {
+        LayoutEditor e;
+        e.resize(1000, 500);
+        e.setShapes({{1, 2.0}, {2, 2.0}});
+        e.setTiles({{1, QRectF(0, 0, 0.4, 0.4)}, {2, QRectF(0.5, 0.5, 0.2, 0.2)}});
+        const auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers m = {}) {
+            QTest::mousePress(&e, Qt::LeftButton, m, a);
+            QMouseEvent move(QEvent::MouseMove, b, e.mapToGlobal(QPointF(b)), Qt::NoButton, Qt::LeftButton, m);
+            QCoreApplication::sendEvent(&e, &move);
+            QTest::mouseRelease(&e, Qt::LeftButton, m, b);
+        };
+        const auto near = [](QRectF a, QRectF b) {
+            return qAbs(a.x() - b.x()) < 1e-6 && qAbs(a.y() - b.y()) < 1e-6 && qAbs(a.width() - b.width()) < 1e-6 && qAbs(a.height() - b.height()) < 1e-6;
+        };
+        drag({600, 300}, {504, 53}); // ends 4 px from camera 1's right edge and 3 px from the top
+        QCOMPARE(e.selected(), 2);
+        QVERIFY(near(e.selectedRect(), QRectF(0.4, 0, 0.2, 0.2)));
+        drag({500, 50}, {504, 53}, Qt::AltModifier); // free placement
+        QVERIFY(near(e.selectedRect(), QRectF(0.404, 0.006, 0.2, 0.2)));
+        drag({602, 101}, {802, 101}); // bottom right corner, shape kept
+        QVERIFY(near(e.selectedRect(), QRectF(0.404, 0.006, 0.4, 0.4)));
+        drag({600, 100}, {5000, 5000}); // cannot leave the page
+        QVERIFY(QRectF(0, 0, 1, 1).contains(e.selectedRect()));
+        e.setKeepShape(false);
+        e.setSelectedRect(QRectF(0.1, 0.1, 0.5, 0.9));
+        QVERIFY(near(e.selectedRect(), QRectF(0.1, 0.1, 0.5, 0.9)));
+        e.removeSelected();
+        QCOMPARE(e.tiles().size(), 1);
+        e.add(2);
+        QCOMPARE(e.tiles().size(), 2);
+    }
+    void namesStayInsideTheFolder()
+    {
+        QCOMPARE(SaveDialog::folderName("Fence blew over", day), QString("2025-03-12 Fence blew over"));
+        QVERIFY(!SaveDialog::folderName("../../etc/x", day).contains('/'));
+        QCOMPARE(SaveDialog::folderName(" .. ", day), QString());
+        const Camera c{0, "a/../b", {}, true};
+        const QDateTime a(day, QTime(1, 2, 3));
+        QCOMPARE(SaveDialog::fileName(c, a, a.addSecs(5)), QString("a-..-b-20250312010203-20250312010208.mp4"));
+    }
+};
+QTEST_MAIN(TestUi)
+#include "test_ui.moc"

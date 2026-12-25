@@ -1,0 +1,215 @@
+#include "Layouts.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <limits>
+
+namespace layouts {
+
+QString key(Preset p)
+{
+    switch (p) {
+    case Preset::Grid: return QStringLiteral("grid");
+    case Preset::OneLarge: return QStringLiteral("one-large");
+    case Preset::TwoLarge: return QStringLiteral("two-large");
+    default: return QStringLiteral("fitted");
+    }
+}
+
+struct Pack {
+    QList<QRectF> rects;
+    double covered = 0;
+};
+
+// Splits a list into rows, in order, so the rows come out equally wide; then scales it all to fit.
+static Pack fitRows(const QList<double> &shape, const QRectF &area)
+{
+    Pack best;
+    const int n = int(shape.size());
+    if (!n || area.isEmpty())
+        return best;
+    QList<double> sum{0};
+    for (double s : shape)
+        sum << sum.last() + s;
+    for (int rows = 1; rows <= qMin(n, 12); ++rows) {
+        const double mean = sum.last() / rows;
+        const double inf = std::numeric_limits<double>::infinity();
+        QList<QList<double>> cost(rows + 1, QList<double>(n + 1, inf));
+        QList<QList<int>> from(rows + 1, QList<int>(n + 1, 0));
+        cost[0][0] = 0;
+        for (int r = 1; r <= rows; ++r)
+            for (int end = r; end <= n; ++end)
+                for (int begin = r - 1; begin < end; ++begin) {
+                    const double d = sum[end] - sum[begin] - mean, c = cost[r - 1][begin] + d * d;
+                    if (c < cost[r][end]) {
+                        cost[r][end] = c;
+                        from[r][end] = begin;
+                    }
+                }
+        QList<int> cut{n};
+        for (int r = rows; r > 0; --r)
+            cut.prepend(from[r][cut.first()]);
+        double height = 0;
+        for (int r = 0; r < rows; ++r)
+            height += area.width() / (sum[cut[r + 1]] - sum[cut[r]]);
+        const double scale = qMin(1.0, area.height() / height), width = area.width() * scale;
+        Pack p;
+        double y = area.y() + (area.height() - height * scale) / 2;
+        for (int r = 0; r < rows; ++r) {
+            const double h = width / (sum[cut[r + 1]] - sum[cut[r]]);
+            double x = area.x() + (area.width() - width) / 2;
+            for (int i = cut[r]; i < cut[r + 1]; ++i) {
+                p.rects << QRectF(x, y, h * shape[i], h);
+                x += h * shape[i];
+            }
+            y += h;
+        }
+        p.covered = width * height * scale;
+        if (p.covered > best.covered)
+            best = p;
+    }
+    return best;
+}
+
+static Pack large(const QList<double> &shape, int big, const QSizeF &area)
+{
+    if (shape.size() <= big)
+        return fitRows(shape, QRectF({0, 0}, area));
+    const auto bigs = shape.first(big), rest = shape.sliced(big);
+    Pack best;
+    double bestScore = -1;
+    for (int pass = 0; pass < 2 && bestScore < 0; ++pass)
+        for (int split = 50; split <= 88; split += 2)
+            for (bool side : {true, false}) {
+                const double f = split / 100.0, w = area.width(), h = area.height();
+                const QRectF a = side ? QRectF(0, 0, w * f, h) : QRectF(0, 0, w, h * f);
+                const QRectF b = side ? QRectF(w * f, 0, w * (1 - f), h) : QRectF(0, h * f, w, h * (1 - f));
+                const Pack pa = fitRows(bigs, a), pb = fitRows(rest, b);
+                double smallestBig = 1e18, largestSmall = 0;
+                for (const auto &r : pa.rects)
+                    smallestBig = qMin(smallestBig, r.width() * r.height());
+                for (const auto &r : pb.rects)
+                    largestSmall = qMax(largestSmall, r.width() * r.height());
+                if (!pass && smallestBig < 2 * largestSmall)
+                    continue; // "large" has to look large
+                const double score = pa.covered + pb.covered;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = {pa.rects + pb.rects, score};
+                }
+            }
+    return best;
+}
+
+QList<Placement> arrange(Preset preset, const QList<int> &channels, const QHash<int, double> &shapes, const QSizeF &area)
+{
+    if (channels.isEmpty() || area.isEmpty())
+        return {};
+    QList<double> shape;
+    for (int c : channels)
+        shape << qBound(0.3, shapes.value(c, 16.0 / 9), 5.0);
+    Pack p;
+    if (preset == Preset::Grid) {
+        const int n = int(channels.size());
+        int columns = 1;
+        double best = 0;
+        for (int c = 1; c <= n; ++c) {
+            const double w = qMin(area.width() / c, area.height() / ((n + c - 1) / c) * 16 / 9);
+            if (w > best) {
+                best = w;
+                columns = c;
+            }
+        }
+        const double w = area.width() / columns, h = area.height() / ((n + columns - 1) / columns);
+        for (int i = 0; i < n; ++i)
+            p.rects << QRectF(i % columns * w, i / columns * h, w, h);
+    } else if (preset == Preset::Fitted) {
+        p = fitRows(shape, QRectF({0, 0}, area));
+    } else {
+        p = large(shape, preset == Preset::OneLarge ? 1 : 2, area);
+    }
+    QList<Placement> out;
+    for (int i = 0; i < channels.size(); ++i) {
+        const QRectF &r = p.rects[i];
+        out.append({channels[i], QRectF(r.x() / area.width(), r.y() / area.height(), r.width() / area.width(), r.height() / area.height())});
+    }
+    return out;
+}
+
+const Layout *State::find(const QString &name) const
+{
+    for (const Layout &l : custom)
+        if (l.name == name)
+            return &l;
+    return nullptr;
+}
+
+void State::put(const Layout &l)
+{
+    for (Layout &o : custom)
+        if (o.name == l.name) {
+            o = l;
+            return;
+        }
+    custom << l;
+}
+
+State State::load(const QString &path)
+{
+    State s;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return s;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    s.current = o.value("current").toString(s.current);
+    s.singleClear = o.value("singleClear").toBool(true);
+    for (const auto &v : o.value("order").toArray())
+        s.order << v.toInt();
+    const QJsonObject shapes = o.value("shapes").toObject();
+    for (auto it = shapes.begin(); it != shapes.end(); ++it)
+        s.shapes[it.key().toInt()] = it.value().toDouble(16.0 / 9);
+    for (const auto &v : o.value("custom").toArray()) {
+        Layout l{v.toObject().value("name").toString(), {}, v.toObject().value("shape").toDouble()};
+        if (l.shape < 0.1 || l.shape > 10)
+            l.shape = 0;
+        for (const auto &t : v.toObject().value("tiles").toArray()) {
+            const QJsonObject p = t.toObject();
+            const QRectF r = QRectF(p.value("x").toDouble(), p.value("y").toDouble(), p.value("w").toDouble(), p.value("h").toDouble())
+                                 .intersected(QRectF(0, 0, 1, 1));
+            if (r.width() > 0.01 && r.height() > 0.01)
+                l.tiles.append({p.value("channel").toInt(), r});
+        }
+        if (!l.name.isEmpty() && !l.tiles.isEmpty())
+            s.put(l);
+    }
+    return s;
+}
+
+bool State::save(const QString &path) const
+{
+    QJsonArray orderJson, customJson;
+    for (int c : order)
+        orderJson << c;
+    QJsonObject shapesJson;
+    for (auto it = shapes.begin(); it != shapes.end(); ++it)
+        shapesJson[QString::number(it.key())] = it.value();
+    for (const Layout &l : custom) {
+        QJsonArray tiles;
+        for (const Placement &p : l.tiles)
+            tiles << QJsonObject{{"channel", p.channel}, {"x", p.rect.x()}, {"y", p.rect.y()}, {"w", p.rect.width()}, {"h", p.rect.height()}};
+        customJson << QJsonObject{{"name", l.name}, {"shape", l.shape}, {"tiles", tiles}};
+    }
+    QDir().mkpath(QFileInfo(path).path());
+    QSaveFile f(path);
+    return f.open(QIODevice::WriteOnly)
+        && f.write(QJsonDocument(QJsonObject{{"current", current}, {"singleClear", singleClear}, {"order", orderJson},
+                                             {"shapes", shapesJson}, {"custom", customJson}}).toJson()) > 0
+        && f.commit();
+}
+
+} // namespace layouts

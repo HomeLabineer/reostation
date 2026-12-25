@@ -1,0 +1,199 @@
+#include "BcSession.h"
+#include "BcCodec.h"
+
+#include <QDeadlineTimer>
+
+namespace bc {
+
+static QByteArray tag(const QByteArray &xml, const char *name)
+{
+    const QByteArray open = QByteArray("<") + name + '>', close = QByteArray("</") + name + '>';
+    const auto a = xml.indexOf(open);
+    if (a < 0)
+        return {};
+    const auto b = xml.indexOf(close, a);
+    return b < 0 ? QByteArray() : xml.mid(a + open.size(), b - a - open.size());
+}
+
+Session::Session(const Endpoint &ep) : m_ep(ep) {}
+
+Session::~Session() { m_socket.abort(); }
+
+quint32 Session::nextId(int channel)
+{
+    m_counter = (m_counter + 1) & 0xffffff;
+    return (m_counter << 8) | quint32(channel < 0 ? 250 : channel + 1);
+}
+
+void Session::write(const QByteArray &data)
+{
+    m_socket.write(data);
+    while (m_socket.bytesToWrite() > 0) {
+        if (m_cancelled)
+            throw Cancelled();
+        if (!m_socket.waitForBytesWritten(5000))
+            throw Error(QStringLiteral("Could not send to %1: %2").arg(m_ep.host, m_socket.errorString()));
+    }
+}
+
+void Session::send(quint32 command, quint32 id, int channel, const QByteArray &body, bool aes)
+{
+    QByteArray ext;
+    if (channel >= 0)
+        ext = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<Extension version=\"1.1\">\n<channelId>"
+            + QByteArray::number(channel) + "</channelId>\n</Extension>\n";
+    const auto enc = [&](const QByteArray &d) { return aes ? aesCrypt(d, m_aesKey, true) : xorCrypt(d, quint8(id & 0xff)); };
+    write(frame(command, id, enc(ext), enc(body)));
+}
+
+QByteArray Session::decrypt(const QByteArray &data, quint8 offset, quint16 type, int headerSize) const
+{
+    if (data.isEmpty() || data.startsWith("<?xml"))
+        return data;
+    const bool xorFirst = m_aesKey.isEmpty() || (headerSize == 20 && (type == 0xdd01 || type == 0xdd12));
+    for (int i = 0; i < 2; ++i) {
+        const bool useXor = (i == 0) == xorFirst;
+        const QByteArray out = useXor ? xorCrypt(data, offset) : aesCrypt(data, m_aesKey, false);
+        if (out.startsWith("<?xml"))
+            return out;
+    }
+    return {};
+}
+
+Session::Message Session::receive(int timeoutMs, quint32 streamId)
+{
+    QDeadlineTimer deadline(timeoutMs);
+    Header h;
+    for (;;) {
+        const Parse p = parseHeader(m_buffer, h);
+        if (p == Parse::Invalid)
+            throw Error(QStringLiteral("%1 sent data that isn't valid").arg(m_ep.host));
+        if (p == Parse::Ok && m_buffer.size() >= qsizetype(h.size) + h.bodyLength)
+            break;
+        if (m_cancelled)
+            throw Cancelled();
+        if (deadline.hasExpired())
+            throw Error(QStringLiteral("%1 did not answer in time").arg(m_ep.host));
+        if (m_socket.bytesAvailable() == 0 && !m_socket.waitForReadyRead(200)
+            && m_socket.state() != QAbstractSocket::ConnectedState)
+            throw Error(QStringLiteral("%1 closed the connection").arg(m_ep.host));
+        m_buffer += m_socket.read(1 << 20);
+    }
+    const QByteArray body = m_buffer.mid(h.size, h.bodyLength);
+    m_buffer.remove(0, h.size + h.bodyLength);
+
+    Message m;
+    m.command = h.command;
+    m.id = h.messageId;
+    m.status = h.size == 24 ? h.status : 200;
+    const quint8 offset = quint8(h.messageId & 0xff);
+    if (h.payloadOffset == 0) {
+        if (streamId && h.messageId == streamId) {
+            m.payload = body; // media continuing without an extension
+            m.rawBody = true;
+        } else {
+            m.xml = decrypt(body, offset, h.status, h.size);
+        }
+        return m;
+    }
+    const QByteArray ext = decrypt(body.left(h.payloadOffset), offset, h.status, h.size);
+    m.payload = body.mid(h.payloadOffset);
+    if (tag(ext, "binaryData") == "1") {
+        QByteArray len = tag(ext, "encryptLen");
+        if (len.isEmpty())
+            len = tag(ext, "encryptlen");
+        const qsizetype n = qBound<qsizetype>(0, len.toLongLong(), m.payload.size());
+        if (n > 0)
+            m.payload = aesCrypt(m.payload.left(n), m_aesKey, false) + m.payload.mid(n);
+    } else {
+        m.xml = decrypt(m.payload, offset, h.status, h.size);
+        if (!m.xml.isEmpty())
+            m.payload.clear();
+    }
+    return m;
+}
+
+void Session::login()
+{
+    m_socket.connectToHost(m_ep.host, m_ep.port);
+    QDeadlineTimer deadline(8000);
+    while (!m_socket.waitForConnected(200)) {
+        if (m_cancelled)
+            throw Cancelled();
+        if (deadline.hasExpired() || m_socket.state() == QAbstractSocket::UnconnectedState)
+            throw Error(QStringLiteral("Could not reach %1 on port %2: %3").arg(m_ep.host).arg(m_ep.port).arg(m_socket.errorString()));
+    }
+    write(legacyHello(nextId(-1)));
+    Message hello;
+    do
+        hello = receive(8000);
+    while (hello.command != 1);
+    const QString nonce = QString::fromUtf8(tag(hello.xml, "nonce"));
+    if (nonce.isEmpty())
+        throw Error(QStringLiteral("%1 did not offer a sign-in this version understands").arg(m_ep.host));
+
+    const QByteArray body = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<LoginUser version=\"1.1\">\n<userName>"
+        + hashString(m_ep.user + nonce).toLatin1() + "</userName>\n<password>"
+        + hashString(m_ep.password + nonce).toLatin1()
+        + "</password>\n<userVer>1</userVer>\n</LoginUser>\n<LoginNet version=\"1.1\">\n<type>LAN</type>\n"
+          "<udpPort>0</udpPort>\n</LoginNet>\n</body>\n";
+    const QByteArray key = hashString(nonce + QLatin1Char('-') + m_ep.password).left(16).toLatin1();
+    const quint32 id = nextId(-1);
+    send(1, id, -1, body, false);
+    m_aesKey = key;
+    Message r;
+    do
+        r = receive(10000);
+    while (r.command != 1 || r.id != id);
+    if (r.status == 401)
+        throw Error(QStringLiteral("%1 refused the user name or password").arg(m_ep.host));
+    if (r.status != 200)
+        throw Error(QStringLiteral("%1 refused the sign-in (%2)").arg(m_ep.host).arg(r.status));
+}
+
+QByteArray Session::request(quint32 command, int channel, const QByteArray &body, int timeoutMs)
+{
+    const quint32 id = nextId(channel);
+    send(command, id, channel, body, true);
+    QDeadlineTimer deadline(timeoutMs);
+    for (;;) {
+        const Message m = receive(int(qMax<qint64>(1, deadline.remainingTime())));
+        if (m.command != command || m.id != id)
+            continue; // the device also pushes its own status messages
+        if (m.status != 200 && m.status != 201 && m.status != 300)
+            throw Error(QStringLiteral("%1 refused command %2 (%3)").arg(m_ep.host).arg(command).arg(m.status));
+        return m.xml;
+    }
+}
+
+void Session::stream(quint32 command, quint32 stopCommand, int channel, const QByteArray &body,
+                     const std::function<bool(const QByteArray &)> &sink)
+{
+    const quint32 id = nextId(channel);
+    send(command, id, channel, body, true);
+    bool first = true;
+    for (;;) {
+        const Message m = receive(15000, first ? 0 : id);
+        if (m.command != command || m.id != id)
+            continue;
+        // 331 announces that the video starts in a new recording file; it isn't a refusal.
+        if (m.status != 200 && m.status != 201 && m.status != 300 && m.status != 331)
+            throw Error(QStringLiteral("%1 refused the recording (%2)").arg(m_ep.host).arg(m.status));
+        if (first) {
+            first = false;
+            if (m.payload.isEmpty())
+                continue;
+        }
+        if (m.payload.isEmpty())
+            return;
+        if (!sink(m.payload)) {
+            try {
+                send(stopCommand, nextId(channel), channel, {}, true);
+            } catch (const Error &) {
+            }
+            return;
+        }
+    }
+}
+
+} // namespace bc

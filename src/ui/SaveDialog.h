@@ -1,0 +1,47 @@
+// Saves a stretch of time from one or more cameras into a named folder.
+#pragma once
+#include "Recordings.h"
+#include <QDialog>
+#include <atomic>
+#include <memory>
+
+class QCheckBox;
+class QDateTimeEdit;
+class QLabel;
+class QLineEdit;
+class QPlainTextEdit;
+class QProgressBar;
+class QPushButton;
+
+class SaveDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    SaveDialog(const bc::Endpoint &ep, const QList<Camera> &cams, int current, const QDateTime &from,
+               const QDateTime &to, const QString &folder, QWidget *parent);
+    ~SaveDialog() override;
+    static QString folderName(const QString &title, const QDate &day);
+    static QString fileName(const Camera &cam, const QDateTime &from, const QDateTime &to);
+    QLineEdit *titleEdit() const { return m_title; }
+    void begin();
+
+signals:
+    void saved(const QString &folder, const QString &warning);
+
+protected:
+    void reject() override;
+
+private:
+    void check();
+    bc::Endpoint m_ep;
+    QList<Camera> m_cams;
+    QString m_base;
+    QLineEdit *m_title;
+    QDateTimeEdit *m_from, *m_to;
+    QList<QCheckBox *> m_boxes;
+    QPlainTextEdit *m_notes;
+    QLabel *m_status;
+    QProgressBar *m_progress;
+    QPushButton *m_save;
+    std::shared_ptr<std::atomic<bool>> m_cancel;
+};
