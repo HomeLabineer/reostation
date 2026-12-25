@@ -478,8 +478,9 @@ void LiveView::updateBar()
 {
     const bool single = m_single >= 0;
     m_quality->setVisible(single);
-    m_boxButton->setVisible(single);
-    m_boxButton->setChecked(m_boxes);
+    m_boxButton->setEnabled(single);
+    m_boxButton->setChecked(m_boxes && single);
+    m_boxButton->setToolTip(single ? tr("Show what the camera recognised (B)") : tr("Open one camera to see what it recognised"));
     m_back->setVisible(single);
     m_layouts->setVisible(!single);
     m_edit->setVisible(!single);
