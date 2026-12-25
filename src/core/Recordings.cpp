@@ -131,6 +131,14 @@ void fetch(bc::Session &s, const Camera &cam, const QDateTime &start, const QDat
                  + timeXml("endTime", end) + "</FileInfo>\n</FileInfoList>\n</body>", sink);
 }
 
+void live(bc::Session &s, const Camera &cam, bool mainStream, const std::function<bool(const QByteArray &)> &sink)
+{
+    s.stream(3, 4, cam.channel,
+             kHead + "<Preview version=\"1.1\">\n<channelId>" + QByteArray::number(cam.channel) + "</channelId>\n<handle>"
+                 + (mainStream ? "0" : "256") + "</handle>\n<streamType>" + (mainStream ? "mainStream" : "subStream")
+                 + "</streamType>\n</Preview>\n</body>", sink);
+}
+
 Clip save(const bc::Endpoint &ep, const Camera &cam, const QDateTime &start, const QDateTime &end, bool mainStream,
           const QString &path, const std::function<bool(double)> &progress)
 {
@@ -138,12 +146,25 @@ Clip save(const bc::Endpoint &ep, const Camera &cam, const QDateTime &start, con
         throw bc::Error(QStringLiteral("%1 already exists").arg(path));
     const QString part = path + QStringLiteral(".part");
     const double wanted = qMax<qint64>(1, start.secsTo(end));
-    Clip clip{path};
+    Clip clip;
+    clip.path = path;
     try {
         bc::Session s(ep);
         s.login();
         Remuxer out = Remuxer::toFile(part);
-        MediaParser parser([&](MediaFrame &&f) { out.add(std::move(f)); });
+        QDateTime expected = start;
+        qint64 firstUs = -1;
+        MediaParser parser([&](MediaFrame &&f) {
+            if (f.kind == MediaFrame::Video && f.key) {
+                if (firstUs < 0)
+                    firstUs = f.us;
+                if (const QDateTime t = readClock(f.wallClock, expected); t.isValid() && t >= start.addSecs(-60) && t <= end.addSecs(60)) {
+                    expected = t;
+                    clip.clock.add(f.us - firstUs, t.toMSecsSinceEpoch());
+                }
+            }
+            out.add(std::move(f));
+        });
         bool stopped = false;
         fetch(s, cam, start, end, mainStream, [&](const QByteArray &d) {
             parser.feed(d);

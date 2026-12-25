@@ -1,5 +1,6 @@
 // A video surface drawn by libmpv into Qt's own OpenGL context.
 #pragma once
+#include "Boxes.h"
 #include "ByteQueue.h"
 #include <QMutex>
 #include <QOpenGLWidget>
@@ -12,7 +13,7 @@ class MpvWidget : public QOpenGLWidget
 {
     Q_OBJECT
 public:
-    enum class Mode { Live, Recording };
+    enum class Mode { Live, Recording, File };
     explicit MpvWidget(Mode mode, QWidget *parent = nullptr);
     ~MpvWidget() override;
 
@@ -20,6 +21,8 @@ public:
     void playQueue(std::shared_ptr<ByteQueue> queue);
     void stop();
     void setPaused(bool on);
+    void seek(double seconds); // files only: to the exact picture
+    bool seeking() const { return m_seeking; }
     bool isPaused() const { return m_paused; }
     void setSpeed(double s);
     void setMuted(bool on);
@@ -41,7 +44,11 @@ public:
     QPointF pictureToWidget(const QPointF &p) const;
 
     void setTitle(const QString &t);
+    void setBoxes(const QList<Box> &b);
+    int boxCount() const;
     void setMessage(const QString &t);
+    QString message() const;
+    void setCovered(bool on); // hides the picture behind the message
     QString hwdec() const;
 
 signals:
@@ -74,6 +81,8 @@ private:
     mpv_render_context *m_render = nullptr;
     QMutex m_queueMutex;
     std::shared_ptr<ByteQueue> m_queue;
+    QByteArray m_queueUrl, m_early; // asked for before there was a surface to draw on
+    int m_queueCount = 0;
     QWidget *m_overlay;
     // Events from a video that was replaced meanwhile are ignored.
     quint64 m_serial = 0;
@@ -85,5 +94,5 @@ private:
     QPointF m_pressed, m_last;
     QPointF m_aimAt, m_aim; // where the wheel is zooming, and the spot of the picture there
     bool m_zoomable = true, m_down = false, m_dragging = false;
-    bool m_paused = false, m_picture = false;
+    bool m_paused = false, m_picture = false, m_seeking = false;
 };

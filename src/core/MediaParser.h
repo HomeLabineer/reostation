@@ -10,6 +10,7 @@ struct MediaFrame {
     qint64 us = 0;          // video only: time since the first frame, never wraps
     quint32 wallClock = 0;  // video keyframes: the device's clock, seconds, 0 if absent
     QByteArray data;
+    QByteArray extra;       // video only: the rest of the frame's header, see Boxes.h
 };
 
 class MediaParser

@@ -1,0 +1,99 @@
+// Cutting: trim, leave parts out and switch cameras, on a local copy of the footage in Clear.
+#pragma once
+#include "CutLanes.h"
+#include "Movie.h"
+#include "Recordings.h"
+#include <QElapsedTimer>
+#include <atomic>
+#include <memory>
+
+class MpvWidget;
+class QLabel;
+class QPushButton;
+class QTimer;
+class QToolButton;
+
+class CutPage : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit CutPage(QWidget *parent = nullptr);
+    ~CutPage() override;
+    static inline QString root; // where footage is kept; for tests
+    static constexpr int MaxMinutes = 30;
+
+    // Forgets the cut before it. Returns a problem, or nothing.
+    QString open(const bc::Endpoint &ep, const QList<Camera> &cams, const QDateTime &from, const QDateTime &to);
+    bool restore(); // the last cut, from disk
+    bool isOpen() const { return !m_panes.isEmpty(); }
+    bool ready() const { return m_ready; }
+    bool changed() const { return m_edit.changed() || m_restored; }
+    void leave();
+
+    Edit &edit() { return m_edit; }
+    void applied(); // after a change to edit()
+    void seek(qint64 t);
+    void setPlaying(bool on);
+    bool isPlaying() const { return m_rate > 0; }
+    qint64 playhead() const { return m_playhead; }
+    CutLanes *lanes() const { return m_lanes; }
+    MpvWidget *video(int channel) const;
+    bool stripsReady() const;
+    int showing() const; // the camera on screen, or Edit::All
+    QList<Footage> footage() const;
+    movie::Plan plan() const;
+
+signals:
+    void saveRequested(bool asMovie);
+    void message(const QString &text);
+    void openChanged();
+
+protected:
+    void keyPressEvent(QKeyEvent *) override;
+    bool eventFilter(QObject *o, QEvent *e) override;
+
+private:
+    struct Pane {
+        Footage footage;
+        MpvWidget *view = nullptr;
+        QList<std::pair<qint64, QImage>> strip;
+        QString problem;
+        double progress = 0;
+        bool done = false, loaded = false, gap = false, striped = false;
+    };
+    void close();
+    void fetch();
+    void addPane(const Footage &f);
+    void load(Pane *p);
+    void makeStrip(Pane *p);
+    void allFetched();
+    void updateLanes();
+    void updateText();
+    void arrange();
+    void tick();
+    void store();
+    void setRate(int rate);
+    void split();
+    void removePiece();
+    QList<QRectF> places() const;
+    double frameMs() const;
+    Pane *find(int channel) const;
+
+    bc::Endpoint m_ep;
+    QList<Camera> m_cams;
+    QString m_dir;
+    Edit m_edit;
+    QList<Pane *> m_panes;
+    std::shared_ptr<std::atomic<bool>> m_cancel;
+    quint64 m_generation = 0;
+    bool m_ready = false, m_restored = false, m_waiting = false;
+    int m_rate = 0, m_selected = 0;
+    qint64 m_playhead = 0;
+    QElapsedTimer m_since, m_step;
+    QTimer *m_tick, *m_storeLater;
+    QWidget *m_stage;
+    CutLanes *m_lanes;
+    QLabel *m_clock, *m_length;
+    QToolButton *m_play, *m_undo, *m_redo;
+    QPushButton *m_split, *m_remove, *m_originals, *m_movie;
+};

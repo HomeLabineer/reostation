@@ -1,8 +1,17 @@
+#include "CutPage.h"
 #include "LiveView.h"
 #include "MainWindow.h"
 #include "MpvWidget.h"
+#include "NvrHttp.h"
 #include "SelfTest.h"
+#include "Settings.h"
+#include "Theme.h"
 
+#include <QSocketNotifier>
+#include <csignal>
+#include <fcntl.h>
+#include <memory>
+#include <unistd.h>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QIcon>
@@ -24,28 +33,47 @@ int main(int argc, char **argv)
         icon.addFile(QStringLiteral(":/packaging/icon-%1.png").arg(size));
     QApplication::setWindowIcon(icon);
     std::setlocale(LC_NUMERIC, "C"); // libmpv refuses to start otherwise
-    QThreadPool::globalInstance()->setMaxThreadCount(16); // these threads mostly wait on the network
+    QThreadPool::globalInstance()->setMaxThreadCount(48); // these threads mostly wait on the network
 
     QCommandLineParser args;
     args.addHelpOption();
     args.addVersionOption();
     QCommandLineOption self(QStringLiteral("self-test"), QStringLiteral("Check the app against the configured recorder; pictures go to <dir>."), QStringLiteral("dir"));
     args.addOption(self);
-    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage."), QStringLiteral("[time]"));
+    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, recordings, split, cut, look or save."), QStringLiteral("[time [part]]"));
     args.process(app);
 
     MpvWidget::silent = args.isSet(self);
     if (args.isSet(self)) // leave the person's own layouts alone
         LiveView::statePath = args.value(self) + QStringLiteral("/layouts.json");
+    if (args.isSet(self))
+        CutPage::root = args.value(self) + QStringLiteral("/cut");
+    Settings::readOnly = args.isSet(self);
+    theme::setMode(theme::fromName(Settings::load().theme));
     int result = 0;
     {
         MainWindow w;
         w.show();
         w.start();
+        // Told to stop by the system: still say goodbye to the recorder.
+        static int wake[2] = {-1, -1};
+        std::unique_ptr<QSocketNotifier> ending;
+        if (pipe2(wake, O_CLOEXEC | O_NONBLOCK) == 0) {
+            ending = std::make_unique<QSocketNotifier>(wake[0], QSocketNotifier::Read);
+            QObject::connect(ending.get(), &QSocketNotifier::activated, &app, [] {
+                qApp->setProperty("ending", true);
+                QCoreApplication::exit(0);
+            });
+            const auto handler = [](int) { [[maybe_unused]] const auto n = write(wake[1], "x", 1); };
+            for (int s : {SIGTERM, SIGINT, SIGHUP})
+                std::signal(s, handler);
+        }
         if (args.isSet(self))
-            runSelfTest(&w, args.value(self), args.positionalArguments().value(0));
+            runSelfTest(&w, args.value(self), args.positionalArguments().value(0), args.positionalArguments().value(1));
         result = QApplication::exec();
     }
+    NvrHttp::closing = true;
     QThreadPool::globalInstance()->waitForDone(5000);
+    NvrHttp::signOut();
     return result;
 }

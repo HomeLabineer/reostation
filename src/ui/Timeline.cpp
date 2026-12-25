@@ -89,7 +89,6 @@ void Timeline::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     const QPalette pal = palette();
-    p.fillRect(rect(), pal.base());
     QFont small = font();
     small.setPointSizeF(qMax(7.5, small.pointSizeF() * 0.85));
     p.setFont(small);
@@ -118,9 +117,11 @@ void Timeline::paintEvent(QPaintEvent *)
     }
 
     p.setPen(Qt::NoPen);
-    p.fillRect(QRectF(0, kBarTop, width(), kBarHeight), pal.alternateBase());
-    QColor footage = pal.highlight().color();
-    footage.setAlphaF(0.35f);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setBrush(pal.alternateBase());
+    p.drawRoundedRect(QRectF(0, kBarTop, width(), kBarHeight), 6, 6);
+    QColor footage = pal.placeholderText().color();
+    footage.setAlphaF(0.32f);
     for (const auto &s : m_footage) {
         const double a = qMax(0.0, x(s.start)), b = qMin(double(width()), x(s.end));
         if (b > a)

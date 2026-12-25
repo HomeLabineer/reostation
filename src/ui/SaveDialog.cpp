@@ -36,7 +36,7 @@ QString SaveDialog::fileName(const Camera &cam, const QDateTime &from, const QDa
     return QStringLiteral("%1-%2-%3.mp4").arg(safe(cam.name), from.toString(f), to.toString(f));
 }
 
-SaveDialog::SaveDialog(const bc::Endpoint &ep, const QList<Camera> &cams, int current, const QDateTime &from,
+SaveDialog::SaveDialog(const bc::Endpoint &ep, const QList<Camera> &cams, const QList<int> &chosen, const QDateTime &from,
                        const QDateTime &to, const QString &folder, QWidget *parent)
     : QDialog(parent), m_ep(ep), m_cams(cams), m_base(folder), m_cancel(std::make_shared<std::atomic<bool>>(false))
 {
@@ -60,7 +60,7 @@ SaveDialog::SaveDialog(const bc::Endpoint &ep, const QList<Camera> &cams, int cu
     auto *boxes = new QGridLayout;
     for (int i = 0; i < m_cams.size(); ++i) {
         auto *b = new QCheckBox(m_cams[i].name);
-        b->setChecked(m_cams[i].channel == current);
+        b->setChecked(chosen.contains(m_cams[i].channel));
         connect(b, &QCheckBox::toggled, this, &SaveDialog::check);
         boxes->addWidget(b, i / 2, i % 2);
         m_boxes << b;
@@ -78,11 +78,19 @@ SaveDialog::SaveDialog(const bc::Endpoint &ep, const QList<Camera> &cams, int cu
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
     m_save = buttons->addButton(tr("Save clip"), QDialogButtonBox::AcceptRole);
     m_save->setDefault(true);
+    m_save->setProperty("primary", true);
     connect(m_save, &QPushButton::clicked, this, &SaveDialog::begin);
     connect(buttons, &QDialogButtonBox::rejected, this, &SaveDialog::reject);
     connect(m_title, &QLineEdit::textChanged, this, &SaveDialog::check);
     auto *box = new QVBoxLayout(this);
+    box->setContentsMargins(20, 18, 20, 18);
+    box->setSpacing(12);
+    form->setVerticalSpacing(10);
+    form->setHorizontalSpacing(14);
+    auto *quality = new QLabel(tr("Always saved in Clear, exactly as recorded."));
+    quality->setObjectName(QStringLiteral("muted"));
     box->addLayout(form);
+    box->addWidget(quality);
     box->addWidget(m_status);
     box->addWidget(m_progress);
     box->addWidget(buttons);

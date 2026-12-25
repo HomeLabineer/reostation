@@ -19,12 +19,18 @@ Settings Settings::load()
     s.keyring = f.value(QStringLiteral("device/keyring")).toStringList().join(u',');
     s.clipFolder = f.value(QStringLiteral("clips/folder"),
                            QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/Porchlight")).toString();
+    s.theme = f.value(QStringLiteral("view/theme"), s.theme).toString();
+    s.boxes = f.value(QStringLiteral("view/boxes"), s.boxes).toBool();
     return s;
 }
 
 void Settings::save() const
 {
+    if (readOnly)
+        return;
     QSettings f = file();
+    f.setValue(QStringLiteral("view/theme"), theme);
+    f.setValue(QStringLiteral("view/boxes"), boxes);
     f.setValue(QStringLiteral("device/host"), host);
     f.setValue(QStringLiteral("device/user"), user);
     f.setValue(QStringLiteral("device/certificate"), certificate);

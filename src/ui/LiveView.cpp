@@ -1,6 +1,8 @@
 #include "LiveView.h"
 #include "LayoutEditor.h"
 #include "MpvWidget.h"
+#include "RecordingFeed.h"
+#include "Theme.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -24,6 +26,7 @@ static const QString kCustom = QStringLiteral("custom:");
 struct LiveView::Tile {
     Camera cam;
     MpvWidget *view = nullptr;
+    RecordingFeed *feed = nullptr; // full quality comes over the native protocol, with detection boxes
     QWidget *bar = nullptr;
     QToolButton *speaker = nullptr, *large = nullptr;
     QTimer *retry = nullptr;
@@ -52,6 +55,11 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_bar = new QWidget;
     auto *bar = new QHBoxLayout(m_bar);
     bar->setContentsMargins(0, 0, 0, 0);
+    m_back = button(tr("All cameras"), tr("Back to all cameras (Esc)"));
+    m_back->setIcon(theme::icon(QStringLiteral("grid")));
+    m_back->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    connect(m_back, &QToolButton::clicked, this, [this] { maximise(-1); });
+    bar->addWidget(m_back);
     m_layouts = new QComboBox;
     m_layouts->setAccessibleName(tr("Layout"));
     m_layouts->setMinimumWidth(190);
@@ -60,7 +68,12 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_edit = button(tr("Customise…"), tr("Set every camera's size and position yourself"));
     connect(m_edit, &QToolButton::clicked, this, &LiveView::edit);
     bar->addWidget(m_edit);
+    m_edit->setIcon(theme::icon(QStringLiteral("edit")));
+    m_edit->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_delete = button(tr("Delete layout"), tr("Remove this layout of yours"));
+    m_delete->setIcon(theme::icon(QStringLiteral("trash")));
+    m_delete->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_delete->setAccessibleName(tr("Delete layout"));
     connect(m_delete, &QToolButton::clicked, this, [this] {
         const QString name = m_state.current.mid(kCustom.size());
         if (QMessageBox::question(this, tr("Delete layout"), tr("Delete the layout “%1”?").arg(name)) != QMessageBox::Yes)
@@ -73,13 +86,31 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_quiet = button(tr("Sound off"), tr("Stop listening"));
     connect(m_quiet, &QToolButton::clicked, this, [this] { setSound(-1); });
     bar->addWidget(m_quiet);
+    m_boxButton = button({}, tr("Show what the camera recognised (B)"));
+    m_boxButton->setIcon(theme::icon(QStringLiteral("boxes")));
+    m_boxButton->setIconSize({20, 20});
+    m_boxButton->setAccessibleName(m_boxButton->toolTip());
+    m_boxButton->setCheckable(true);
+    m_boxButton->setShortcut(QKeySequence(Qt::Key_B));
+    connect(m_boxButton, &QToolButton::clicked, this, [this] {
+        setBoxes(!m_boxes);
+        emit boxesChanged(m_boxes);
+    });
+    bar->addWidget(m_boxButton);
+    m_quality = new QWidget;
+    m_quality->setObjectName(QStringLiteral("segment"));
+    m_quality->setAttribute(Qt::WA_StyledBackground);
+    auto *choices = new QHBoxLayout(m_quality);
+    choices->setContentsMargins(0, 0, 0, 0);
+    choices->setSpacing(0);
+    bar->addWidget(m_quality);
     m_fluent = button(tr("Fluent"), tr("Lighter video"));
     m_clear = button(tr("Clear"), tr("Full quality"));
     auto *group = new QButtonGroup(this);
     for (auto *b : {m_fluent, m_clear}) {
         b->setCheckable(true);
         group->addButton(b);
-        bar->addWidget(b);
+        choices->addWidget(b);
     }
     connect(m_fluent, &QToolButton::clicked, this, [this] { setClear(false); });
     connect(m_clear, &QToolButton::clicked, this, [this] { setClear(true); });
@@ -139,9 +170,9 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_canvas = new QWidget;
     m_canvas->setMinimumSize(320, 180);
     m_canvas->setAutoFillBackground(true);
-    QPalette dark = m_canvas->palette();
-    dark.setColor(QPalette::Window, QColor(0x15, 0x17, 0x1a));
-    m_canvas->setPalette(dark);
+    m_canvas->setObjectName(QStringLiteral("stage"));
+    m_canvas->setAttribute(Qt::WA_StyledBackground);
+    m_canvas->setStyleSheet(QStringLiteral("#stage{background:#0b0c0f}"));
     m_canvas->installEventFilter(this);
     m_editor = new LayoutEditor(m_canvas);
     m_editor->hide();
@@ -156,7 +187,7 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
 
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(6);
+    box->setSpacing(10);
     box->addWidget(m_bar);
     box->addWidget(m_editPanel);
     box->addWidget(m_canvas, 1);
@@ -171,6 +202,7 @@ void LiveView::clearTiles()
     for (Tile *t : old) {
         t->view->removeEventFilter(this);
         t->view->disconnect(this);
+        t->feed->stop();
         delete t->view;
         delete t;
     }
@@ -213,15 +245,16 @@ void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams)
         t->view->setMinimumSize(0, 0);
         t->view->setTitle(c.name);
         t->view->installEventFilter(this);
+        t->feed = new RecordingFeed(t->view);
         t->retry = new QTimer(t->view);
         t->retry->setSingleShot(true);
 
         t->bar = new QWidget(t->view);
         t->bar->setObjectName(QStringLiteral("tileBar"));
         t->bar->setStyleSheet(QStringLiteral(
-            "#tileBar{background:rgba(0,0,0,160);border-radius:4px}"
-            "QToolButton{color:white;background:transparent;border:none;padding:4px 8px}"
-            "QToolButton:hover{background:rgba(255,255,255,50);border-radius:4px}"
+            "#tileBar{background:rgba(0,0,0,165);border-radius:8px}"
+            "QToolButton{color:white;background:transparent;border:1px solid transparent;border-radius:6px;padding:4px 7px}"
+            "QToolButton:hover{background:rgba(255,255,255,45)}QToolButton:focus{border-color:#f2a83b}"
             "QToolButton:disabled{color:#8a8f96}"));
         auto *row = new QHBoxLayout(t->bar);
         row->setContentsMargins(2, 2, 2, 2);
@@ -244,6 +277,9 @@ void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams)
         connect(t->view, &MpvWidget::started, this, [this, t] {
             t->failures = 0;
             updateTileBar(*t);
+        });
+        connect(t->view, &MpvWidget::positionChanged, this, [this, t](double s) {
+            t->view->setBoxes(m_boxes && t->stream == Stream::Clear ? t->feed->boxesAt(s) : QList<Box>());
         });
         connect(t->view, &MpvWidget::ended, this, [this, t] {
             if (t->stream == Stream::None)
@@ -273,6 +309,14 @@ void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams)
 void LiveView::play(Tile &t)
 {
     t.retry->stop();
+    t.feed->stop();
+    t.view->setBoxes({});
+    if (t.stream == Stream::Clear) {
+        t.view->setMessage(t.view->hasPicture() ? QString() : tr("Connecting…"));
+        t.view->setAudioTrack(t.cam.channel == m_sound);
+        t.view->playQueue(t.feed->startLive(m_ep, t.cam, true));
+        return;
+    }
     QUrl url;
     url.setScheme(QStringLiteral("rtsp"));
     url.setHost(m_ep.host);
@@ -345,6 +389,8 @@ void LiveView::sync()
             t->failures = 0;
             if (s == Stream::None) {
                 t->retry->stop();
+                t->feed->stop();
+                t->view->setBoxes({});
                 t->view->stop();
             } else {
                 play(*t);
@@ -400,9 +446,9 @@ void LiveView::updateTileBar(Tile &t)
     const int ch = t.cam.channel;
     const bool on = m_sound == ch;
     const bool hasSound = !t.view->hasPicture() || t.view->hasSoundTrack();
-    t.speaker->setIcon(style()->standardIcon(on ? QStyle::SP_MediaVolume : QStyle::SP_MediaVolumeMuted));
-    t.speaker->setText(on ? tr("Sound on") : tr("Sound off"));
-    t.speaker->setToolButtonStyle(Qt::ToolButtonTextOnly); // desktop icons are often dark, which this bar is too
+    t.speaker->setIcon(theme::icon(on ? QStringLiteral("sound") : QStringLiteral("muted"), Qt::white));
+    t.speaker->setIconSize({18, 18});
+    t.speaker->setAccessibleName(on ? tr("Stop listening") : tr("Listen to this camera"));
     t.speaker->setEnabled(hasSound);
     t.speaker->setToolTip(!hasSound ? tr("This camera sends no sound") : on ? tr("Stop listening") : tr("Listen to this camera"));
     const bool big = m_single < 0 && (m_state.current == layouts::key(Preset::OneLarge) || m_state.current == layouts::key(Preset::TwoLarge));
@@ -415,13 +461,17 @@ void LiveView::updateTileBar(Tile &t)
 void LiveView::updateBar()
 {
     const bool single = m_single >= 0;
-    m_clear->setVisible(single);
-    m_fluent->setVisible(single);
+    m_quality->setVisible(single);
+    m_boxButton->setVisible(single);
+    m_boxButton->setChecked(m_boxes);
+    m_back->setVisible(single);
+    m_layouts->setVisible(!single);
+    m_edit->setVisible(!single);
     (m_state.singleClear ? m_clear : m_fluent)->setChecked(true);
     const bool editing = !m_editor->isHidden();
     m_layouts->setEnabled(m_single < 0 && !editing);
     m_edit->setEnabled(m_single < 0 && !editing && !m_tiles.isEmpty());
-    m_delete->setVisible(m_state.current.startsWith(kCustom) && !editing);
+    m_delete->setVisible(m_state.current.startsWith(kCustom) && !editing && !single);
     const Tile *s = tile(m_sound);
     m_quiet->setVisible(s);
     if (s)
@@ -481,6 +531,25 @@ void LiveView::setClear(bool on)
 {
     m_state.singleClear = on;
     save();
+    if (!on && m_boxes) { // boxes only come with full quality
+        m_boxes = false;
+        emit boxesChanged(false);
+    }
+    sync();
+}
+
+void LiveView::setBoxes(bool on)
+{
+    if (on == m_boxes)
+        return;
+    m_boxes = on;
+    if (on && !m_state.singleClear) {
+        m_state.singleClear = true;
+        save();
+    }
+    if (!on)
+        for (Tile *t : m_tiles)
+            t->view->setBoxes({});
     sync();
 }
 

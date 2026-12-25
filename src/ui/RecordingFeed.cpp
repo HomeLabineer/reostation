@@ -1,37 +1,42 @@
 #include "RecordingFeed.h"
 #include "Remuxer.h"
+#include "StreamClock.h"
 
 #include <QCoreApplication>
 #include <QMutex>
 #include <QPointer>
+#include <QSemaphore>
 #include <atomic>
 #include <QTimeZone>
+#include <QThread>
 #include <QThreadPool>
 
 struct RecordingFeed::Job {
     std::shared_ptr<ByteQueue> queue = std::make_shared<ByteQueue>();
     QDateTime from;
     std::atomic<bool> stopped{false};
+    QSemaphore closed; // released once the recorder is done with it
     QMutex mutex;
     bc::Session *session = nullptr;
-    QList<std::pair<qint64, QDateTime>> keys;
+    StreamClock clock;
+    QList<std::pair<qint64, QList<Box>>> boxes;
 };
-
-// The stream carries the device's clock, as real seconds or as local time counted like UTC.
-static QDateTime readClock(quint32 clock, const QDateTime &expected)
-{
-    if (!clock)
-        return {};
-    const QDateTime real = QDateTime::fromSecsSinceEpoch(clock);
-    const QDateTime utc = QDateTime::fromSecsSinceEpoch(clock, QTimeZone::utc());
-    const QDateTime naive(utc.date(), utc.time());
-    const QDateTime best = qAbs(real.secsTo(expected)) <= qAbs(naive.secsTo(expected)) ? real : naive;
-    return best;
-}
 
 std::shared_ptr<ByteQueue> RecordingFeed::start(const bc::Endpoint &ep, const Camera &cam, const QDateTime &from,
                                                 const QDateTime &to, bool mainStream)
 {
+    return run(ep, from, to, [=](bc::Session &s, const auto &sink) { recordings::fetch(s, cam, from, to, mainStream, sink); });
+}
+
+std::shared_ptr<ByteQueue> RecordingFeed::startLive(const bc::Endpoint &ep, const Camera &cam, bool mainStream)
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    return run(ep, now, now.addYears(1), [=](bc::Session &s, const auto &sink) { recordings::live(s, cam, mainStream, sink); });
+}
+
+std::shared_ptr<ByteQueue> RecordingFeed::run(const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, const Source &source)
+{
+    const auto before = m_job ? m_job : m_closing;
     stop();
     auto job = std::make_shared<Job>();
     job->from = from;
@@ -39,8 +44,16 @@ std::shared_ptr<ByteQueue> RecordingFeed::start(const bc::Endpoint &ep, const Ca
     QPointer<RecordingFeed> self(this);
     QObject *app = QCoreApplication::instance();
     QThreadPool::globalInstance()->start([=] {
+        struct Closed {
+            Job *job;
+            ~Closed() { job->closed.release(); }
+        } closed{job.get()};
+        // One at a time for each camera. Of many quick jumps, those in between never reach the recorder.
+        if (before && before->closed.tryAcquire(1, 6000))
+            before->closed.release();
         QString error;
-        try {
+        bool begun = false;
+        const auto play = [&] {
             bc::Session s(ep);
             {
                 QMutexLocker lock(&job->mutex);
@@ -56,7 +69,6 @@ std::shared_ptr<ByteQueue> RecordingFeed::start(const bc::Endpoint &ep, const Ca
             s.login();
             Remuxer out = Remuxer::toStream([&](const QByteArray &d) { return job->queue->push(d); });
             QDateTime expected = from;
-            bool begun = false;
             qint64 firstUs = 0;
             MediaParser parser([&](MediaFrame &&f) {
                 if (f.kind == MediaFrame::Video && f.key) {
@@ -66,19 +78,46 @@ std::shared_ptr<ByteQueue> RecordingFeed::start(const bc::Endpoint &ep, const Ca
                     if (const QDateTime t = readClock(f.wallClock, expected); t.isValid() && t >= from.addSecs(-60) && t <= to.addSecs(60)) {
                         expected = t;
                         QMutexLocker lock(&job->mutex);
-                        job->keys.append({f.us - firstUs, t});
+                        job->clock.add(f.us - firstUs, t.toMSecsSinceEpoch());
+                    }
+                }
+                if (f.kind == MediaFrame::Video && begun) {
+                    if (const FrameBoxes b = boxes::parse(f.extra, f.key); b.known) {
+                        QMutexLocker lock(&job->mutex);
+                        auto &all = job->boxes;
+                        const qint64 us = qMax(f.us - firstUs - b.lagUs, all.isEmpty() ? 0 : all.last().first);
+                        if (all.isEmpty() || !all.last().second.isEmpty() || !b.boxes.isEmpty())
+                            all.append({us, b.boxes});
+                        if (all.size() > 40000) // hours of watching
+                            all.remove(0, 10000);
                     }
                 }
                 out.add(std::move(f));
             });
-            recordings::fetch(s, cam, from, to, mainStream, [&](const QByteArray &d) {
+            source(s, [&](const QByteArray &d) {
                 parser.feed(d);
                 return !job->stopped.load();
             });
             if (!job->stopped)
                 out.finish();
-        } catch (const std::exception &e) {
-            error = QString::fromUtf8(e.what());
+        };
+        // Right after other recordings were closed the recorder may still be busy with them, and
+        // refuses or hangs up. A refusal also means there is no footage, so ask only a few times.
+        for (int attempt = 1; !job->stopped; ++attempt) {
+            try {
+                play();
+                break;
+            } catch (const bc::Busy &e) {
+                error = QString::fromUtf8(e.what());
+                if (begun || attempt == 3)
+                    break;
+                for (int i = 0; i < 7 * attempt && !job->stopped; ++i)
+                    QThread::msleep(100);
+                error.clear();
+            } catch (const std::exception &e) {
+                error = QString::fromUtf8(e.what());
+                break;
+            }
         }
         job->queue->finish();
         if (!error.isEmpty() && !job->stopped)
@@ -101,6 +140,7 @@ void RecordingFeed::stop()
         if (m_job->session)
             m_job->session->cancel();
     }
+    m_closing = m_job;
     m_job.reset();
 }
 
@@ -110,10 +150,20 @@ QDateTime RecordingFeed::timeAt(double seconds) const
         return {};
     const qint64 us = qint64(seconds * 1e6);
     QMutexLocker lock(&m_job->mutex);
-    const auto &k = m_job->keys;
-    auto it = std::upper_bound(k.begin(), k.end(), us, [](qint64 v, const auto &e) { return v < e.first; });
-    if (it == k.begin())
-        return m_job->from.addMSecs(us / 1000);
+    const auto ms = m_job->clock.at(us);
+    return ms ? QDateTime::fromMSecsSinceEpoch(*ms) : m_job->from.addMSecs(us / 1000);
+}
+
+QList<Box> RecordingFeed::boxesAt(double seconds) const
+{
+    if (!m_job)
+        return {};
+    const qint64 us = qint64(seconds * 1e6);
+    QMutexLocker lock(&m_job->mutex);
+    const auto &b = m_job->boxes;
+    auto it = std::upper_bound(b.begin(), b.end(), us, [](qint64 v, const auto &e) { return v < e.first; });
+    if (it == b.begin())
+        return {};
     --it;
-    return it->second.addMSecs((us - it->first) / 1000);
+    return us - it->first < 1'500'000 ? it->second : QList<Box>(); // no news for that long means it's gone
 }

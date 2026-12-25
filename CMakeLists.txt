@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(porchlight VERSION 0.1.0 LANGUAGES CXX)
+project(porchlight VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,7 +15,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network OpenGLWidgets 
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
-pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
+pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
 pkg_check_modules(SECRET REQUIRED IMPORTED_TARGET libsecret-1)
 
 add_compile_options(-Wall -Wextra -Wpedantic)
@@ -27,7 +27,8 @@ endif()
 add_library(porchlight_core STATIC
   src/core/BcCodec.cpp src/core/BcSession.cpp src/core/MediaParser.cpp
   src/core/Remuxer.cpp src/core/NvrHttp.cpp src/core/Secrets.cpp
-  src/core/ByteQueue.cpp src/core/Recordings.cpp)
+  src/core/ByteQueue.cpp src/core/Recordings.cpp src/core/Boxes.cpp
+  src/core/Edit.cpp src/core/Movie.cpp)
 target_include_directories(porchlight_core PUBLIC src/core)
 target_link_libraries(porchlight_core PUBLIC Qt6::Core Qt6::Network
   PRIVATE OpenSSL::Crypto PkgConfig::AV PkgConfig::SECRET)
@@ -50,15 +51,16 @@ if(UI_SOURCES)
     install(FILES packaging/icon-${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps
             RENAME io.github.homelabineer.Porchlight.png)
   endforeach()
-  qt_add_resources(porchlight icons PREFIX / FILES ${ICONS})
+  qt_add_resources(porchlight icons PREFIX / FILES ${ICONS} packaging/arrow-light.png packaging/arrow-dark.png)
 endif()
 
 enable_testing()
 add_executable(test_core tests/test_core.cpp)
-target_link_libraries(test_core PRIVATE porchlight_core Qt6::Test)
+target_link_libraries(test_core PRIVATE porchlight_core Qt6::Test PkgConfig::AV)
 add_test(NAME core COMMAND test_core)
 
-add_executable(test_ui tests/test_ui.cpp src/ui/Layouts.cpp src/ui/LayoutEditor.cpp src/ui/LayoutEditor.h src/ui/Timeline.cpp src/ui/Timeline.h src/ui/SaveDialog.cpp src/ui/SaveDialog.h)
+add_executable(test_ui tests/test_ui.cpp src/ui/Layouts.cpp src/ui/LayoutEditor.cpp src/ui/LayoutEditor.h src/ui/Timeline.cpp src/ui/Timeline.h src/ui/SaveDialog.cpp src/ui/SaveDialog.h
+  src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h)
 target_include_directories(test_ui PRIVATE src/ui)
 target_link_libraries(test_ui PRIVATE porchlight_core Qt6::Widgets Qt6::Test)
 add_test(NAME ui COMMAND test_ui)

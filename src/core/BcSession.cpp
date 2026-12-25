@@ -25,25 +25,25 @@ quint32 Session::nextId(int channel)
     return (m_counter << 8) | quint32(channel < 0 ? 250 : channel + 1);
 }
 
-void Session::write(const QByteArray &data)
+void Session::write(const QByteArray &data, int timeoutMs)
 {
     m_socket.write(data);
     while (m_socket.bytesToWrite() > 0) {
         if (m_cancelled)
             throw Cancelled();
-        if (!m_socket.waitForBytesWritten(5000))
+        if (!m_socket.waitForBytesWritten(timeoutMs))
             throw Error(QStringLiteral("Could not send to %1: %2").arg(m_ep.host, m_socket.errorString()));
     }
 }
 
-void Session::send(quint32 command, quint32 id, int channel, const QByteArray &body, bool aes)
+void Session::send(quint32 command, quint32 id, int channel, const QByteArray &body, bool aes, int timeoutMs)
 {
     QByteArray ext;
     if (channel >= 0)
         ext = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<Extension version=\"1.1\">\n<channelId>"
             + QByteArray::number(channel) + "</channelId>\n</Extension>\n";
     const auto enc = [&](const QByteArray &d) { return aes ? aesCrypt(d, m_aesKey, true) : xorCrypt(d, quint8(id & 0xff)); };
-    write(frame(command, id, enc(ext), enc(body)));
+    write(frame(command, id, enc(ext), enc(body)), timeoutMs);
 }
 
 QByteArray Session::decrypt(const QByteArray &data, quint8 offset, quint16 type, int headerSize) const
@@ -76,7 +76,7 @@ Session::Message Session::receive(int timeoutMs, quint32 streamId)
             throw Error(QStringLiteral("%1 did not answer in time").arg(m_ep.host));
         if (m_socket.bytesAvailable() == 0 && !m_socket.waitForReadyRead(200)
             && m_socket.state() != QAbstractSocket::ConnectedState)
-            throw Error(QStringLiteral("%1 closed the connection").arg(m_ep.host));
+            throw Busy(QStringLiteral("%1 closed the connection").arg(m_ep.host));
         m_buffer += m_socket.read(1 << 20);
     }
     const QByteArray body = m_buffer.mid(h.size, h.bodyLength);
@@ -116,13 +116,11 @@ Session::Message Session::receive(int timeoutMs, quint32 streamId)
 void Session::login()
 {
     m_socket.connectToHost(m_ep.host, m_ep.port);
-    QDeadlineTimer deadline(8000);
-    while (!m_socket.waitForConnected(200)) {
-        if (m_cancelled)
-            throw Cancelled();
-        if (deadline.hasExpired() || m_socket.state() == QAbstractSocket::UnconnectedState)
-            throw Error(QStringLiteral("Could not reach %1 on port %2: %3").arg(m_ep.host).arg(m_ep.port).arg(m_socket.errorString()));
-    }
+    // Not in small steps: Qt drops the attempt when the wait runs out.
+    if (!m_socket.waitForConnected(5000))
+        throw Error(QStringLiteral("Could not reach %1 on port %2: %3").arg(m_ep.host).arg(m_ep.port).arg(m_socket.errorString()));
+    if (m_cancelled)
+        throw Cancelled();
     write(legacyHello(nextId(-1)));
     Message hello;
     do
@@ -170,6 +168,27 @@ void Session::stream(quint32 command, quint32 stopCommand, int channel, const QB
                      const std::function<bool(const QByteArray &)> &sink)
 {
     const quint32 id = nextId(channel);
+    // However this ends early, the device must hear of it and get to act on it. It has few places
+    // for playback, and one whose connection merely vanished can stay taken: in the end it then
+    // refuses all playback, for everyone.
+    struct Stop {
+        std::function<void()> run;
+        ~Stop() { if (run) run(); }
+    } stop{[=, this] {
+        m_cancelled = false; // the caller has cancelled the stream, not this goodbye
+        try {
+            const quint32 bye = nextId(channel);
+            send(stopCommand, bye, channel, {}, true, 1000);
+            // Take in what is still on its way, up to the answer.
+            for (QDeadlineTimer deadline(2000); !deadline.hasExpired();)
+                if (const Message m = receive(int(qMax<qint64>(1, deadline.remainingTime())), id); m.command == stopCommand && m.id == bye)
+                    break;
+            m_socket.disconnectFromHost();
+            if (m_socket.state() != QAbstractSocket::UnconnectedState)
+                m_socket.waitForDisconnected(500);
+        } catch (const std::exception &) {
+        }
+    }};
     send(command, id, channel, body, true);
     bool first = true;
     for (;;) {
@@ -178,21 +197,18 @@ void Session::stream(quint32 command, quint32 stopCommand, int channel, const QB
             continue;
         // 331 announces that the video starts in a new recording file; it isn't a refusal.
         if (m.status != 200 && m.status != 201 && m.status != 300 && m.status != 331)
-            throw Error(QStringLiteral("%1 refused the recording (%2)").arg(m_ep.host).arg(m.status));
+            throw Busy(QStringLiteral("%1 refused the recording (%2)").arg(m_ep.host).arg(m.status));
         if (first) {
             first = false;
             if (m.payload.isEmpty())
                 continue;
         }
-        if (m.payload.isEmpty())
-            return;
-        if (!sink(m.payload)) {
-            try {
-                send(stopCommand, nextId(channel), channel, {}, true);
-            } catch (const Error &) {
-            }
+        if (m.payload.isEmpty()) {
+            stop.run = {};
             return;
         }
+        if (!sink(m.payload))
+            return;
     }
 }
 

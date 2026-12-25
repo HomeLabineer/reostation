@@ -36,6 +36,7 @@ public:
     void setClear(bool on); // for a single camera; layouts always use the lighter streams
     void setSound(int channel); // -1 is silence; one camera at a time
     int sound() const { return m_sound; }
+    void setBoxes(bool on); // what the camera recognised, on a single camera
     MpvWidget *view(int channel) const;
 
     void edit();
@@ -45,6 +46,7 @@ public:
 
 signals:
     void maximisedChanged(int channel);
+    void boxesChanged(bool on);
     void message(const QString &text);
 
 protected:
@@ -72,12 +74,13 @@ private:
     layouts::State m_state;
     int m_single = -1, m_sound = -1;
     double m_editShape = 0;
-    bool m_active = false, m_filling = false;
+    bool m_active = false, m_filling = false, m_boxes = false;
 
     QWidget *m_canvas, *m_bar, *m_editPanel;
     LayoutEditor *m_editor;
     QComboBox *m_layouts;
-    QToolButton *m_edit, *m_delete, *m_fluent, *m_clear, *m_quiet;
+    QToolButton *m_edit, *m_delete, *m_fluent, *m_clear, *m_quiet, *m_boxButton, *m_back;
+    QWidget *m_quality;
     QLineEdit *m_name;
     QToolButton *m_add, *m_remove, *m_saveButton;
     QCheckBox *m_keepShape;

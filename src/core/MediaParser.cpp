@@ -78,6 +78,7 @@ bool MediaParser::parseOne(qsizetype &at)
         m_lastRaw = raw;
         f.us = m_us;
         f.data = m_buffer.mid(start, length);
+        f.extra = m_buffer.mid(at + 24, extra);
         at = next;
         m_sink(std::move(f));
         return true;

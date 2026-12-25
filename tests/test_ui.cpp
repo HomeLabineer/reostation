@@ -1,3 +1,4 @@
+#include "CutLanes.h"
 #include "LayoutEditor.h"
 #include "SaveDialog.h"
 #include "Timeline.h"
@@ -10,6 +11,55 @@ class TestUi : public QObject
     Q_OBJECT
     const QDate day{2025, 3, 12};
 private slots:
+    void lanesFoldAndDrag()
+    {
+        Edit e({0, 60000}, {10000, 50000}, Edit::All);
+        CutLanes w;
+        w.resize(1000, w.sizeHint().height());
+        CutLanes::Lane a, b;
+        a.channel = 3;
+        b.channel = 5;
+        a.usable = b.usable = b.sound = true;
+        w.setLanes({a, b});
+        w.setEdit(&e);
+        for (qint64 t : {0, 10000, 33000, 59000})
+            QVERIFY(qAbs(w.timeAt(w.xOf(t)) - t) < 5);
+        QSignalSpy clicks(&w, &CutLanes::clicked), folds(&w, &CutLanes::unfold), sounds(&w, &CutLanes::soundToggled);
+        const auto at = [&](qint64 t, int row) { return QPoint(int(w.xOf(t)), int(w.laneRect(row).center().y())); };
+        QTest::mouseClick(&w, Qt::LeftButton, {}, at(30000, 1));
+        QCOMPARE(clicks.size(), 1);
+        QCOMPARE(clicks[0][0].toInt(), 0);
+        QCOMPARE(clicks[0][1].toInt(), 5);
+        QTest::mouseClick(&w, Qt::LeftButton, {}, at(30000, -1));
+        QCOMPARE(clicks[1][1].toInt(), int(Edit::All));
+        QTest::mouseClick(&w, Qt::LeftButton, {}, QPoint(int(w.laneRect(1).left()) - 24, int(w.laneRect(1).center().y())));
+        QCOMPARE(sounds.size(), 1);
+        e.split(20000);
+        e.split(40000);
+        e.setRemoved(1, true);
+        w.setEdit(&e);
+        QVERIFY(w.xOf(40000) - w.xOf(20000) < 25); // closed up
+        QTest::mouseClick(&w, Qt::LeftButton, {}, at(30000, 0));
+        QCOMPARE(folds.size(), 1);
+        QCOMPARE(folds[0][0].toInt(), 1);
+        // Dragging the end moves it as far as the pointer went.
+        connect(&w, &CutLanes::edgeMoved, &w, [&](int edge, qint64 t, bool last) { e.moveEdge(edge, t, last); w.setEdit(&e); });
+        const double perPx = 10000.0 / (w.xOf(50000) - w.xOf(40000));
+        const QPoint from = at(50000, 0), to = from - QPoint(60, 0);
+        QTest::mousePress(&w, Qt::LeftButton, {}, from);
+        for (int i = 1; i <= 6; ++i) {
+            QMouseEvent m(QEvent::MouseMove, QPointF(from - QPoint(10 * i, 0)), w.mapToGlobal(QPointF(from)), Qt::NoButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(&w, &m);
+        }
+        QTest::mouseRelease(&w, Qt::LeftButton, {}, to);
+        QVERIFY(qAbs(double(e.pieces().last().to) - (50000 - 60 * perPx)) < 60);
+        e.undo();
+        QCOMPARE(e.pieces().last().to, 50000);
+        w.setEdit(&e);
+        w.zoom(8, w.xOf(45000));
+        QVERIFY(qAbs(w.timeAt(w.xOf(45000)) - 45000) < 5);
+        w.grab();
+    }
     void clickPicksTheTime()
     {
         Timeline t;

@@ -28,6 +28,9 @@ int main(int argc, char **argv)
         ep.password = secrets::lookup(key);
         if (ep.password.isEmpty())
             throw bc::Error(QStringLiteral("No password in the keyring for %1").arg(ep.host));
+        struct SignOut {
+            ~SignOut() { NvrHttp::signOut(); }
+        } signOut;
         NvrHttp http(ep, {});
         const auto cams = http.cameras();
         const QString cmd = a[1];

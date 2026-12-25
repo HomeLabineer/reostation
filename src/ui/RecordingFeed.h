@@ -1,8 +1,10 @@
-// Downloads a stretch of recording in the background and hands it to the player.
+// Downloads a stretch of recording, or live video, in the background and hands it to the player.
 #pragma once
+#include "Boxes.h"
 #include "ByteQueue.h"
 #include "Recordings.h"
 #include <QObject>
+#include <functional>
 #include <memory>
 
 class RecordingFeed : public QObject
@@ -13,14 +15,19 @@ public:
     ~RecordingFeed() override { stop(); }
     std::shared_ptr<ByteQueue> start(const bc::Endpoint &ep, const Camera &cam, const QDateTime &from,
                                      const QDateTime &to, bool mainStream);
+    std::shared_ptr<ByteQueue> startLive(const bc::Endpoint &ep, const Camera &cam, bool mainStream);
     void stop();
     // The time of day shown at a player position, following gaps in the footage.
     QDateTime timeAt(double seconds) const;
+    // What the camera recognised in the picture at that position. Only full-quality video says.
+    QList<Box> boxesAt(double seconds) const;
 
 signals:
     void failed(const QString &message);
 
 private:
     struct Job;
-    std::shared_ptr<Job> m_job;
+    using Source = std::function<void(bc::Session &, const std::function<bool(const QByteArray &)> &)>;
+    std::shared_ptr<ByteQueue> run(const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, const Source &source);
+    std::shared_ptr<Job> m_job, m_closing;
 };

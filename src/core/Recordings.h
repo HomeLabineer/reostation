@@ -2,6 +2,7 @@
 #pragma once
 #include "BcSession.h"
 #include "NvrHttp.h"
+#include "StreamClock.h"
 
 struct Detection {
     enum Kind { Motion = 1, Person = 2, Vehicle = 4, Animal = 8, Visitor = 16, Other = 32 };
@@ -19,10 +20,14 @@ QList<Detection> detections(bc::Session &s, const Camera &cam, const QDateTime &
 void fetch(bc::Session &s, const Camera &cam, const QDateTime &start, const QDateTime &end, bool mainStream,
            const std::function<bool(const QByteArray &)> &sink);
 
+// The same for what the camera sees now; runs until sink returns false.
+void live(bc::Session &s, const Camera &cam, bool mainStream, const std::function<bool(const QByteArray &)> &sink);
+
 struct Clip {
     QString path;
     double seconds = 0;
     bool audio = false;
+    StreamClock clock; // when each part of it was recorded
 };
 // Saves a time range as an MP4 without re-encoding. The file appears only once complete.
 Clip save(const bc::Endpoint &ep, const Camera &cam, const QDateTime &start, const QDateTime &end, bool mainStream,

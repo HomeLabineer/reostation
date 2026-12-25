@@ -13,6 +13,10 @@ namespace bc {
 struct Error : std::runtime_error {
     explicit Error(const QString &m) : std::runtime_error(m.toStdString()) {}
 };
+// May well work a moment later: the device said no to a stream, or hung up. Never a wrong password.
+struct Busy : Error {
+    using Error::Error;
+};
 struct Cancelled : Error {
     Cancelled() : Error(QStringLiteral("Cancelled")) {}
 };
@@ -48,8 +52,8 @@ private:
         bool rawBody = false;
     };
     quint32 nextId(int channel);
-    void send(quint32 command, quint32 id, int channel, const QByteArray &body, bool aes);
-    void write(const QByteArray &data);
+    void send(quint32 command, quint32 id, int channel, const QByteArray &body, bool aes, int timeoutMs = 5000);
+    void write(const QByteArray &data, int timeoutMs = 5000);
     Message receive(int timeoutMs, quint32 streamId = 0);
     QByteArray decrypt(const QByteArray &data, quint8 offset, quint16 type, int headerSize) const;
 

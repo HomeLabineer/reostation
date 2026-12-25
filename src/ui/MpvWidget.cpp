@@ -1,4 +1,5 @@
 #include "MpvWidget.h"
+#include "Timeline.h"
 
 #include <QFontMetrics>
 #include <QGuiApplication>
@@ -18,12 +19,35 @@ class Overlay : public QWidget
 public:
     explicit Overlay(QWidget *parent) : QWidget(parent) { setAttribute(Qt::WA_TransparentForMouseEvents); }
     QString title, message, zoom;
+    QList<Box> boxes;
+    bool covered = false;
 
 protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        if (covered)
+            p.fillRect(rect(), QColor(0x14, 0x16, 0x1b));
+        const auto *video = static_cast<const MpvWidget *>(parentWidget());
+        for (const Box &b : boxes) {
+            const QRectF r(video->pictureToWidget(b.rect.topLeft()), video->pictureToWidget(b.rect.bottomRight()));
+            const QColor c = Timeline::colour(b.kind);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(0, 0, 0, 110), 4));
+            p.drawRoundedRect(r, 4, 4);
+            p.setPen(QPen(c, 2));
+            p.drawRoundedRect(r, 4, 4);
+            const QString text = QStringLiteral("%1 %2%").arg(b.kind == Detection::Person ? MpvWidget::tr("Person") : b.kind == Detection::Vehicle ? MpvWidget::tr("Vehicle") : MpvWidget::tr("Animal")).arg(b.confidence);
+            const QFontMetrics fm(p.font());
+            const double h = fm.height() + 2;
+            const QRectF tag(qBound(0.0, r.left() - 1, qMax(0.0, width() - fm.horizontalAdvance(text) - 12.0)), r.top() >= h ? r.top() - h : r.top(), fm.horizontalAdvance(text) + 12, h);
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.darker(125));
+            p.drawRoundedRect(tag, 4, 4);
+            p.setPen(Qt::white);
+            p.drawText(tag, Qt::AlignCenter, text);
+        }
         const auto label = [&](const QString &text, bool centred) {
             const QFontMetrics fm(p.font());
             const QString t = fm.elidedText(text, Qt::ElideRight, width() - 32);
@@ -70,11 +94,12 @@ struct MpvCallbacks {
         auto *self = static_cast<MpvWidget *>(w);
         QMetaObject::invokeMethod(self, [self] { self->handleEvents(); }, Qt::QueuedConnection);
     }
-    static int open(void *w, char *, mpv_stream_cb_info *info)
+    static int open(void *w, char *uri, mpv_stream_cb_info *info)
     {
         auto *self = static_cast<MpvWidget *>(w);
         QMutexLocker lock(&self->m_queueMutex);
-        if (!self->m_queue)
+        // An overtaken request must not take the video meant for the next: closing it would end that too.
+        if (!self->m_queue || QByteArray(uri) != self->m_queueUrl)
             return MPV_ERROR_LOADING_FAILED;
         info->cookie = new Cookie(self->m_queue);
         info->read_fn = [](void *c, char *buf, uint64_t n) -> int64_t {
@@ -119,6 +144,11 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
         set("aid", "no");
         set("cache", "no");
         set("demuxer-lavf-o-append", "fflags=nobuffer");
+    } else if (mode == Mode::File) {
+        set("pause", "yes");
+        set("hr-seek", "yes");
+        m_paused = true;
+        m_zoomable = false;
     } else {
         set("cache", "yes");
         set("demuxer-max-bytes", "64MiB");
@@ -161,6 +191,26 @@ void MpvWidget::setTitle(const QString &t)
     m_overlay->update();
 }
 
+void MpvWidget::setBoxes(const QList<Box> &b)
+{
+    auto &now = static_cast<Overlay *>(m_overlay)->boxes;
+    if (b.isEmpty() && now.isEmpty())
+        return;
+    now = b;
+    now.removeIf([](const Box &x) { return x.confidence < 40; }); // weaker guesses are mostly wrong
+    m_overlay->update();
+}
+
+QString MpvWidget::message() const { return static_cast<const Overlay *>(m_overlay)->message; }
+
+void MpvWidget::setCovered(bool on)
+{
+    static_cast<Overlay *>(m_overlay)->covered = on;
+    m_overlay->update();
+}
+
+int MpvWidget::boxCount() const { return int(static_cast<Overlay *>(m_overlay)->boxes.size()); }
+
 void MpvWidget::setMessage(const QString &t)
 {
     static_cast<Overlay *>(m_overlay)->message = t;
@@ -177,6 +227,10 @@ void MpvWidget::resizeEvent(QResizeEvent *e)
 void MpvWidget::load(const QByteArray &url)
 {
     m_wanted = -1;
+    if (!m_render) { // the player would drop the picture for good and only play the sound
+        m_early = url;
+        return;
+    }
     command({"loadfile", url, "replace"}, ++m_serial);
 }
 
@@ -203,9 +257,10 @@ void MpvWidget::playQueue(std::shared_ptr<ByteQueue> queue)
         if (m_queue)
             m_queue->abort();
         m_queue = std::move(queue);
+        m_queueUrl = "porchlight://" + QByteArray::number(++m_queueCount);
     }
     m_position = 0;
-    load("porchlight://recording");
+    load(m_queueUrl);
 }
 
 void MpvWidget::stop()
@@ -217,6 +272,7 @@ void MpvWidget::stop()
         m_queue.reset();
     }
     m_picture = false;
+    m_early.clear();
     m_wanted = -1;
     ++m_serial;
     command({"stop"});
@@ -228,6 +284,12 @@ void MpvWidget::setPaused(bool on)
     m_paused = on;
     int v = on;
     mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_FLAG, &v);
+}
+
+void MpvWidget::seek(double seconds)
+{
+    m_seeking = true;
+    command({"seek", QByteArray::number(seconds, 'f', 4), "absolute+exact"});
 }
 
 void MpvWidget::setSpeed(double s) { mpv_set_property_async(m_mpv, 0, "speed", MPV_FORMAT_DOUBLE, &s); }
@@ -418,6 +480,7 @@ void MpvWidget::handleEvents()
             continue;
         if (e->event_id == MPV_EVENT_PLAYBACK_RESTART) {
             m_picture = true;
+            m_seeking = false;
             int64_t w = 0, h = 0;
             mpv_get_property(m_mpv, "dwidth", MPV_FORMAT_INT64, &w);
             mpv_get_property(m_mpv, "dheight", MPV_FORMAT_INT64, &h);
@@ -478,6 +541,8 @@ void MpvWidget::initializeGL()
         return;
     }
     mpv_render_context_set_update_callback(m_render, &MpvCallbacks::redraw, this);
+    if (!m_early.isEmpty())
+        load(std::exchange(m_early, {}));
 }
 
 void MpvWidget::paintGL()

@@ -2,12 +2,20 @@
 #include "NvrHttp.h"
 #include "Settings.h"
 #include <QMainWindow>
+#include <functional>
 
+class CameraList;
+class CutPage;
 class LiveView;
 class PlaybackView;
-class QListWidget;
+class QLabel;
+class QProgressBar;
+class QPushButton;
 class QStackedWidget;
+class QTimer;
 class QToolButton;
+class RecorderMonitor;
+class RecorderPage;
 
 class MainWindow : public QMainWindow
 {
@@ -17,18 +25,32 @@ public:
     void start();
     LiveView *live() const { return m_live; }
     PlaybackView *playback() const { return m_playback; }
+    RecorderPage *recorder() const { return m_recorder; }
+    CutPage *cut() const { return m_cut; }
+    CameraList *cameraList() const { return m_list; }
     void showLive();
     void showPlayback(int channel);
+    void showRecorder();
+    void openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
+    void showCut();
+    void setTheme(const QString &name);
     bool connected() const { return !m_cams.isEmpty(); }
     QString lastError() const { return m_error; }
+    QString loadText() const;
     const bc::Endpoint &endpoint() const { return m_ep; }
     const QList<Camera> &cameras() const { return m_cams; }
+
+protected:
+    void resizeEvent(QResizeEvent *) override;
 
 private:
     void askForDevice(const QString &problem);
     void connectTo(const Settings &s, const QString &password, bool remember);
-    void openSave(int channel, const QDateTime &from, const QDateTime &to);
-    void note(const QString &text);
+    void openSave(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
+    void note(const QString &text, const QString &action = {}, const std::function<void()> &run = {});
+    void placeToast();
+    void updateList();
+    void setBoxes(bool on);
 
     Settings m_settings;
     bc::Endpoint m_ep;
@@ -37,6 +59,17 @@ private:
     QStackedWidget *m_pages;
     LiveView *m_live;
     PlaybackView *m_playback;
-    QListWidget *m_list;
-    QToolButton *m_liveButton, *m_playbackButton;
+    RecorderPage *m_recorder;
+    CutPage *m_cut;
+    RecorderMonitor *m_monitor;
+    CameraList *m_list;
+    QPushButton *m_liveButton, *m_playbackButton, *m_cutButton, *m_card;
+    QLabel *m_cardTitle, *m_cardText;
+    QProgressBar *m_cardBar;
+    QToolButton *m_themeButton;
+    QWidget *m_toast;
+    QLabel *m_toastText;
+    QPushButton *m_toastAction;
+    QTimer *m_toastTimer;
+    std::function<void()> m_toastRun;
 };

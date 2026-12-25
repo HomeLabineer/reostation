@@ -3,4 +3,4 @@
 #pragma once
 class MainWindow;
 class QString;
-void runSelfTest(MainWindow *w, const QString &dir, const QString &at);
+void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QString &part);

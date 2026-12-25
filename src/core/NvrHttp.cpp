@@ -2,13 +2,17 @@
 
 #include <QCryptographicHash>
 #include <QEventLoop>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMutex>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QSslCertificate>
 #include <QSslConfiguration>
+#include <QTimer>
 #include <QUrlQuery>
+#include <utility>
 
 using bc::Error;
 
@@ -20,19 +24,37 @@ static QJsonValue get(QJsonValue v, std::initializer_list<const char *> path)
     return v;
 }
 
+// The recorder has few places for sign-ins and keeps an abandoned one for up to an hour, so the
+// whole program shares one, and signOut() gives it back.
+struct SignIn {
+    bc::Endpoint ep;
+    QByteArray cert;
+    QString token;
+};
+static QMutex signInMutex;
+static QHash<QString, SignIn> signIns;
+
 NvrHttp::NvrHttp(const bc::Endpoint &ep, const QByteArray &pinned) : m_ep(ep), m_cert(pinned) {}
 
-NvrHttp::~NvrHttp()
+QString NvrHttp::key() const { return m_ep.user + QLatin1Char('@') + m_ep.host; }
+
+void NvrHttp::signOut()
 {
-    if (m_token.isEmpty())
-        return;
-    try {
-        post(QStringLiteral("Logout"), {}, 0);
-    } catch (const Error &) {
+    QMutexLocker lock(&signInMutex);
+    const auto all = std::exchange(signIns, {});
+    lock.unlock();
+    closing = false; // the goodbye still has to get through
+    for (const SignIn &s : all) {
+        NvrHttp http(s.ep, s.cert);
+        http.m_token = s.token;
+        try {
+            http.post(QStringLiteral("Logout"), {}, 0, 3000);
+        } catch (const Error &) {
+        }
     }
 }
 
-QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int action)
+QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int action, int timeoutMs)
 {
     QUrl url;
     url.setScheme(QStringLiteral("https"));
@@ -45,7 +67,7 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
     url.setQuery(q);
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    req.setTransferTimeout(20000);
+    req.setTransferTimeout(timeoutMs);
 
     QNetworkAccessManager net;
     const QByteArray body = QJsonDocument(QJsonArray{QJsonObject{{"cmd", command}, {"action", action}, {"param", param}}}).toJson(QJsonDocument::Compact);
@@ -62,6 +84,12 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
             changed = true;
     });
     QEventLoop loop;
+    QTimer watch;
+    QObject::connect(&watch, &QTimer::timeout, reply, [reply] {
+        if (closing)
+            reply->abort();
+    });
+    watch.start(200);
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     loop.exec();
     if (changed)
@@ -74,23 +102,40 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
     return o;
 }
 
-void NvrHttp::login()
+// Signs in unless another part of the program already has, or has done so again since `expired`.
+void NvrHttp::login(const QString &expired)
 {
+    QMutexLocker lock(&signInMutex);
+    const auto known = signIns.constFind(key());
+    // A new password has to prove itself.
+    if (known != signIns.constEnd() && known->token != expired && known->ep.password == m_ep.password) {
+        if (m_cert.isEmpty())
+            m_cert = known->cert;
+        m_token = known->token;
+        return;
+    }
+    m_token.clear();
     const QJsonObject r = post(QStringLiteral("Login"),
                                {{"User", QJsonObject{{"Version", "0"}, {"userName", m_ep.user}, {"password", m_ep.password}}}}, 0);
-    if (get(r, {"code"}).toInt(-1) != 0)
-        throw Error(QStringLiteral("%1 refused the sign-in: %2").arg(m_ep.host, get(r, {"error", "detail"}).toString()));
+    if (get(r, {"code"}).toInt(-1) != 0) {
+        const QString why = get(r, {"error", "detail"}).toString();
+        if (why.contains(QStringLiteral("max session")))
+            throw Error(QStringLiteral("%1 has too many viewers signed in. Close one, or wait: it forgets old ones within an hour.").arg(m_ep.host));
+        throw Error(QStringLiteral("%1 refused the sign-in: %2").arg(m_ep.host, why));
+    }
     m_token = get(r, {"value", "Token", "name"}).toString();
+    signIns[key()] = {m_ep, m_cert, m_token};
 }
 
 QJsonObject NvrHttp::call(const QString &command, const QJsonObject &param, int action)
 {
+    if (closing)
+        throw bc::Cancelled();
     if (m_token.isEmpty())
         login();
     QJsonObject r = post(command, param, action);
     if (get(r, {"code"}).toInt() != 0 && get(r, {"error", "rspCode"}).toInt() == -6) { // the sign-in expired
-        m_token.clear();
-        login();
+        login(m_token);
         r = post(command, param, action);
     }
     if (get(r, {"code"}).toInt(-1) != 0)
@@ -99,6 +144,39 @@ QJsonObject NvrHttp::call(const QString &command, const QJsonObject &param, int 
 }
 
 QString NvrHttp::model() { return get(call(QStringLiteral("GetDevInfo"), {}), {"DevInfo", "model"}).toString(); }
+
+RecorderInfo NvrHttp::recorder()
+{
+    RecorderInfo r;
+    const auto d = get(call(QStringLiteral("GetDevInfo"), {}), {"DevInfo"});
+    r.model = get(d, {"model"}).toString();
+    r.firmware = get(d, {"firmVer"}).toString();
+    r.hardware = get(d, {"hardVer"}).toString();
+    const auto t = get(call(QStringLiteral("GetTime"), {}), {"Time"});
+    r.clock = QDateTime(QDate(get(t, {"year"}).toInt(), get(t, {"mon"}).toInt(), get(t, {"day"}).toInt()),
+                        QTime(get(t, {"hour"}).toInt(), get(t, {"min"}).toInt(), get(t, {"sec"}).toInt()));
+    const auto disks = get(call(QStringLiteral("GetHddInfo"), {}), {"HddInfo"}).toArray();
+    for (const auto &v : disks) // sizes come in MiB
+        r.disks << Disk{get(v, {"number"}).toInt() + 1, get(v, {"capacity"}).toDouble() * 1.048576e-3, get(v, {"size"}).toDouble() * 1.048576e-3,
+                        get(v, {"mount"}).toInt() == 1 && get(v, {"format"}).toInt() == 1};
+    return r;
+}
+
+CameraInfo NvrHttp::camera(int channel)
+{
+    CameraInfo c;
+    c.channel = channel;
+    const QJsonObject which{{"channel", channel}};
+    const auto type = call(QStringLiteral("GetChnTypeInfo"), which);
+    c.model = get(type, {"typeInfo"}).toString();
+    c.firmware = get(type, {"firmVer"}).toString();
+    const auto e = get(call(QStringLiteral("GetEnc"), which), {"Enc", "mainStream"});
+    c.codec = get(e, {"vType"}).toString().toUpper();
+    c.size = QSize(get(e, {"width"}).toInt(), get(e, {"height"}).toInt());
+    c.fps = get(e, {"frameRate"}).toInt();
+    c.kbps = get(e, {"bitRate"}).toInt();
+    return c;
+}
 
 QList<Camera> NvrHttp::cameras()
 {

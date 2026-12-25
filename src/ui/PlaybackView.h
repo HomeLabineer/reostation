@@ -1,6 +1,8 @@
+// Recordings of one or more cameras at the same moment, on one timeline.
 #pragma once
 #include "Recordings.h"
 #include <QDate>
+#include <QHash>
 #include <QWidget>
 #include <memory>
 
@@ -10,8 +12,8 @@ class QComboBox;
 class QLabel;
 class QListWidget;
 class QPushButton;
+class QTimer;
 class QToolButton;
-class RecordingFeed;
 class Timeline;
 
 class PlaybackView : public QWidget
@@ -21,57 +23,106 @@ public:
     explicit PlaybackView(QWidget *parent = nullptr);
     ~PlaybackView() override;
     void setDevice(const bc::Endpoint &ep, const QList<Camera> &cams);
-    void showCamera(int channel);
+    void showCameras(const QList<int> &channels); // in this order; at least one
+    QList<int> channels() const { return m_shown; }
+    void enlarge(int channel); // one of several fills the page; -1 goes back
+    int enlarged() const { return m_single; }
+    bool escape(); // out of zoom, then back to several
     void goTo(const QDateTime &t);
     void leave(); // stops the download when the page is hidden
+    void setClear(bool on);
+    void setBoxes(bool on);
+    void setLargeOnly(bool on); // only the pictures, for full screen
+
     QDateTime now() const { return m_now; }
-    int channel() const { return m_cam.channel; }
-    int detectionCount() const { return int(m_detections.size()); }
+    QDateTime now(int channel) const;
+    int detectionCount() const { return int(m_events.size()); }
     bool hasPicture() const;
+    int playing() const; // cameras with a picture
     bool audible() const;
+    bool audible(int channel) const;
     void toggleMute();
-    MpvWidget *video() const { return m_video; }
+    void setMuted(int channel, bool on);
+    MpvWidget *video() const; // the first camera on screen
+    MpvWidget *video(int channel) const;
     void clipRange(QDateTime &from, QDateTime &to) const;
     void selectRange(const QDateTime &a, const QDateTime &b);
 
 signals:
-    void saveRequested(int channel, const QDateTime &from, const QDateTime &to);
+    void saveRequested(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
+    void cutRequested(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void message(const QString &text);
+    void boxesChanged(bool on);
+    void enlargedChanged();
+    void channelsChanged();
 
 protected:
     void keyPressEvent(QKeyEvent *) override;
+    bool eventFilter(QObject *o, QEvent *e) override;
+    void changeEvent(QEvent *e) override;
 
 private:
+    struct Pane;
+    struct Search;
+    struct Event {
+        Detection what;
+        int channel = 0;
+    };
+    Pane *pane(int channel) const;
+    QList<Pane *> onScreen() const;
+    Pane *leader() const; // the others follow its clock
+    Pane *addPane(const Camera &cam);
+    void removePane(Pane *p);
+    void startPane(Pane *p, const QDateTime &t);
+    void restart();
+    void arrange();
+    void keepTogether();
+    void picturesFirst();
+    void applySound();
+    void applySpeed();
+    void updateControls();
+    void updateBar(Pane *p);
+    void moved(Pane *p, double seconds);
     void loadDay(const QDate &day);
-    void loadDetections();
+    void lookUp();
+    void loadDetections(const Camera &cam);
     void cancelSearch();
-    void loadMonth(int year, int month);
+    void paintMonth();
+    QString monthKey(int channel) const;
+    void mergeDay();
     void fillEvents();
-    void togglePause();
+    void setPaused(bool on);
     void step(int seconds);
     void jumpEvent(int direction);
     int kindMask() const;
+    QString nameOf(int channel) const;
 
     bc::Endpoint m_ep;
     QByteArray m_cert;
     QList<Camera> m_cams;
-    Camera m_cam;
+    QList<int> m_shown;
+    int m_single = -1;
+    QList<Pane *> m_panes;
     QDate m_day;
     QDateTime m_now, m_markIn;
-    QList<Detection> m_detections;
-    int m_request = 0;
-    struct Search;
+    QHash<int, QList<Detection>> m_detections; // of the day, by camera
+    QHash<int, QList<Span>> m_footage;
+    QList<Event> m_events;
+    QHash<int, qint64> m_lookedAt;
+    QHash<QString, QList<int>> m_months; // days with footage
+    QTimer *m_lookLater;
     std::shared_ptr<Search> m_search; // set while a search for detections is running
-    bool m_searchWaiting = false;
+    bool m_looking = false; // the web API is busy for us
+    bool m_paused = false, m_muted = false, m_clear = false, m_boxes = false;
 
-    MpvWidget *m_video;
-    RecordingFeed *m_feed;
+    QWidget *m_canvas, *m_controls, *m_side, *m_quality, *m_timelineCard;
     Timeline *m_timeline;
+    QTimer *m_sync;
     QCalendarWidget *m_calendar;
-    QListWidget *m_events;
-    QLabel *m_clock, *m_eventTitle;
-    QToolButton *m_play, *m_mute;
-    QComboBox *m_speed, *m_quality;
-    QPushButton *m_save;
+    QListWidget *m_list;
+    QLabel *m_clock, *m_eventTitle, *m_empty;
+    QToolButton *m_play, *m_mute, *m_fluentButton, *m_clearButton, *m_boxButton, *m_back;
+    QComboBox *m_speed;
+    QPushButton *m_save, *m_cut;
     QList<QToolButton *> m_filters;
 };

@@ -1,0 +1,38 @@
+// The cameras in the side bar. While looking at recordings each one also has a button
+// that adds it to the split screen or takes it out again.
+#pragma once
+#include "NvrHttp.h"
+#include <QWidget>
+
+class QPushButton;
+class QToolButton;
+class QVBoxLayout;
+
+class CameraList : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit CameraList(QWidget *parent = nullptr);
+    void setCameras(const QList<Camera> &cams);
+    void setPicking(bool on);
+    void setSelected(const QList<int> &channels);
+    void toggle(int channel) { emit toggled(channel); }
+
+signals:
+    void clicked(int channel);
+    void toggled(int channel);
+
+private:
+    struct Row {
+        int channel;
+        QPushButton *name;
+        QToolButton *add;
+        QString text;
+        bool online;
+    };
+    void update(const Row &r);
+    QVBoxLayout *m_box;
+    QList<Row> m_rows;
+    QList<int> m_selected;
+    bool m_picking = false;
+};

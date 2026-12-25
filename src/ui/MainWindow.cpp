@@ -1,80 +1,160 @@
 #include "MainWindow.h"
 #include "Async.h"
+#include "CameraList.h"
+#include "CutPage.h"
+#include "CutSave.h"
 #include "LiveView.h"
 #include "MpvWidget.h"
 #include "PlaybackView.h"
+#include "RecorderPage.h"
 #include "SaveDialog.h"
+#include "Theme.h"
 
 #include <QAction>
-#include <QButtonGroup>
+#include <QActionGroup>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStackedWidget>
-#include <QStatusBar>
+#include <QProgressBar>
+#include <QScrollArea>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 
+static QPushButton *navButton(const QString &text, const QString &icon, const QString &tip, const QString &keys)
+{
+    auto *b = new QPushButton(text);
+    b->setIcon(theme::icon(icon));
+    b->setIconSize({18, 18});
+    b->setToolTip(QStringLiteral("%1 (%2)").arg(tip, keys));
+    b->setCheckable(true);
+    b->setProperty("nav", true);
+    b->setFocusPolicy(Qt::TabFocus);
+    b->setShortcut(QKeySequence(keys));
+    return b;
+}
+
 MainWindow::MainWindow()
 {
     setWindowTitle(tr("Porchlight"));
-    resize(1360, 820);
+    resize(1440, 880);
+    m_settings = Settings::load();
     m_live = new LiveView;
     m_playback = new PlaybackView;
+    m_recorder = new RecorderPage;
+    m_monitor = new RecorderMonitor(this);
     m_pages = new QStackedWidget;
+    m_pages->setFocusPolicy(Qt::ClickFocus);
     m_pages->addWidget(m_live);
     m_pages->addWidget(m_playback);
+    m_pages->addWidget(m_recorder);
+    m_cut = new CutPage;
+    m_pages->addWidget(m_cut);
 
-    const auto page = [this](const QString &text, const QString &tip) {
-        auto *b = new QToolButton;
-        b->setText(text);
-        b->setToolTip(tip);
-        b->setCheckable(true);
-        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        b->setMinimumHeight(34);
-        return b;
-    };
-    m_liveButton = page(tr("Live"), tr("Watch the cameras now (Ctrl+1)"));
-    m_playbackButton = page(tr("Recordings"), tr("Look back and save clips (Ctrl+2)"));
-    m_liveButton->setShortcut(QKeySequence(QStringLiteral("Ctrl+1")));
-    m_playbackButton->setShortcut(QKeySequence(QStringLiteral("Ctrl+2")));
-    auto *group = new QButtonGroup(this);
-    group->addButton(m_liveButton);
-    group->addButton(m_playbackButton);
-    m_liveButton->setChecked(true);
-    connect(m_liveButton, &QToolButton::clicked, this, &MainWindow::showLive);
-    connect(m_playbackButton, &QToolButton::clicked, this, [this] {
-        showPlayback(m_live->maximised() >= 0 ? m_live->maximised() : m_playback->channel());
+    m_liveButton = navButton(tr("Live"), QStringLiteral("live"), tr("Watch the cameras now"), QStringLiteral("Ctrl+1"));
+    m_playbackButton = navButton(tr("Recordings"), QStringLiteral("recordings"), tr("Look back and save clips"), QStringLiteral("Ctrl+2"));
+    connect(m_liveButton, &QPushButton::clicked, this, &MainWindow::showLive);
+    connect(m_playbackButton, &QPushButton::clicked, this, [this] {
+        const int open = m_live->maximised();
+        showPlayback(open >= 0 && m_pages->currentWidget() == m_live ? open : -1);
     });
 
-    m_list = new QListWidget;
-    m_list->setAccessibleName(tr("Cameras"));
-    m_list->setFrameShape(QFrame::NoFrame);
-    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem *i) {
-        const int ch = i->data(Qt::UserRole).toInt();
-        if (m_pages->currentWidget() == m_playback)
-            m_playback->showCamera(ch);
-        else
+    m_cutButton = navButton(tr("Cut"), QStringLiteral("cut"), tr("Go on with the last cut"), QStringLiteral("Ctrl+4"));
+    connect(m_cutButton, &QPushButton::clicked, this, &MainWindow::showCut);
+    connect(m_cut, &CutPage::openChanged, this, &MainWindow::updateList);
+    connect(m_cut, &CutPage::message, this, [this](const QString &t) { note(t); });
+    connect(m_cut, &CutPage::saveRequested, this, [this](bool asMovie) {
+        m_cut->setPlaying(false);
+        auto *d = new CutSave(m_cut->plan(), asMovie, m_settings.clipFolder, this);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+        connect(d, &CutSave::saved, this, [this](const QString &dir) {
+            note(tr("Saved to %1").arg(dir), tr("Open folder"), [dir] { QDesktopServices::openUrl(QUrl::fromLocalFile(dir)); });
+        });
+        d->open();
+    });
+    connect(m_playback, &PlaybackView::cutRequested, this, &MainWindow::openCut);
+
+    m_list = new CameraList;
+    connect(m_list, &CameraList::clicked, this, [this](int ch) {
+        if (m_pages->currentWidget() == m_playback) {
+            m_playback->showCameras({ch});
+        } else {
+            if (m_pages->currentWidget() != m_live)
+                showLive();
             m_live->maximise(m_live->maximised() == ch ? -1 : ch);
+        }
+        updateList();
     });
-    connect(m_live, &LiveView::maximisedChanged, this, [this](int ch) {
-        m_list->clearSelection();
-        for (int i = 0; i < m_list->count(); ++i)
-            if (m_list->item(i)->data(Qt::UserRole).toInt() == ch)
-                m_list->item(i)->setSelected(true);
+    connect(m_list, &CameraList::toggled, this, [this](int ch) {
+        QList<int> all = m_playback->channels();
+        if (!all.contains(ch))
+            all << ch;
+        else if (all.size() > 1)
+            all.removeAll(ch);
+        else
+            return;
+        m_playback->showCameras(all);
+        updateList();
     });
+    connect(m_live, &LiveView::maximisedChanged, this, &MainWindow::updateList);
+    auto *scroll = new QScrollArea;
+    scroll->setWidget(m_list);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+
+    // How the recorder is doing, always in view; a click opens the details.
+    m_card = new QPushButton;
+    m_card->setObjectName(QStringLiteral("cardButton"));
+    m_card->setCheckable(true);
+    m_card->setFocusPolicy(Qt::TabFocus);
+    m_card->setAccessibleName(tr("Recorder details"));
+    m_card->setToolTip(tr("Processor, disks and cameras (Ctrl+3)"));
+    m_card->setShortcut(QKeySequence(QStringLiteral("Ctrl+3")));
+    m_card->setMinimumHeight(86);
+    connect(m_card, &QPushButton::clicked, this, &MainWindow::showRecorder);
+    auto *cardBox = new QVBoxLayout(m_card);
+    cardBox->setContentsMargins(12, 10, 12, 12);
+    cardBox->setSpacing(5);
+    m_cardTitle = new QLabel(tr("Not connected"));
+    m_cardTitle->setObjectName(QStringLiteral("title"));
+    m_cardText = new QLabel;
+    m_cardText->setObjectName(QStringLiteral("muted"));
+    m_cardBar = new QProgressBar;
+    m_cardBar->setTextVisible(false);
+    for (QWidget *w : std::initializer_list<QWidget *>{m_cardTitle, m_cardText, m_cardBar}) {
+        w->setAttribute(Qt::WA_TransparentForMouseEvents);
+        cardBox->addWidget(w);
+    }
+    connect(m_monitor, &RecorderMonitor::updated, this, [this](const RecorderLoad &l) {
+        m_recorder->setLoad(l);
+        if (l.cpu >= 0) {
+            m_cardText->setText(tr("Processor %1%").arg(l.cpu));
+            m_cardBar->setValue(l.cpu);
+        }
+    });
+    connect(m_recorder, &RecorderPage::infoChanged, this, [this] {
+        if (!m_recorder->info().model.isEmpty())
+            m_cardTitle->setText(m_recorder->info().model);
+        for (const Disk &d : m_recorder->info().disks)
+            if (!d.ok)
+                note(tr("Disk %1 in the recorder is not in use").arg(d.number));
+    });
+
     auto *more = new QToolButton;
+    more->setIcon(theme::icon(QStringLiteral("settings")));
     more->setText(tr("Settings"));
+    more->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     more->setPopupMode(QToolButton::InstantPopup);
-    more->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    more->setIconSize({18, 18});
+    more->setFocusPolicy(Qt::TabFocus);
     auto *menu = new QMenu(more);
     menu->addAction(tr("Clip folder…"), this, [this] {
         const QString d = QFileDialog::getExistingDirectory(this, tr("Where should clips go?"), m_settings.clipFolder);
@@ -85,54 +165,185 @@ MainWindow::MainWindow()
     });
     menu->addAction(tr("Connect to another recorder…"), this, [this] { askForDevice({}); });
     more->setMenu(menu);
+    m_themeButton = new QToolButton;
+    m_themeButton->setIconSize({18, 18});
+    m_themeButton->setFocusPolicy(Qt::TabFocus);
+    m_themeButton->setPopupMode(QToolButton::InstantPopup);
+    auto *themes = new QMenu(m_themeButton);
+    auto *group = new QActionGroup(this);
+    const std::pair<QString, QString> modes[] = {{QStringLiteral("system"), tr("Same as the desktop")}, {QStringLiteral("light"), tr("Light")}, {QStringLiteral("dark"), tr("Dark")}};
+    for (const auto &[key, text] : modes) {
+        auto *a = themes->addAction(theme::icon(key), text, this, [this, key] {
+            setTheme(key);
+            m_settings.save();
+        });
+        a->setCheckable(true);
+        a->setData(key);
+        group->addAction(a);
+    }
+    m_themeButton->setMenu(themes);
 
     auto *side = new QWidget;
-    side->setFixedWidth(210);
+    side->setObjectName(QStringLiteral("sidebar"));
+    side->setAttribute(Qt::WA_StyledBackground);
+    side->setFixedWidth(256);
     auto *box = new QVBoxLayout(side);
-    box->setContentsMargins(0, 0, 0, 0);
-    auto *row = new QHBoxLayout;
-    row->setSpacing(4);
-    row->addWidget(m_liveButton);
-    row->addWidget(m_playbackButton);
-    box->addLayout(row);
-    box->addWidget(m_list, 1);
-    box->addWidget(more);
+    box->setContentsMargins(12, 14, 12, 12);
+    box->setSpacing(4);
+    auto *brand = new QHBoxLayout;
+    brand->setContentsMargins(6, 0, 0, 8);
+    brand->setSpacing(9);
+    auto *logo = new QLabel;
+    logo->setPixmap(QIcon(QStringLiteral(":/packaging/icon-64.png")).pixmap(QSize(24, 24), devicePixelRatioF()));
+    brand->addWidget(logo);
+    auto *name = new QLabel(tr("Porchlight"));
+    name->setObjectName(QStringLiteral("title"));
+    brand->addWidget(name, 1);
+    box->addLayout(brand);
+    box->addWidget(m_liveButton);
+    box->addWidget(m_playbackButton);
+    box->addWidget(m_cutButton);
+    auto *section = new QLabel(tr("Cameras"));
+    section->setObjectName(QStringLiteral("section"));
+    section->setContentsMargins(10, 12, 0, 2);
+    box->addWidget(section);
+    box->addWidget(scroll, 1);
+    box->addWidget(m_card);
+    auto *foot = new QHBoxLayout;
+    foot->setContentsMargins(0, 4, 0, 0);
+    foot->addWidget(more);
+    foot->addStretch();
+    foot->addWidget(m_themeButton);
+    box->addLayout(foot);
+
     auto *middle = new QWidget;
+    middle->setObjectName(QStringLiteral("page"));
+    middle->setAttribute(Qt::WA_StyledBackground);
     auto *all = new QHBoxLayout(middle);
-    all->setContentsMargins(8, 8, 8, 8);
-    all->setSpacing(8);
+    all->setContentsMargins(0, 0, 0, 0);
+    all->setSpacing(0);
     all->addWidget(side);
-    all->addWidget(m_pages, 1);
+    auto *content = new QVBoxLayout;
+    content->setContentsMargins(14, 14, 14, 14);
+    content->addWidget(m_pages);
+    all->addLayout(content, 1);
     setCentralWidget(middle);
-    statusBar()->setSizeGripEnabled(false);
+
+    m_toast = new QWidget(middle);
+    m_toast->setObjectName(QStringLiteral("toast"));
+    m_toast->setAttribute(Qt::WA_StyledBackground);
+    auto *toast = new QHBoxLayout(m_toast);
+    toast->setContentsMargins(16, 8, 10, 8);
+    m_toastText = new QLabel;
+    m_toastText->setTextFormat(Qt::PlainText);
+    m_toastAction = new QPushButton;
+    m_toastAction->setFocusPolicy(Qt::TabFocus);
+    connect(m_toastAction, &QPushButton::clicked, this, [this] {
+        m_toast->hide();
+        if (m_toastRun)
+            m_toastRun();
+    });
+    toast->addWidget(m_toastText);
+    toast->addWidget(m_toastAction);
+    m_toast->hide();
+    m_toastTimer = new QTimer(this);
+    m_toastTimer->setSingleShot(true);
+    connect(m_toastTimer, &QTimer::timeout, m_toast, &QWidget::hide);
 
     auto *full = new QAction(this);
     full->setShortcuts({QKeySequence(Qt::Key_F11), QKeySequence(Qt::Key_F)});
-    connect(full, &QAction::triggered, this, [this, side] {
+    connect(full, &QAction::triggered, this, [this, side, content] {
         const bool on = !isFullScreen();
         side->setVisible(!on);
+        const int gap = on ? 0 : 14;
+        content->setContentsMargins(gap, gap, gap, gap);
         m_live->setBarVisible(!on);
-        statusBar()->setVisible(!on);
+        m_playback->setLargeOnly(on);
         on ? showFullScreen() : showNormal();
     });
     addAction(full);
     auto *back = new QAction(this);
     back->setShortcut(Qt::Key_Escape);
     connect(back, &QAction::triggered, this, [this, full] {
-        if (m_pages->currentWidget() == m_playback && m_playback->video()->zoom() > 1)
-            m_playback->video()->resetZoom();
-        else if (m_pages->currentWidget() == m_live && m_live->escape())
+        if (m_pages->currentWidget() == m_playback && m_playback->escape())
             return;
-        else if (isFullScreen())
+        if (m_pages->currentWidget() == m_live && m_live->escape())
+            return;
+        if (isFullScreen())
             full->trigger();
     });
     addAction(back);
     connect(m_playback, &PlaybackView::saveRequested, this, &MainWindow::openSave);
-    connect(m_live, &LiveView::message, this, &MainWindow::note);
-    connect(m_playback, &PlaybackView::message, this, &MainWindow::note);
+    connect(m_playback, &PlaybackView::channelsChanged, this, &MainWindow::updateList);
+    connect(m_playback, &PlaybackView::boxesChanged, this, &MainWindow::setBoxes);
+    connect(m_live, &LiveView::boxesChanged, this, &MainWindow::setBoxes);
+    connect(m_live, &LiveView::message, this, [this](const QString &t) { note(t); });
+    connect(m_playback, &PlaybackView::message, this, [this](const QString &t) { note(t); });
+    connect(m_recorder, &RecorderPage::message, this, [this](const QString &t) { note(t); });
+    setTheme(m_settings.theme);
+    m_live->setBoxes(m_settings.boxes);
+    m_playback->setBoxes(m_settings.boxes);
+    updateList();
 }
 
-void MainWindow::note(const QString &text) { statusBar()->showMessage(text, 12000); }
+void MainWindow::setTheme(const QString &name)
+{
+    const theme::Mode m = theme::fromName(name);
+    m_settings.theme = theme::name(m);
+    if (theme::mode() != m)
+        theme::setMode(m);
+    m_themeButton->setIcon(theme::icon(m_settings.theme));
+    m_themeButton->setToolTip(tr("Light or dark"));
+    m_themeButton->setAccessibleName(tr("Light or dark"));
+    for (QAction *a : m_themeButton->menu()->actions())
+        a->setChecked(a->data().toString() == m_settings.theme);
+}
+
+void MainWindow::setBoxes(bool on)
+{
+    m_settings.boxes = on;
+    m_settings.save();
+    m_live->setBoxes(on);
+    m_playback->setBoxes(on);
+}
+
+QString MainWindow::loadText() const { return m_cardText->text(); }
+
+void MainWindow::updateList()
+{
+    const QWidget *page = m_pages->currentWidget();
+    m_liveButton->setChecked(page == m_live);
+    m_playbackButton->setChecked(page == m_playback);
+    m_card->setChecked(page == m_recorder);
+    m_cutButton->setChecked(page == m_cut);
+    m_list->setPicking(page == m_playback);
+    m_list->setSelected(page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
+}
+
+void MainWindow::placeToast()
+{
+    m_toast->setMaximumWidth(qMax(200, centralWidget()->width() - 40));
+    m_toast->adjustSize();
+    m_toast->move((centralWidget()->width() - m_toast->width()) / 2, centralWidget()->height() - m_toast->height() - 26);
+    m_toast->raise();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *e)
+{
+    QMainWindow::resizeEvent(e);
+    placeToast();
+}
+
+void MainWindow::note(const QString &text, const QString &action, const std::function<void()> &run)
+{
+    m_toastText->setText(text);
+    m_toastAction->setText(action);
+    m_toastAction->setVisible(!action.isEmpty());
+    m_toastRun = run;
+    m_toast->show();
+    placeToast();
+    m_toastTimer->start(action.isEmpty() ? 6000 : 20000);
+}
 
 void MainWindow::start()
 {
@@ -219,56 +430,99 @@ void MainWindow::connectTo(const Settings &s, const QString &password, bool reme
         m_settings.save();
         m_ep = ep;
         m_cams = f.cams;
-        m_list->clear();
-        for (const Camera &c : m_cams) {
-            auto *i = new QListWidgetItem(c.online ? c.name : tr("%1 (offline)").arg(c.name), m_list);
-            i->setData(Qt::UserRole, c.channel);
-            i->setSizeHint({0, 34});
-        }
+        m_list->setCameras(m_cams);
+        m_cardTitle->setText(f.model);
+        m_monitor->start(ep);
+        m_recorder->setDevice(ep, f.cert, m_cams);
         m_live->setCameras(ep, m_cams);
         m_playback->setDevice(ep, m_cams);
-        m_live->setActive(m_pages->currentWidget() == m_live);
-        note(f.warning.isEmpty() ? tr("Connected to %1").arg(f.model) : f.warning);
+        showLive();
+        f.warning.isEmpty() ? m_toast->hide() : note(f.warning);
     }, [this](const QString &e) { askForDevice(e); });
+}
+
+void MainWindow::openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to)
+{
+    if (m_cut->isOpen() && m_cut->changed()
+        && QMessageBox::question(this, tr("Start a new cut?"), tr("The cut you were working on is replaced. Videos and clips you saved stay."),
+                                 QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+        return;
+    QList<Camera> cams;
+    for (int ch : channels)
+        for (const Camera &c : std::as_const(m_cams))
+            if (c.channel == ch)
+                cams << c;
+    m_playback->leave(); // its places at the recorder are needed
+    if (const QString problem = m_cut->open(m_ep, cams, from, to); !problem.isEmpty()) {
+        note(problem);
+        showPlayback(-1);
+        return;
+    }
+    showCut();
+}
+
+void MainWindow::showCut()
+{
+    if (!m_cut->isOpen() && !m_cut->restore()) {
+        note(tr("Pick a stretch in Recordings and press Cut"));
+        updateList();
+        return;
+    }
+    m_live->setActive(false);
+    m_playback->leave();
+    m_pages->setCurrentWidget(m_cut);
+    m_cut->setFocus();
+    updateList();
 }
 
 void MainWindow::showLive()
 {
-    m_liveButton->setChecked(true);
+    m_cut->leave();
     m_playback->leave();
     m_pages->setCurrentWidget(m_live);
     m_live->setActive(true);
+    m_pages->setFocus();
+    updateList();
 }
 
 void MainWindow::showPlayback(int channel)
 {
     if (m_cams.isEmpty())
         return;
-    m_playbackButton->setChecked(true);
+    m_cut->leave();
     m_live->setActive(false);
     m_pages->setCurrentWidget(m_playback);
-    for (int i = 0; i < m_list->count(); ++i)
-        m_list->item(i)->setSelected(m_list->item(i)->data(Qt::UserRole).toInt() == channel);
-    m_playback->showCamera(channel);
+    QList<int> cams = m_playback->channels(); // come back to what was on screen
+    if (channel >= 0)
+        cams = {channel};
+    else if (cams.isEmpty())
+        cams = {m_cams.first().channel};
+    m_playback->showCameras(cams);
     m_playback->setFocus();
+    updateList();
 }
 
-void MainWindow::openSave(int channel, const QDateTime &from, const QDateTime &to)
+void MainWindow::showRecorder()
 {
-    auto *d = new SaveDialog(m_ep, m_cams, channel, from, to, m_settings.clipFolder, this);
+    m_cut->leave();
+    if (!m_cams.isEmpty()) {
+        m_live->setActive(false);
+        m_playback->leave();
+        m_pages->setCurrentWidget(m_recorder);
+        m_recorder->refresh();
+    }
+    updateList();
+}
+
+void MainWindow::openSave(const QList<int> &channels, const QDateTime &from, const QDateTime &to)
+{
+    auto *d = new SaveDialog(m_ep, m_cams, channels, from, to, m_settings.clipFolder, this);
     d->setAttribute(Qt::WA_DeleteOnClose);
     connect(d, &SaveDialog::saved, this, [this](const QString &dir, const QString &warning) {
         if (!warning.isEmpty())
             QMessageBox::warning(this, tr("Clip is shorter than you asked for"),
                                  tr("The recorder sent less video than the time you picked. There may be a gap in the recording.\n\n%1").arg(warning));
-        auto *b = new QPushButton(tr("Open folder"));
-        statusBar()->showMessage(tr("Saved to %1").arg(dir));
-        statusBar()->addPermanentWidget(b);
-        connect(b, &QPushButton::clicked, this, [=] {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
-            b->deleteLater();
-        });
-        QTimer::singleShot(20000, b, &QObject::deleteLater);
+        note(tr("Saved to %1").arg(dir), tr("Open folder"), [dir] { QDesktopServices::openUrl(QUrl::fromLocalFile(dir)); });
     });
     d->open();
 }
