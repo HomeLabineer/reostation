@@ -17,6 +17,12 @@ struct Error : std::runtime_error {
 struct Busy : Error {
     using Error::Error;
 };
+struct Timeout : Error {
+    using Error::Error;
+};
+struct Refused : Error {
+    using Error::Error;
+};
 struct Cancelled : Error {
     Cancelled() : Error(QStringLiteral("Cancelled")) {}
 };
@@ -41,6 +47,10 @@ public:
     // the device ends it. sink returns false to stop early.
     void stream(quint32 command, quint32 stopCommand, int channel, const QByteArray &body,
                 const std::function<bool(const QByteArray &)> &sink);
+    // Sends binary data without waiting for an answer. Throws once the device has said no to an earlier piece.
+    void sendBinary(quint32 command, int channel, const QByteArray &data);
+    // Asks for the device's own messages and hands them to sink until cancelled.
+    void listen(const std::function<void(const QByteArray &xml)> &sink);
     void cancel() { m_cancelled = true; }
 
 private:

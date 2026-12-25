@@ -2,8 +2,13 @@
 #include "LayoutEditor.h"
 #include "MpvWidget.h"
 #include "RecordingFeed.h"
+#include "Talker.h"
 #include "Theme.h"
 
+#include <QApplication>
+#include <QKeyEvent>
+#include <QProgressBar>
+#include <QStyle>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -196,6 +201,41 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
         sync();
         updateEditPanel();
     });
+    // Talking happens only while the button or the key is held, so nobody is on the air by accident.
+    m_talker = new Talker(this);
+    m_talkBar = new QWidget(m_canvas);
+    m_talkBar->setObjectName(QStringLiteral("talkBar"));
+    m_talkBar->setAttribute(Qt::WA_StyledBackground);
+    m_talkBar->setStyleSheet(QStringLiteral(
+        "#talkBar{background:rgba(0,0,0,185);border-radius:12px}#talkBar[on=\"true\"]{background:#b3261e}"
+        "QToolButton{color:white;background:transparent;border:1px solid transparent;border-radius:10px;padding:10px 16px;font-weight:600}"
+        "QToolButton:hover{background:rgba(255,255,255,35)}QToolButton:focus{border-color:#f2a83b}"
+        "QProgressBar{background:rgba(255,255,255,60);border:none;border-radius:3px}QProgressBar::chunk{background:white;border-radius:3px}"));
+    auto *talkRow = new QHBoxLayout(m_talkBar);
+    talkRow->setContentsMargins(2, 2, 2, 2);
+    m_talk = new QToolButton;
+    m_talk->setIcon(theme::icon(QStringLiteral("mic"), Qt::white));
+    m_talk->setIconSize({20, 20});
+    m_talk->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_talk->setToolTip(tr("Speak through this camera while you hold it (V)"));
+    m_talk->setFocusPolicy(Qt::TabFocus);
+    m_level = new QProgressBar;
+    m_level->setTextVisible(false);
+    m_level->setFixedSize(90, 6);
+    m_level->setAccessibleName(tr("Microphone level"));
+    talkRow->addWidget(m_talk);
+    talkRow->addWidget(m_level);
+    talkRow->addSpacing(12);
+    connect(m_talk, &QToolButton::pressed, this, [this] { setTalking(true); });
+    connect(m_talk, &QToolButton::released, this, [this] { setTalking(false); });
+    connect(m_talker, &Talker::stateChanged, this, &LiveView::updateTalk);
+    connect(m_talker, &Talker::level, m_level, &QProgressBar::setValue);
+    connect(m_talker, &Talker::failed, this, &LiveView::message);
+    connect(qApp, &QApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
+        if (s != Qt::ApplicationActive)
+            setTalking(false);
+    });
+    qApp->installEventFilter(this);
     connect(m_editor, &LayoutEditor::labelsChanged, this, [this] { showLabels(m_editor->labels()); });
     connect(m_resetLabels, &QToolButton::clicked, this, [this] { m_editor->setLabels({}); });
     connect(m_remove, &QToolButton::clicked, m_editor, &LayoutEditor::removeSelected);
@@ -230,6 +270,52 @@ void LiveView::save()
         emit message(tr("The layout could not be saved to disk"));
 }
 
+void LiveView::answer(int channel)
+{
+    maximise(channel);
+    if (m_single == channel)
+        setSound(channel);
+}
+
+void LiveView::setTalking(bool on)
+{
+    const Tile *t = tile(m_single);
+    if (!on || !t || !t->cam.online || !m_active) {
+        m_talker->stop();
+        return;
+    }
+    if (m_talker->state() != Talker::State::Quiet)
+        return;
+    if (m_sound != m_single)
+        setSound(m_single); // to hear the answer
+    m_talker->start(m_ep, m_single);
+}
+
+void LiveView::setResting(bool on)
+{
+    m_resting = on;
+    updateTalk();
+}
+
+void LiveView::updateTalk()
+{
+    const Tile *t = tile(m_single);
+    const auto state = m_talker->state();
+    if (!t || !m_active || !t->cam.online)
+        m_talker->close();
+    // Its own voice would come back out of the loudspeakers here, and go round again.
+    for (Tile *one : m_tiles)
+        one->view->setAudioTrack(one->cam.channel == m_sound && state == Talker::State::Quiet);
+    m_talkBar->setVisible(t && m_active && t->cam.online && (!m_resting || state != Talker::State::Quiet));
+    m_talk->setText(state == Talker::State::Talking ? tr("Talking. Let go to listen") : state == Talker::State::Connecting ? tr("Connecting…") : tr("Hold to talk"));
+    m_level->setVisible(state == Talker::State::Talking);
+    m_talkBar->setProperty("on", state == Talker::State::Talking);
+    m_talkBar->style()->polish(m_talkBar);
+    m_talkBar->adjustSize();
+    m_talkBar->move((m_canvas->width() - m_talkBar->width()) / 2, m_canvas->height() - m_talkBar->height() - 18);
+    m_talkBar->raise();
+}
+
 LiveView::Tile *LiveView::tile(int channel) const
 {
     for (Tile *t : m_tiles)
@@ -247,6 +333,7 @@ MpvWidget *LiveView::view(int channel) const
 void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams)
 {
     cancelEdit();
+    m_talker->close();
     clearTiles();
     m_ep = ep;
     m_single = m_sound = -1;
@@ -417,6 +504,7 @@ void LiveView::sync()
     }
     arrange();
     updateBar();
+    updateTalk();
 }
 
 void LiveView::arrange()
@@ -441,10 +529,20 @@ void LiveView::arrange()
     }
     m_editor->setGeometry(area);
     m_editor->raise();
+    updateTalk();
 }
 
 bool LiveView::eventFilter(QObject *o, QEvent *e)
 {
+    if ((e->type() == QEvent::KeyPress || e->type() == QEvent::KeyRelease) && m_single >= 0 && m_active) {
+        const auto *k = static_cast<QKeyEvent *>(e);
+        const bool typing = qobject_cast<QLineEdit *>(QApplication::focusWidget()) || QApplication::activeModalWidget();
+        if (k->key() == Qt::Key_V && !(k->modifiers() & ~Qt::ShiftModifier) && !typing) {
+            if (!k->isAutoRepeat())
+                setTalking(e->type() == QEvent::KeyPress);
+            return true;
+        }
+    }
     if (o == m_canvas && e->type() == QEvent::Resize) {
         arrange();
     } else if (e->type() == QEvent::Enter || e->type() == QEvent::Leave || e->type() == QEvent::Resize) {
@@ -535,6 +633,7 @@ void LiveView::maximise(int channel)
     if (channel == m_single || (channel >= 0 && !tile(channel)))
         return;
     cancelEdit();
+    m_talker->close();
     m_single = channel;
     sync();
     emit maximisedChanged(channel);

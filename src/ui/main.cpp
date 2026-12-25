@@ -5,6 +5,7 @@
 #include "NvrHttp.h"
 #include "SelfTest.h"
 #include "Settings.h"
+#include "Talker.h"
 #include "Theme.h"
 
 #include <QSocketNotifier>
@@ -48,7 +49,7 @@ int main(int argc, char **argv)
         LiveView::statePath = args.value(self) + QStringLiteral("/layouts.json");
     if (args.isSet(self))
         CutPage::root = args.value(self) + QStringLiteral("/cut");
-    Settings::readOnly = NvrHttp::readOnly = args.isSet(self); // a test never changes a device
+    Settings::readOnly = NvrHttp::readOnly = Talker::dry = args.isSet(self); // a test never changes a device or makes it speak
     theme::setMode(theme::fromName(Settings::load().theme));
     int result = 0;
     {

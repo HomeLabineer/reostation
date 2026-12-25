@@ -9,6 +9,7 @@ struct Settings {
     QString theme = QStringLiteral("system");
     bool boxes = false; // draw what the cameras recognise
     bool names = true; // the camera's name on its picture
+    bool doorbell = true; // say when someone rings
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
     QString keyring; // "name=value,name=value" to use an entry another program made

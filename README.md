@@ -10,6 +10,7 @@ Not affiliated with Reolink.
 
 - Live view with sound, one camera at a time; double-click a camera to fill the page
 - Layouts: fitted to each camera's shape, even grid, one large, two large, or your own with every camera's size and position set by hand
+- Push to talk through a camera or doorbell: open it and hold the button or V. An alert when someone rings, with one click to answer
 - Camera names on the pictures: on or off, and dragged where you want them while customising a layout
 - An optional PIN in front of the settings
 - Open one camera for Clear (full quality) or Fluent (lighter) video, and scroll to zoom, drag to look around. Several cameras together always use Fluent
@@ -30,10 +31,10 @@ Zooming or blurring in cuts. Settings for detection zones, privacy masks, hours 
 
 ## Build
 
-Needs CMake, Ninja, a C++20 compiler, Qt 6, libmpv, FFmpeg, libsecret and OpenSSL. On Fedora with RPM Fusion:
+Needs CMake, Ninja, a C++20 compiler, Qt 6, libmpv, FFmpeg, libsecret, libpulse and OpenSSL. On Fedora with RPM Fusion:
 
 ```bash
-sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel mpv-devel ffmpeg-devel libsecret-devel openssl-devel
+sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel mpv-devel ffmpeg-devel libsecret-devel pulseaudio-libs-devel openssl-devel
 ```
 
 ```bash

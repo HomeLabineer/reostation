@@ -73,7 +73,7 @@ Session::Message Session::receive(int timeoutMs, quint32 streamId)
         if (m_cancelled)
             throw Cancelled();
         if (deadline.hasExpired())
-            throw Error(QStringLiteral("%1 did not answer in time").arg(m_ep.host));
+            throw Timeout(QStringLiteral("%1 did not answer in time").arg(m_ep.host));
         if (m_socket.bytesAvailable() == 0 && !m_socket.waitForReadyRead(200)
             && m_socket.state() != QAbstractSocket::ConnectedState)
             throw Busy(QStringLiteral("%1 closed the connection").arg(m_ep.host));
@@ -159,8 +159,42 @@ QByteArray Session::request(quint32 command, int channel, const QByteArray &body
         if (m.command != command || m.id != id)
             continue; // the device also pushes its own status messages
         if (m.status != 200 && m.status != 201 && m.status != 300)
-            throw Error(QStringLiteral("%1 refused command %2 (%3)").arg(m_ep.host).arg(command).arg(m.status));
+            throw Refused(QStringLiteral("%1 refused command %2 (%3)").arg(m_ep.host).arg(command).arg(m.status));
         return m.xml;
+    }
+}
+
+void Session::sendBinary(quint32 command, int channel, const QByteArray &data)
+{
+    const QByteArray ext = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<Extension version=\"1.1\">\n<binaryData>1</binaryData>\n<channelId>"
+        + QByteArray::number(channel) + "</channelId>\n</Extension>\n";
+    write(frame(command, nextId(channel), aesCrypt(ext, m_aesKey, true), data));
+    // Take in the answers that are here already, without waiting for more.
+    m_socket.waitForReadyRead(0);
+    m_buffer += m_socket.readAll();
+    if (m_socket.state() != QAbstractSocket::ConnectedState)
+        throw Busy(QStringLiteral("%1 closed the connection").arg(m_ep.host));
+    for (Header h; parseHeader(m_buffer, h) == Parse::Ok && m_buffer.size() >= qsizetype(h.size) + h.bodyLength;)
+        if (const Message m = receive(1000); m.command == command && m.status != 200)
+            throw Refused(QStringLiteral("%1 refused command %2 (%3)").arg(m_ep.host).arg(command).arg(m.status));
+}
+
+void Session::listen(const std::function<void(const QByteArray &)> &sink)
+{
+    send(31, (nextId(-1) & ~0xffu) | 251, -1, {}, true);
+    for (int quiet = 0;;) {
+        try {
+            const Message m = receive(20000);
+            quiet = 0;
+            if (m.command == 31 && m.status != 200)
+                throw Refused(QStringLiteral("%1 refused command %2 (%3)").arg(m_ep.host).arg(31).arg(m.status));
+            if (!m.xml.isEmpty())
+                sink(m.xml);
+        } catch (const Timeout &) {
+            if (++quiet > 2)
+                throw;
+            send(93, nextId(-1), -1, {}, true); // still there?
+        }
     }
 }
 

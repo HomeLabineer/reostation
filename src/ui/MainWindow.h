@@ -7,6 +7,7 @@
 class AboutPage;
 class CameraList;
 class CutPage;
+class DoorWatch;
 class LiveView;
 class PlaybackView;
 class QLabel;
@@ -41,6 +42,7 @@ public:
     void setTheme(const QString &name);
     void setFull(bool on);
     void setNames(bool on);
+    DoorWatch *door() const { return m_door; }
     bool connected() const { return !m_cams.isEmpty(); }
     QString lastError() const { return m_error; }
     QString loadText() const;
@@ -65,6 +67,13 @@ private:
     void redrawNames();
     void askForPin(const std::function<void(const QString &)> &keep);
     void setBoxes(bool on);
+    void doorbell(int channel);
+    void answer(int channel);
+
+private slots:
+    void notified(uint id, const QString &action);
+
+private:
 
     Settings m_settings;
     bc::Endpoint m_ep;
@@ -81,6 +90,9 @@ private:
     AboutPage *m_about;
     QByteArray m_certificate;
     RecorderMonitor *m_monitor;
+    DoorWatch *m_door;
+    uint m_notice = 0;
+    int m_noticeChannel = -1;
     CameraList *m_list;
     QPushButton *m_liveButton, *m_playbackButton, *m_cutButton, *m_card;
     QLabel *m_cardTitle, *m_cardText;

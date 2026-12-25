@@ -4,6 +4,7 @@
 #include "CameraList.h"
 #include "CutPage.h"
 #include "CutSave.h"
+#include "DoorWatch.h"
 #include "LiveView.h"
 #include "MpvWidget.h"
 #include "PinLock.h"
@@ -13,6 +14,10 @@
 #include "SettingsPage.h"
 #include "Theme.h"
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QAction>
 #include <QCheckBox>
 #include <QActionGroup>
@@ -332,6 +337,10 @@ MainWindow::MainWindow()
         updateList();
     });
     connect(m_setup, &SettingsPage::picturesChanged, this, [this] { m_recorder->setDevice(m_ep, m_certificate, m_cams); });
+    m_door = new DoorWatch(this);
+    connect(m_door, &DoorWatch::rang, this, &MainWindow::doorbell);
+    QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+                                          QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("ActionInvoked"), this, SLOT(notified(uint, QString)));
     setNames(m_settings.names);
     setTheme(m_settings.theme);
     m_live->setBoxes(m_settings.boxes);
@@ -406,6 +415,14 @@ QWidget *MainWindow::programSettings()
     auto *note = label(tr("ReoViewer's own labels. The ones the cameras write into the picture are in each camera's settings."), "muted");
     note->setWordWrap(true);
     pictures->addWidget(note);
+    auto *ring = new QCheckBox(tr("Tell me when someone rings the doorbell"));
+    ring->setChecked(m_settings.doorbell);
+    connect(ring, &QCheckBox::clicked, this, [this](bool on) {
+        m_settings.doorbell = on;
+        m_settings.save();
+        on && connected() ? m_door->start(m_ep) : m_door->stop();
+    });
+    card(tr("Doorbell"))->addWidget(ring);
     auto *lock = card(tr("PIN for the settings"));
     auto *state = label({}, "muted");
     auto *set = row(lock, state, {});
@@ -479,6 +496,49 @@ void MainWindow::updateList()
     m_list->setSelected(page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
 }
 
+void MainWindow::doorbell(int channel)
+{
+    QString name = tr("the door");
+    for (const Camera &c : m_cams)
+        if (c.channel == channel)
+            name = c.name;
+    note(tr("Someone is ringing at %1").arg(name), tr("Answer"), [this, channel] { answer(channel); });
+    m_toastTimer->start(60000);
+    QApplication::alert(this);
+    if (isActiveWindow())
+        return;
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+                                                    QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+    const QString words = tr("Answer");
+    m << QStringLiteral("ReoViewer") << m_notice << QGuiApplication::desktopFileName() << tr("Someone is ringing") << name
+      << QStringList{QStringLiteral("default"), words, QStringLiteral("answer"), words}
+      << QVariantMap{{QStringLiteral("desktop-entry"), QGuiApplication::desktopFileName()}} << 60000;
+    m_noticeChannel = channel;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
+        const QDBusPendingReply<uint> r = *w;
+        m_notice = r.isValid() ? r.value() : 0;
+        w->deleteLater();
+    });
+}
+
+void MainWindow::notified(uint id, const QString &)
+{
+    if (id && id == m_notice)
+        answer(m_noticeChannel);
+}
+
+void MainWindow::answer(int channel)
+{
+    m_toast->hide();
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+    raise();
+    activateWindow();
+    showLive();
+    if (m_pages->currentWidget() == m_live)
+        m_live->answer(channel);
+}
+
 void MainWindow::placeToast()
 {
     m_toast->setMaximumWidth(qMax(200, centralWidget()->width() - 40));
@@ -527,6 +587,7 @@ void MainWindow::applyFull()
 
 void MainWindow::setIdle(bool on)
 {
+    m_live->setResting(on);
     if (m_idle == on)
         return;
     m_idle = on;
@@ -665,9 +726,11 @@ void MainWindow::connectTo(const Settings &s, const QString &password, bool reme
     }, [=, this](const Found &f) {
         m_error.clear();
         const QString pin = m_settings.pin;
+        const bool ring = m_settings.doorbell;
         m_settings = s;
         m_settings.names = MpvWidget::titles; // these may have changed while connecting
         m_settings.pin = pin;
+        m_settings.doorbell = ring;
         m_settings.certificate = f.cert;
         m_settings.save();
         m_ep = ep;
@@ -679,6 +742,8 @@ void MainWindow::connectTo(const Settings &s, const QString &password, bool reme
         m_device->setText(QStringLiteral("%1, %2").arg(f.model, s.host));
         m_setup->setDevice(ep, f.cert, m_cams);
         m_monitor->start(ep);
+        if (ring)
+            m_door->start(ep);
         m_recorder->setDevice(ep, f.cert, m_cams);
         m_live->setCameras(ep, m_cams);
         m_playback->setDevice(ep, m_cams);

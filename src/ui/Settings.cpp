@@ -21,6 +21,7 @@ Settings Settings::load()
                            QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/ReoViewer")).toString();
     s.theme = f.value(QStringLiteral("view/theme"), s.theme).toString();
     s.boxes = f.value(QStringLiteral("view/boxes"), s.boxes).toBool();
+    s.doorbell = f.value(QStringLiteral("view/doorbell"), s.doorbell).toBool();
     s.pin = f.value(QStringLiteral("view/pin")).toString();
     s.names = f.value(QStringLiteral("view/names"), s.names).toBool();
     return s;
@@ -34,6 +35,7 @@ void Settings::save() const
     f.setValue(QStringLiteral("view/theme"), theme);
     f.setValue(QStringLiteral("view/boxes"), boxes);
     f.setValue(QStringLiteral("view/names"), names);
+    f.setValue(QStringLiteral("view/doorbell"), doorbell);
     pin.isEmpty() ? f.remove(QStringLiteral("view/pin")) : f.setValue(QStringLiteral("view/pin"), pin);
     f.setValue(QStringLiteral("device/host"), host);
     f.setValue(QStringLiteral("device/user"), user);

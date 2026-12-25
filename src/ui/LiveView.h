@@ -12,7 +12,9 @@ class QLabel;
 class QLineEdit;
 class QMenu;
 class QTimer;
+class QProgressBar;
 class QToolButton;
+class Talker;
 
 class LiveView : public QWidget
 {
@@ -39,6 +41,10 @@ public:
     void addTool(QAction *a); // next to the full-screen button
     void setBoxes(bool on); // what the camera recognised, on a single camera
     MpvWidget *view(int channel) const;
+    void answer(int channel); // that camera alone, with its sound on
+    void setTalking(bool on); // to the camera that is open alone
+    Talker *talker() const { return m_talker; }
+    void setResting(bool on); // full screen and nobody moves the mouse
 
     void edit();
     LayoutEditor *editor() const { return m_editor; }
@@ -70,6 +76,7 @@ private:
     void updateBar();
     void updateTileBar(Tile &t);
     void updateEditPanel();
+    void updateTalk();
     void showLabels(const QHash<int, QPointF> &places);
     void makeLarge(int channel);
     void save();
@@ -94,4 +101,9 @@ private:
     QCheckBox *m_keepShape;
     QList<QDoubleSpinBox *> m_numbers;
     QLabel *m_hint;
+    Talker *m_talker;
+    QWidget *m_talkBar;
+    QToolButton *m_talk;
+    QProgressBar *m_level;
+    bool m_resting = false;
 };

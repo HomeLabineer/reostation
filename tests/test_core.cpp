@@ -2,6 +2,8 @@
 #include "StreamClock.h"
 #include "Movie.h"
 #include "Boxes.h"
+#include "Talk.h"
+#include "BcSession.h"
 #include "BcCodec.h"
 #include "MediaParser.h"
 #include "Recordings.h"
@@ -19,6 +21,8 @@ static QByteArray videoFrame(bool key, quint32 us, const QByteArray &data)
 
 extern "C" {
 #include <libavutil/frame.h>
+#include <libavcodec/avcodec.h>
+#include <libavutil/channel_layout.h>
 }
 static void fill(AVFrame *a, int y)
 {
@@ -101,6 +105,73 @@ class TestCore : public QObject
         return nullptr;
     }
 private slots:
+    // FFmpeg must hear in the packets what went in.
+    void talkIsUnderstood()
+    {
+        const QByteArray xml = "<TalkAbility><duplexList><duplex>FDX</duplex></duplexList><audioStreamModeList><audioStreamMode>followVideoStream</audioStreamMode>"
+            "<audioStreamMode>mixAudioStream</audioStreamMode></audioStreamModeList><audioConfigList><audioConfig><priority>0</priority><audioType>adpcm</audioType>"
+            "<sampleRate>16000</sampleRate><samplePrecision>16</samplePrecision><lengthPerEncoder>1024</lengthPerEncoder><soundTrack>mono</soundTrack></audioConfig></audioConfigList></TalkAbility>";
+        const talk::Ability a = talk::readAbility(xml);
+        QCOMPARE(a.blockSize(), 516);
+        const QByteArray start = talk::startMessage(7, a);
+        QVERIFY(start.contains("<channelId>7</channelId>") && start.contains("<audioStreamMode>mixAudioStream<") && start.contains("<lengthPerEncoder>1024<"));
+        QVERIFY_THROWS_EXCEPTION(bc::Error, talk::readAbility(QByteArray(xml).replace("adpcm", "aac")));
+        QVERIFY_THROWS_EXCEPTION(bc::Error, talk::readAbility({}));
+
+        QByteArray pcm;
+        QList<int> in;
+        for (int i = 0; i < 16000; ++i) {
+            in << int(9000 * std::sin(i * 0.17) * std::sin(i * 0.0007));
+            qint16 v = qToLittleEndian(qint16(in.last()));
+            pcm.append(reinterpret_cast<char *>(&v), 2);
+        }
+        talk::Encoder e(a.samples);
+        QList<QByteArray> blocks;
+        for (qsizetype i = 0; i < pcm.size(); i += 777) // any size of piece
+            blocks += e.feed(pcm.mid(i, 777));
+        QCOMPARE(blocks.size(), 15);
+        const QByteArray p = talk::packet(blocks[0]);
+        QCOMPARE(p.left(12), QByteArray::fromHex("303177620802080200010001"));
+        QCOMPARE(p.size(), 12 + 520);
+
+        const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_ADPCM_IMA_WAV);
+        AVCodecContext *ctx = avcodec_alloc_context3(codec);
+        av_channel_layout_default(&ctx->ch_layout, 1);
+        ctx->sample_rate = 16000;
+        ctx->block_align = 516;
+        ctx->bits_per_coded_sample = 4;
+        QCOMPARE(avcodec_open2(ctx, codec, nullptr), 0);
+        AVPacket *pkt = av_packet_alloc();
+        AVFrame *f = av_frame_alloc();
+        double wrong = 0, loud = 0;
+        for (int b = 0; b < blocks.size(); ++b) {
+            QCOMPARE(blocks[b].size(), 516);
+            QCOMPARE(av_new_packet(pkt, 516), 0);
+            memcpy(pkt->data, blocks[b].constData(), 516);
+            QCOMPARE(avcodec_send_packet(ctx, pkt), 0);
+            av_packet_unref(pkt);
+            QCOMPARE(avcodec_receive_frame(ctx, f), 0);
+            QCOMPARE(f->nb_samples, 1025); // the first repeats where the last block ended
+            const auto *out = reinterpret_cast<const qint16 *>(f->data[0]);
+            for (int i = 0; i < 1024; ++i) {
+                const double want = in[b * 1024 + i];
+                wrong += std::pow(out[i + 1] - want, 2);
+                loud += want * want;
+            }
+        }
+        av_frame_free(&f);
+        av_packet_free(&pkt);
+        avcodec_free_context(&ctx);
+        QVERIFY2(wrong < loud / 300, qPrintable(QString::number(loud / wrong)));
+    }
+    void knowsWhoRings()
+    {
+        const auto ev = [](int ch, const char *status) {
+            return "<AlarmEvent version=\"1.1\"> <channelId>" + QByteArray::number(ch) + "</channelId> <status>" + status + "</status> <AItype>people</AItype> </AlarmEvent>";
+        };
+        QCOMPARE(talk::ringing("<body><AlarmEventList version=\"1.1\">" + ev(0, "MD") + ev(7, "MD,visitor") + ev(2, "none") + "</AlarmEventList></body>"), QList<int>{7});
+        QCOMPARE(talk::ringing("<body></body>"), QList<int>());
+    }
     void settingsAdaptToTheCamera()
     {
         StandIn nvr;

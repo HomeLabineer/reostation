@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(reoviewer VERSION 0.6.0 LANGUAGES CXX)
+project(reoviewer VERSION 0.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,11 +11,12 @@ endif()
 
 option(REOVIEWER_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network OpenGLWidgets Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network OpenGLWidgets DBus Test)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
 pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
+pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse-simple)
 pkg_check_modules(SECRET REQUIRED IMPORTED_TARGET libsecret-1)
 
 add_compile_options(-Wall -Wextra -Wpedantic)
@@ -28,7 +29,7 @@ add_library(reoviewer_core STATIC
   src/core/BcCodec.cpp src/core/BcSession.cpp src/core/MediaParser.cpp
   src/core/Remuxer.cpp src/core/NvrHttp.cpp src/core/Secrets.cpp
   src/core/ByteQueue.cpp src/core/Recordings.cpp src/core/Boxes.cpp
-  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp)
+  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp src/core/Talk.cpp)
 target_include_directories(reoviewer_core PUBLIC src/core)
 target_link_libraries(reoviewer_core PUBLIC Qt6::Core Qt6::Network
   PRIVATE OpenSSL::Crypto PkgConfig::AV PkgConfig::SECRET)
@@ -39,7 +40,7 @@ target_link_libraries(reoviewer-cli PRIVATE reoviewer_core)
 file(GLOB UI_SOURCES CONFIGURE_DEPENDS src/ui/*.cpp src/ui/*.h)
 if(UI_SOURCES)
   add_executable(reoviewer ${UI_SOURCES})
-  target_link_libraries(reoviewer PRIVATE reoviewer_core Qt6::Widgets Qt6::OpenGLWidgets Qt6::Test PkgConfig::MPV)
+  target_link_libraries(reoviewer PRIVATE reoviewer_core Qt6::Widgets Qt6::OpenGLWidgets Qt6::DBus Qt6::Test PkgConfig::MPV PkgConfig::PULSE)
   target_compile_definitions(reoviewer PRIVATE REOVIEWER_VERSION="${PROJECT_VERSION}")
   install(TARGETS reoviewer RUNTIME DESTINATION bin)
   install(FILES packaging/io.github.homelabineer.ReoViewer.desktop DESTINATION share/applications)
