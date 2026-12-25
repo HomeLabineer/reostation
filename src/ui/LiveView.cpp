@@ -2,6 +2,7 @@
 #include "LayoutEditor.h"
 #include "MpvWidget.h"
 #include "RecordingFeed.h"
+#include "PtzPad.h"
 #include "Talker.h"
 #include "Theme.h"
 
@@ -226,14 +227,21 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     talkRow->addWidget(m_talk);
     talkRow->addWidget(m_level);
     talkRow->addSpacing(12);
+    m_pad = new PtzPad(m_canvas);
+    connect(m_pad, &PtzPad::changed, this, [this] { // it says so while a camera is being chosen, too
+        QMetaObject::invokeMethod(this, &LiveView::updatePad, Qt::QueuedConnection);
+    });
+    connect(m_pad, &PtzPad::failed, this, &LiveView::message);
     connect(m_talk, &QToolButton::pressed, this, [this] { setTalking(true); });
     connect(m_talk, &QToolButton::released, this, [this] { setTalking(false); });
     connect(m_talker, &Talker::stateChanged, this, &LiveView::updateTalk);
     connect(m_talker, &Talker::level, m_level, &QProgressBar::setValue);
     connect(m_talker, &Talker::failed, this, &LiveView::message);
     connect(qApp, &QApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
-        if (s != Qt::ApplicationActive)
+        if (s != Qt::ApplicationActive) {
             setTalking(false);
+            m_pad->halt();
+        }
     });
     qApp->installEventFilter(this);
     connect(m_editor, &LayoutEditor::labelsChanged, this, [this] { showLabels(m_editor->labels()); });
@@ -297,6 +305,18 @@ void LiveView::setResting(bool on)
     updateTalk();
 }
 
+void LiveView::updatePad()
+{
+    const Tile *t = tile(m_single);
+    m_pad->setChannel(t && m_active && t->cam.online ? m_single : -1);
+    m_pad->setVisible(m_pad->usable() && (!m_resting || m_pad->moving()));
+    m_pad->adjustSize();
+    const QPoint at(m_canvas->width() - m_pad->width() - 18, m_canvas->height() - m_pad->height() - 18);
+    const bool tight = m_talkBar->isVisibleTo(m_canvas) && at.x() < m_talkBar->geometry().right() + 12;
+    m_pad->move(at.x(), tight ? m_talkBar->y() - m_pad->height() - 12 : at.y());
+    m_pad->raise();
+}
+
 void LiveView::updateTalk()
 {
     const Tile *t = tile(m_single);
@@ -314,6 +334,7 @@ void LiveView::updateTalk()
     m_talkBar->adjustSize();
     m_talkBar->move((m_canvas->width() - m_talkBar->width()) / 2, m_canvas->height() - m_talkBar->height() - 18);
     m_talkBar->raise();
+    updatePad();
 }
 
 LiveView::Tile *LiveView::tile(int channel) const
@@ -330,10 +351,11 @@ MpvWidget *LiveView::view(int channel) const
     return t ? t->view : nullptr;
 }
 
-void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams)
+void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams, const QByteArray &certificate)
 {
     cancelEdit();
     m_talker->close();
+    m_pad->setDevice(ep, certificate);
     clearTiles();
     m_ep = ep;
     m_single = m_sound = -1;
@@ -542,6 +564,10 @@ bool LiveView::eventFilter(QObject *o, QEvent *e)
                 setTalking(e->type() == QEvent::KeyPress);
             return true;
         }
+        // A release always counts, or the camera would go on turning.
+        const bool down = e->type() == QEvent::KeyPress, free = !typing && !QApplication::activePopupWidget() && !(k->modifiers() & ~Qt::KeypadModifier);
+        if (k->isAutoRepeat() ? free && m_pad->usable() && k->key() >= Qt::Key_Left && k->key() <= Qt::Key_PageDown : (free || !down) && m_pad->key(k->key(), down))
+            return true;
     }
     if (o == m_canvas && e->type() == QEvent::Resize) {
         arrange();

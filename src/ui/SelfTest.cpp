@@ -7,6 +7,7 @@
 #include "MainWindow.h"
 #include "MpvWidget.h"
 #include "PlaybackView.h"
+#include "PtzPad.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
 
@@ -99,6 +100,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             shot(QStringLiteral("live-boxes"));
             return live->view(first)->boxCount();
         }());
+        std::printf("      PTZ controls: %s\n", live->pad()->usable() ? "yes" : "no");
         check("a single camera zooms", live->view(first)->zoom() > 2);
         live->setClear(false);
         check("and can go Fluent", waitFor([&] { return live->view(first)->hasPicture() && live->view(first)->videoSize().width() == fluentWidth; }, 10000));

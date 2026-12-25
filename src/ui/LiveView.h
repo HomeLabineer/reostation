@@ -5,6 +5,7 @@
 
 class LayoutEditor;
 class MpvWidget;
+class PtzPad;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
@@ -24,7 +25,7 @@ public:
     ~LiveView() override;
     static inline QString statePath; // empty uses the settings folder
 
-    void setCameras(const bc::Endpoint &ep, const QList<Camera> &cams);
+    void setCameras(const bc::Endpoint &ep, const QList<Camera> &cams, const QByteArray &certificate = {});
     void setActive(bool on); // streams only run while the page is on screen
     void maximise(int channel); // -1 returns to the layout
     int maximised() const { return m_single; }
@@ -44,6 +45,7 @@ public:
     void answer(int channel); // that camera alone, with its sound on
     void setTalking(bool on); // to the camera that is open alone
     Talker *talker() const { return m_talker; }
+    PtzPad *pad() const { return m_pad; }
     void setResting(bool on); // full screen and nobody moves the mouse
 
     void edit();
@@ -77,6 +79,7 @@ private:
     void updateTileBar(Tile &t);
     void updateEditPanel();
     void updateTalk();
+    void updatePad();
     void showLabels(const QHash<int, QPointF> &places);
     void makeLarge(int channel);
     void save();
@@ -102,6 +105,7 @@ private:
     QList<QDoubleSpinBox *> m_numbers;
     QLabel *m_hint;
     Talker *m_talker;
+    PtzPad *m_pad;
     QWidget *m_talkBar;
     QToolButton *m_talk;
     QProgressBar *m_level;

@@ -331,7 +331,7 @@ MainWindow::MainWindow()
                 c.name = name;
         m_list->setCameras(m_cams);
         m_recorder->setDevice(m_ep, m_certificate, m_cams);
-        m_live->setCameras(m_ep, m_cams);
+        m_live->setCameras(m_ep, m_cams, m_certificate);
         m_playback->setDevice(m_ep, m_cams);
         m_setup->setDevice(m_ep, m_certificate, m_cams);
         updateList();
@@ -543,7 +543,8 @@ void MainWindow::placeToast()
 {
     m_toast->setMaximumWidth(qMax(200, centralWidget()->width() - 40));
     m_toast->adjustSize();
-    m_toast->move((centralWidget()->width() - m_toast->width()) / 2, centralWidget()->height() - m_toast->height() - 26);
+    const bool talk = m_pages->currentWidget() == m_live && m_live->maximised() >= 0; // leave its button free
+    m_toast->move((centralWidget()->width() - m_toast->width()) / 2, centralWidget()->height() - m_toast->height() - (talk ? 96 : 26));
     m_toast->raise();
     m_leaveFull->adjustSize();
     m_leaveFull->move(centralWidget()->width() - m_leaveFull->width() - 16, 16);
@@ -745,7 +746,7 @@ void MainWindow::connectTo(const Settings &s, const QString &password, bool reme
         if (ring)
             m_door->start(ep);
         m_recorder->setDevice(ep, f.cert, m_cams);
-        m_live->setCameras(ep, m_cams);
+        m_live->setCameras(ep, m_cams, f.cert);
         m_playback->setDevice(ep, m_cams);
         showLive();
         f.warning.isEmpty() ? m_toast->hide() : note(f.warning);

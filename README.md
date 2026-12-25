@@ -11,6 +11,7 @@ Not affiliated with Reolink.
 - Live view with sound, one camera at a time; double-click a camera to fill the page
 - Layouts: fitted to each camera's shape, even grid, one large, two large, or your own with every camera's size and position set by hand
 - Push to talk through a camera or doorbell: open it and hold the button or V. An alert when someone rings, with one click to answer
+- Pan, tilt, zoom, saved positions and patrols, for cameras that have them. **Experimental:** only tested against a simulated camera so far
 - Camera names on the pictures: on or off, and dragged where you want them while customising a layout
 - An optional PIN in front of the settings
 - Open one camera for Clear (full quality) or Fluent (lighter) video, and scroll to zoom, drag to look around. Several cameras together always use Fluent

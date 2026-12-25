@@ -2,6 +2,7 @@
 #include "StreamClock.h"
 #include "Movie.h"
 #include "Boxes.h"
+#include "Ptz.h"
 #include "Talk.h"
 #include "BcSession.h"
 #include "BcCodec.h"
@@ -105,6 +106,55 @@ class TestCore : public QObject
         return nullptr;
     }
 private slots:
+    void turnsCameras()
+    {
+        QList<std::pair<QString, QJsonObject>> sent;
+        QJsonObject can;
+        NvrHttp::standIn = [&](const QString &c, const QJsonObject &p) -> QJsonObject {
+            const auto ok = [](const QJsonObject &v) { return QJsonObject{{"code", 0}, {"value", v}}; };
+            if (c == "Login")
+                return ok({{"Token", QJsonObject{{"name", "t"}}}});
+            if (c == "GetAbility")
+                return ok({{"Ability", QJsonObject{{"abilityChn", QJsonArray{QJsonObject(), can}}}}});
+            if (c == "GetPtzPreset")
+                return ok({{"PtzPreset", QJsonArray{QJsonObject{{"id", 1}, {"enable", 1}, {"name", "Gate"}}, QJsonObject{{"id", 2}, {"enable", 0}, {"name", ""}}}}});
+            if (c == "GetPtzPatrol")
+                return ok({{"PtzPatrol", QJsonArray{QJsonObject{{"id", 0}, {"enable", 1}}}}});
+            sent << std::pair(c, p);
+            return ok({});
+        };
+        const auto undo = qScopeGuard([] { NvrHttp::standIn = {}; });
+        const auto ver = [](int v) { return QJsonObject{{"ver", v}, {"permit", 7}}; };
+        NvrHttp h({"h", 1, "u", "p"}, {});
+        can = {{"ptzCtrl", ver(64)}, {"ptzType", ver(0)}, {"supportPtzSpeed", ver(1)}}; // a real fixed camera says this
+        QVERIFY(!ptz::read(h, 1).any());
+        can = {{"ptzType", ver(1)}};
+        QVERIFY(ptz::read(h, 1).zoom && !ptz::read(h, 1).pan);
+        can = {{"ptzType", ver(2)}, {"ptzPreset", ver(1)}, {"ptzPatrol", ver(1)}};
+        const ptz::Able a = ptz::read(h, 1);
+        QVERIFY(a.pan && a.tilt && a.zoom && a.speed && a.places);
+        QCOMPARE(a.saved.size(), 1);
+        QCOMPARE(a.saved[0].name, QString("Gate"));
+        QCOMPARE(a.patrols.size(), 1);
+        QCOMPARE(a.freeId, 2);
+        QCOMPARE(ptz::direction(-1, 1), QString("LeftUp"));
+        QCOMPARE(ptz::direction(0, -1), QString("Down"));
+        QCOMPARE(ptz::direction(1, 0), QString("Right"));
+        ptz::move(h, 1, "Left", 25);
+        ptz::move(h, 1, "Left", 0);
+        ptz::stop(h, 1);
+        ptz::go(h, 1, 1);
+        ptz::savePlace(h, 1, {2, "Shed"});
+        QCOMPARE(sent[0].second, (QJsonObject{{"channel", 1}, {"op", "Left"}, {"speed", 25}}));
+        QCOMPARE(sent[1].second, (QJsonObject{{"channel", 1}, {"op", "Left"}}));
+        QCOMPARE(sent[2].second, (QJsonObject{{"channel", 1}, {"op", "Stop"}}));
+        QCOMPARE(sent[3].second, (QJsonObject{{"channel", 1}, {"op", "ToPos"}, {"id", 1}}));
+        QCOMPARE(sent[4].first, QString("SetPtzPreset"));
+        QCOMPARE(sent[4].second["PtzPreset"].toObject(), (QJsonObject{{"channel", 1}, {"enable", 1}, {"id", 2}, {"name", "Shed"}}));
+        NvrHttp::readOnly = true;
+        const auto back = qScopeGuard([] { NvrHttp::readOnly = false; });
+        QVERIFY_THROWS_EXCEPTION(bc::Error, ptz::move(h, 1, "Left", 0));
+    }
     // FFmpeg must hear in the packets what went in.
     void talkIsUnderstood()
     {
