@@ -56,6 +56,8 @@ void NvrHttp::signOut()
 
 QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int action, int timeoutMs)
 {
+    if (standIn)
+        return standIn(command, param);
     QUrl url;
     url.setScheme(QStringLiteral("https"));
     url.setHost(m_ep.host);
@@ -129,6 +131,30 @@ void NvrHttp::login(const QString &expired)
 
 QJsonObject NvrHttp::call(const QString &command, const QJsonObject &param, int action)
 {
+    return get(ask(command, param, action), {"value"}).toObject();
+}
+
+NvrHttp::Setting NvrHttp::read(const QString &command, const QJsonObject &param)
+{
+    const QJsonObject r = ask(command, param, 1);
+    return {get(r, {"value"}).toObject(), get(r, {"range"}).toObject()};
+}
+
+void NvrHttp::write(const QString &command, const QJsonObject &param)
+{
+    if (readOnly)
+        throw Error(QStringLiteral("Changing settings is switched off"));
+    ask(command, param, 0);
+}
+
+QJsonObject NvrHttp::abilities(int channel)
+{
+    const auto a = call(QStringLiteral("GetAbility"), {{"User", QJsonObject{{"userName", m_ep.user}}}});
+    return get(a, {"Ability", "abilityChn"}).toArray().at(channel).toObject();
+}
+
+QJsonObject NvrHttp::ask(const QString &command, const QJsonObject &param, int action)
+{
     if (closing)
         throw bc::Cancelled();
     if (m_token.isEmpty())
@@ -139,8 +165,8 @@ QJsonObject NvrHttp::call(const QString &command, const QJsonObject &param, int 
         r = post(command, param, action);
     }
     if (get(r, {"code"}).toInt(-1) != 0)
-        throw Error(QStringLiteral("%1: %2").arg(command, get(r, {"error", "detail"}).toString()));
-    return get(r, {"value"}).toObject();
+        throw Refused(QStringLiteral("%1: %2").arg(command, get(r, {"error", "detail"}).toString()));
+    return r;
 }
 
 QString NvrHttp::model() { return get(call(QStringLiteral("GetDevInfo"), {}), {"DevInfo", "model"}).toString(); }

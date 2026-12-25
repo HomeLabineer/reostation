@@ -16,6 +16,7 @@ class QTimer;
 class QToolButton;
 class RecorderMonitor;
 class RecorderPage;
+class SettingsPage;
 
 class MainWindow : public QMainWindow
 {
@@ -31,6 +32,8 @@ public:
     void showLive();
     void showPlayback(int channel);
     void showRecorder();
+    void showSettings();
+    SettingsPage *settingsPage() const { return m_setup; }
     void openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void showCut();
     void setTheme(const QString &name);
@@ -55,6 +58,8 @@ private:
     void applyFull();
     void setIdle(bool on);
     void updateList();
+    QWidget *programSettings();
+    bool leaveSettings();
     void setBoxes(bool on);
 
     Settings m_settings;
@@ -66,18 +71,21 @@ private:
     PlaybackView *m_playback;
     RecorderPage *m_recorder;
     CutPage *m_cut;
+    SettingsPage *m_setup;
+    QLabel *m_folder, *m_device;
+    QToolButton *m_setupButton;
+    QByteArray m_certificate;
     RecorderMonitor *m_monitor;
     CameraList *m_list;
     QPushButton *m_liveButton, *m_playbackButton, *m_cutButton, *m_card;
     QLabel *m_cardTitle, *m_cardText;
     QProgressBar *m_cardBar;
-    QToolButton *m_themeButton;
     QWidget *m_toast;
     QLabel *m_toastText;
     QPushButton *m_toastAction;
     QTimer *m_toastTimer, *m_mouseTimer;
     QWidget *m_side;
-    QAction *m_names;
+    QAction *m_names, *m_look;
     QLayout *m_content;
     QPushButton *m_leaveFull;
     QPoint m_mouse;

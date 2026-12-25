@@ -1,3 +1,4 @@
+#include "DeviceSettings.h"
 #include "StreamClock.h"
 #include "Movie.h"
 #include "Boxes.h"
@@ -29,7 +30,186 @@ static int middle(const AVFrame *a, int x = 160, int y = 90) { return a->data[0]
 class TestCore : public QObject
 {
     Q_OBJECT
+    // A recorder that answers from recorded replies and keeps what it is told.
+    struct StandIn {
+        QJsonObject replies;
+        QList<std::pair<QString, QJsonObject>> sent;
+        bool deaf = false; // says yes and changes nothing
+        QStringList bare;  // commands that came without a camera
+        static QString id(const QString &c, const QJsonObject &p)
+        {
+            return p.contains("channel") ? QStringLiteral("%1-%2%3").arg(c).arg(p["channel"].toInt()).arg(p["ai_type"].toString()) : c;
+        }
+        static void merge(QJsonObject &into, const QJsonObject &from)
+        {
+            for (auto i = from.begin(); i != from.end(); ++i)
+                if (i->isObject() && into[i.key()].isObject()) {
+                    auto o = into[i.key()].toObject();
+                    merge(o, i->toObject());
+                    into[i.key()] = o;
+                } else {
+                    into[i.key()] = *i;
+                }
+        }
+        StandIn()
+        {
+            QFile f(QFINDTESTDATA("data/recorder.json"));
+            if (f.open(QIODevice::ReadOnly))
+                replies = QJsonDocument::fromJson(f.readAll()).object();
+            NvrHttp::standIn = [this](const QString &c, const QJsonObject &p) -> QJsonObject {
+                const QJsonObject ok{{"code", 0}}, no{{"code", 1}, {"error", QJsonObject{{"detail", "not support"}}}};
+                if (c == "Login")
+                    return {{"code", 0}, {"value", QJsonObject{{"Token", QJsonObject{{"name", "t"}}}}}};
+                if (c.startsWith("Get")) {
+                    if (!p.contains("channel"))
+                        bare << c;
+                    auto r = replies.value(id(c, p)).toObject();
+                    if (r.isEmpty())
+                        return no;
+                    r["code"] = 0;
+                    return r;
+                }
+                sent << std::pair(c, p);
+                if (deaf)
+                    return ok;
+                const QString key = p.size() == 1 ? p.begin().key() : QString();
+                const auto body = p.value(key).toObject();
+                int ch = body.contains("channel") ? body["channel"].toInt() : body["schedule"].toObject().contains("channel") ? body["schedule"].toObject()["channel"].toInt() : -1;
+                const QString get = "Get" + c.mid(3);
+                for (const QString &k : replies.keys())
+                    if (k == get || (ch < 0 && k.startsWith(get + '-')) || k == QStringLiteral("%1-%2%3").arg(get).arg(ch).arg(body["ai_type"].toString())) {
+                        auto r = replies[k].toObject();
+                        auto v = r["value"].toObject();
+                        merge(v, p);
+                        r["value"] = v;
+                        replies[k] = r;
+                    }
+                return ok;
+            };
+        }
+        ~StandIn() { NvrHttp::standIn = {}; }
+    };
+    static const device::Field *find(const device::Page &p, const QString &path, const device::Group **g = nullptr, const QString &ai = {})
+    {
+        for (const auto &group : p.groups)
+            for (const auto &f : group.fields)
+                if (f.path == path && group.aiType == ai) {
+                    if (g)
+                        *g = &group;
+                    return &f;
+                }
+        return nullptr;
+    }
 private slots:
+    void settingsAdaptToTheCamera()
+    {
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const auto wide = device::load(http, 4, 0), old = device::load(http, 1, 0), bell = device::load(http, 7, 0);
+        if (qEnvironmentVariableIsSet("SHOW"))
+            for (const auto &p : {wide, old, bell, device::load(http, -1, 4)}) {
+                for (const auto &g : p.groups)
+                    for (const auto &f : g.fields) {
+                        QStringList c;
+                        for (const auto &x : f.choices)
+                            c << x.second;
+                        qInfo().noquote() << g.title << "|" << f.label << "|" << f.kind << f.value.toVariant().toString() << c.mid(0, 6).join(",") << f.min << f.max;
+                    }
+                qInfo() << "missing" << p.missing;
+            }
+        QCOMPARE(find(wide, "osdChannel.name")->value.toString(), "Camera 4");
+        QVERIFY(find(wide, "mode") && !find(old, "mode"));
+        QVERIFY(find(bell, "eDoorbellLightState") && !find(wide, "eDoorbellLightState"));
+        QVERIFY(find(old, "mirroring") && !find(wide, "mirroring"));
+        QVERIFY(find(wide, "sensitivity", nullptr, "people") && !find(old, "sensitivity", nullptr, "people"));
+        QCOMPARE(find(wide, "newSens.sensDef")->value.toInt(), 41); // 10 on the device
+        QCOMPARE(find(wide, "schedule.table.TIMING")->value.toString(), "0-24");
+        // Only the encodings that carry this camera's bit.
+        const auto *rate = find(bell, "mainStream.bitRate");
+        QVERIFY(rate);
+        const auto *size = find(bell, "mainStream.size");
+        for (const auto &c : size->choices)
+            QVERIFY2(c.first.toString() != "4608*1728", "another camera's size");
+        for (const auto &c : nvr.bare)
+            QVERIFY2(!c.endsWith("V20"), qPrintable(c));
+    }
+    void settingsChangeOnlyWhatWasAsked()
+    {
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const auto page = device::load(http, 4, 0);
+        const device::Group *g = nullptr;
+        const auto before = nvr.replies["GetImage-4"].toObject()["value"].toObject()["Image"].toObject();
+        find(page, "bright", &g);
+        while (g->command != "Image") // the spotlight has a brightness too
+            ++g;
+        QCOMPARE(device::save(http, *g, {{"bright", 140}}), QStringList());
+        auto expect = before;
+        expect["bright"] = 140;
+        QCOMPARE(nvr.sent.last().first, "SetImage");
+        QCOMPARE(nvr.sent.last().second["Image"].toObject(), expect);
+
+        find(page, "newSens.sensDef", &g);
+        QCOMPARE(device::save(http, *g, {{"newSens.sensDef", 30}}), QStringList());
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"MdAlarm", QJsonObject{{"channel", 4}, {"useNewSens", 1}, {"newSens", QJsonObject{{"sensDef", 21}}}}}}));
+
+        find(page, "stay_time", &g, "vehicle");
+        QCOMPARE(device::save(http, *g, {{"stay_time", 3}}), QStringList());
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"AiAlarm", QJsonObject{{"channel", 4}, {"ai_type", "vehicle"}, {"stay_time", 3}}}}));
+
+        // Its answer names camera 0; the change must still go to camera 4.
+        for (const auto &x : page.groups)
+            if (x.command == "AudioAlarmV20")
+                g = &x;
+        QCOMPARE(device::save(http, *g, {{"schedule.table.MD", "22-6"}}), QStringList());
+        const auto schedule = nvr.sent.last().second["Audio"].toObject()["schedule"].toObject();
+        QCOMPARE(schedule["channel"].toInt(), 4);
+        QCOMPARE(device::hoursOf(schedule["table"].toObject()["MD"].toString()), "22-6");
+        QVERIFY(!schedule["table"].toObject()["AI_PEOPLE"].isUndefined());
+
+        const auto all = device::load(http, -1, 4);
+        const device::Group *mail = nullptr;
+        QVERIFY(find(all, "smtpServer", &mail));
+        QCOMPARE(find(all, "password", nullptr)->value.toString(), "");
+        QCOMPARE(device::save(http, *mail, {{"smtpPort", 587}}), QStringList());
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"Email", QJsonObject{{"smtpPort", 587}}}})); // and no password
+
+        nvr.deaf = true;
+        find(page, "osdChannel.enable", &g);
+        QCOMPARE(device::save(http, *g, {{"osdChannel.enable", 0}}), QStringList{"Write the name on the picture"});
+        NvrHttp::readOnly = true;
+        const auto sent = nvr.sent.size();
+        QVERIFY_THROWS_EXCEPTION(bc::Error, device::save(http, *g, {{"osdChannel.enable", 0}}));
+        NvrHttp::readOnly = false;
+        QCOMPARE(nvr.sent.size(), sent);
+    }
+    void anotherSizeBringsItsRates()
+    {
+        const auto e = [](const char *size, int w, int fast) {
+            return QJsonObject{{"chnBit", 4}, {"mainStream", QJsonObject{{"size", size}, {"width", w}, {"height", 9}, {"bitRate", QJsonArray{fast, 100}}, {"frameRate", QJsonArray{20}}, {"default", QJsonObject{{"bitRate", 100}, {"frameRate", 20}}}}},
+                               {"subStream", QJsonObject{{"size", "s"}, {"width", 1}, {"height", 1}, {"bitRate", QJsonArray{5}}}}};
+        };
+        device::Group g;
+        g.command = "Enc";
+        g.key = "Enc";
+        g.channel = 2;
+        const QJsonObject range{{"Enc", QJsonArray{e("big", 16, 900), e("small", 8, 300)}}};
+        const QJsonObject now{{"Enc", QJsonObject{{"channel", 2}, {"mainStream", QJsonObject{{"size", "big"}, {"width", 16}, {"height", 9}, {"bitRate", 900}, {"frameRate", 20}}}, {"subStream", QJsonObject{{"size", "s"}, {"bitRate", 5}}}}}};
+        const auto m = device::request(g, now, {{"mainStream.size", "small"}}, range)["Enc"].toObject()["mainStream"].toObject();
+        QCOMPARE(m["width"].toInt(), 8);
+        QCOMPARE(m["bitRate"].toInt(), 100);
+        QCOMPARE(m["frameRate"].toInt(), 20);
+    }
+    void hoursOfTheDay()
+    {
+        for (const QString h : {"", "0-24", "18-6", "7-19", "0-6", "20-24"})
+            QCOMPARE(device::hoursOf(device::tableOf(h)), h);
+        QString t = device::tableOf("7-19");
+        t[30] = u'1';
+        t[31] = u'0';
+        QCOMPARE(device::hoursOf(t), "days");
+        QCOMPARE(device::hoursOf(QString("10").repeated(84)), "days");
+    }
     void clockFindsTheMoment()
     {
         StreamClock c;

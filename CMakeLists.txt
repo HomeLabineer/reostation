@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(porchlight VERSION 0.3.4 LANGUAGES CXX)
+project(porchlight VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,7 +28,7 @@ add_library(porchlight_core STATIC
   src/core/BcCodec.cpp src/core/BcSession.cpp src/core/MediaParser.cpp
   src/core/Remuxer.cpp src/core/NvrHttp.cpp src/core/Secrets.cpp
   src/core/ByteQueue.cpp src/core/Recordings.cpp src/core/Boxes.cpp
-  src/core/Edit.cpp src/core/Movie.cpp)
+  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp)
 target_include_directories(porchlight_core PUBLIC src/core)
 target_link_libraries(porchlight_core PUBLIC Qt6::Core Qt6::Network
   PRIVATE OpenSSL::Crypto PkgConfig::AV PkgConfig::SECRET)
@@ -51,7 +51,7 @@ if(UI_SOURCES)
     install(FILES packaging/icon-${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps
             RENAME io.github.homelabineer.Porchlight.png)
   endforeach()
-  qt_add_resources(porchlight icons PREFIX / FILES ${ICONS} packaging/arrow-light.png packaging/arrow-dark.png)
+  qt_add_resources(porchlight icons PREFIX / FILES ${ICONS} packaging/arrow-light.png packaging/arrow-dark.png packaging/check.png)
 endif()
 
 enable_testing()

@@ -48,7 +48,7 @@ int main(int argc, char **argv)
         LiveView::statePath = args.value(self) + QStringLiteral("/layouts.json");
     if (args.isSet(self))
         CutPage::root = args.value(self) + QStringLiteral("/cut");
-    Settings::readOnly = args.isSet(self);
+    Settings::readOnly = NvrHttp::readOnly = args.isSet(self); // a test never changes a device
     theme::setMode(theme::fromName(Settings::load().theme));
     int result = 0;
     {

@@ -493,6 +493,8 @@ void LiveView::addTool(QAction *a)
 {
     auto *b = new QToolButton;
     b->setDefaultAction(a);
+    if (a->menu())
+        b->setPopupMode(QToolButton::InstantPopup);
     b->setMinimumHeight(30);
     b->setIconSize({20, 20});
     auto *bar = static_cast<QHBoxLayout *>(m_bar->layout());

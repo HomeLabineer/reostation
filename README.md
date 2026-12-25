@@ -2,7 +2,7 @@
 
 A native Linux viewer for Reolink recorders: watch your cameras, look back, and save clips. C++, Qt 6 and libmpv. No Electron, no cloud, no account.
 
-**Status: early beta.** Tested against one recorder (RLN36) on Fedora with KDE. Porchlight only reads from the recorder; it changes no settings.
+**Status: early beta.** Tested against one recorder (RLN36) on Fedora with KDE. Porchlight changes nothing on the recorder or cameras unless you press Save in the settings.
 
 Not affiliated with Reolink.
 
@@ -15,6 +15,7 @@ Not affiliated with Reolink.
 - Recordings from several cameras side by side, kept at the same moment, with everyone's sound together or each camera muted on its own
 - Boxes around the people, vehicles and animals the camera recognised, live and in recordings (one camera, Clear video)
 - The recorder's processor and network load, disks, and each camera's model and video settings. Reolink recorders don't report memory or uptime
+- Settings of the recorder and of each camera: names and labels, picture, video quality, lights, detection, recording hours, alerts, clock, email, FTP and network services. Only what each device says it offers is shown, and Porchlight checks that a change was kept
 - Light and dark, or whatever the desktop uses
 - The recorder's own detections (people, vehicles, animals, motion, doorbell) on the timeline and in a list
 - Saves clips from one or more cameras into a named folder, always in Clear, without re-encoding, with optional notes
@@ -23,7 +24,7 @@ Not affiliated with Reolink.
 
 ## Not there yet
 
-Zooming or blurring in cuts. Two-way talk, camera settings, pan/tilt, cloud (UID) connections, alerts, more than one recorder, and packages. Standalone cameras are untested.
+Zooming or blurring in cuts. Settings for detection zones, privacy masks, hours that differ by day, users, the recorder's address, disks, firmware and restarts. Two-way talk, pan/tilt, cloud (UID) connections, alerts, more than one recorder, and packages. Standalone cameras are untested.
 
 ## Build
 
@@ -57,6 +58,7 @@ It uses Wayland, and X11 where there is no Wayland.
 | `T` | Camera names on the pictures on or off |
 | `C` | Cut the range |
 | `Ctrl+1` to `Ctrl+4` | Live, recordings, recorder, last cut |
+| `Ctrl+,` | Settings |
 | `F` or `F11`, `Esc` | Full screen (also a button on the live and recordings pages), back |
 
 While cutting:

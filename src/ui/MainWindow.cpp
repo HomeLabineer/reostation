@@ -8,9 +8,11 @@
 #include "PlaybackView.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
+#include "SettingsPage.h"
 #include "Theme.h"
 
 #include <QAction>
+#include <QCheckBox>
 #include <QActionGroup>
 #include <QApplication>
 #include <QDesktopServices>
@@ -149,28 +151,18 @@ MainWindow::MainWindow()
                 note(tr("Disk %1 in the recorder is not in use").arg(d.number));
     });
 
-    auto *more = new QToolButton;
-    more->setIcon(theme::icon(QStringLiteral("settings")));
-    more->setText(tr("Settings"));
-    more->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    more->setPopupMode(QToolButton::InstantPopup);
-    more->setIconSize({18, 18});
-    more->setFocusPolicy(Qt::TabFocus);
-    auto *menu = new QMenu(more);
-    menu->addAction(tr("Clip folder…"), this, [this] {
-        const QString d = QFileDialog::getExistingDirectory(this, tr("Where should clips go?"), m_settings.clipFolder);
-        if (!d.isEmpty()) {
-            m_settings.clipFolder = d;
-            m_settings.save();
-        }
-    });
-    menu->addAction(tr("Connect to another recorder…"), this, [this] { askForDevice({}); });
-    more->setMenu(menu);
-    m_themeButton = new QToolButton;
-    m_themeButton->setIconSize({18, 18});
-    m_themeButton->setFocusPolicy(Qt::TabFocus);
-    m_themeButton->setPopupMode(QToolButton::InstantPopup);
-    auto *themes = new QMenu(m_themeButton);
+    m_setupButton = new QToolButton;
+    m_setupButton->setIcon(theme::icon(QStringLiteral("settings")));
+    m_setupButton->setText(tr("Settings"));
+    m_setupButton->setToolTip(tr("Porchlight, the recorder and the cameras (Ctrl+,)"));
+    m_setupButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_setupButton->setCheckable(true);
+    m_setupButton->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
+    m_setupButton->setIconSize({18, 18});
+    m_setupButton->setFocusPolicy(Qt::TabFocus);
+    connect(m_setupButton, &QToolButton::clicked, this, &MainWindow::showSettings);
+    m_look = new QAction(tr("Light or dark"), this);
+    auto *themes = new QMenu(this);
     auto *group = new QActionGroup(this);
     const std::pair<QString, QString> modes[] = {{QStringLiteral("system"), tr("Same as the desktop")}, {QStringLiteral("light"), tr("Light")}, {QStringLiteral("dark"), tr("Dark")}};
     for (const auto &[key, text] : modes) {
@@ -182,7 +174,7 @@ MainWindow::MainWindow()
         a->setData(key);
         group->addAction(a);
     }
-    m_themeButton->setMenu(themes);
+    m_look->setMenu(themes);
 
     auto *side = new QWidget;
     side->setObjectName(QStringLiteral("sidebar"));
@@ -212,9 +204,8 @@ MainWindow::MainWindow()
     box->addWidget(m_card);
     auto *foot = new QHBoxLayout;
     foot->setContentsMargins(0, 4, 0, 0);
-    foot->addWidget(more);
+    foot->addWidget(m_setupButton);
     foot->addStretch();
-    foot->addWidget(m_themeButton);
     box->addLayout(foot);
 
     auto *middle = new QWidget;
@@ -306,13 +297,101 @@ MainWindow::MainWindow()
         m_settings.save();
     });
     addAction(m_names);
-    m_live->addTool(m_names);
-    m_playback->addTool(m_names);
+    for (QAction *a : {m_names, m_look}) {
+        m_live->addTool(a);
+        m_playback->addTool(a);
+    }
+    m_setup = new SettingsPage(programSettings());
+    m_pages->addWidget(m_setup);
+    connect(m_setup, &SettingsPage::message, this, [this](const QString &t) { note(t); });
+    connect(m_setup, &SettingsPage::renamed, this, [this](int channel, const QString &name) {
+        for (Camera &c : m_cams)
+            if (c.channel == channel)
+                c.name = name;
+        m_list->setCameras(m_cams);
+        m_recorder->setDevice(m_ep, m_certificate, m_cams);
+        m_live->setCameras(m_ep, m_cams);
+        m_playback->setDevice(m_ep, m_cams);
+        m_setup->setDevice(m_ep, m_certificate, m_cams);
+        updateList();
+    });
+    connect(m_setup, &SettingsPage::picturesChanged, this, [this] { m_recorder->setDevice(m_ep, m_certificate, m_cams); });
     setNames(m_settings.names);
     setTheme(m_settings.theme);
     m_live->setBoxes(m_settings.boxes);
     m_playback->setBoxes(m_settings.boxes);
     updateList();
+}
+
+// The part of the settings page that is about this program.
+QWidget *MainWindow::programSettings()
+{
+    auto *body = new QWidget;
+    body->setObjectName(QStringLiteral("scrollBody"));
+    auto *all = new QVBoxLayout(body);
+    all->setContentsMargins(4, 4, 12, 12);
+    all->setSpacing(14);
+    const auto label = [](const QString &t, const char *kind) {
+        auto *l = new QLabel(t);
+        l->setTextFormat(Qt::PlainText);
+        l->setObjectName(QString::fromLatin1(kind));
+        return l;
+    };
+    all->addWidget(label(tr("Porchlight"), "heading"));
+    const auto card = [&](const QString &title) {
+        auto *f = new QFrame;
+        f->setObjectName(QStringLiteral("card"));
+        auto *box = new QVBoxLayout(f);
+        box->setContentsMargins(18, 16, 18, 18);
+        box->setSpacing(10);
+        box->addWidget(label(title, "title"));
+        all->addWidget(f);
+        return box;
+    };
+    const auto row = [](QVBoxLayout *box, QLabel *what, const QString &does) {
+        auto *b = new QPushButton(does);
+        auto *line = new QHBoxLayout;
+        what->setWordWrap(true);
+        line->addWidget(what, 1);
+        line->addWidget(b);
+        box->addLayout(line);
+        return b;
+    };
+    m_folder = label(m_settings.clipFolder, "muted");
+    connect(row(card(tr("Folder for clips")), m_folder, tr("Change…")), &QPushButton::clicked, this, [this] {
+        const QString d = QFileDialog::getExistingDirectory(this, tr("Where should clips go?"), m_settings.clipFolder);
+        if (d.isEmpty())
+            return;
+        m_settings.clipFolder = d;
+        m_settings.save();
+        m_folder->setText(d);
+    });
+    m_device = label(tr("Not connected"), "muted");
+    auto *recorder = card(tr("Recorder"));
+    connect(row(recorder, m_device, tr("Recorder config…")), &QPushButton::clicked, this, [this] { askForDevice({}); });
+    auto *one = label(tr("Address, user and password. Porchlight shows one recorder at a time: connecting to a different one replaces this one."), "muted");
+    one->setWordWrap(true);
+    recorder->addWidget(one);
+    auto *look = new QPushButton(tr("Choose…"));
+    look->setMenu(m_look->menu());
+    auto *lookLine = new QHBoxLayout;
+    lookLine->addWidget(label(tr("Light, dark or the same as the desktop"), "muted"), 1);
+    lookLine->addWidget(look);
+    card(tr("Look"))->addLayout(lookLine);
+    auto *names = new QCheckBox(tr("Show the cameras' names (T)"));
+    names->setChecked(m_settings.names);
+    connect(names, &QCheckBox::toggled, m_names, [this](bool on) {
+        if (on != m_names->isChecked())
+            m_names->trigger();
+    });
+    connect(m_names, &QAction::toggled, names, &QCheckBox::setChecked);
+    auto *pictures = card(tr("Pictures"));
+    pictures->addWidget(names);
+    auto *note = label(tr("Porchlight's own labels. The ones the cameras write into the picture are in each camera's settings."), "muted");
+    note->setWordWrap(true);
+    pictures->addWidget(note);
+    all->addStretch();
+    return body;
 }
 
 void MainWindow::setTheme(const QString &name)
@@ -321,10 +400,8 @@ void MainWindow::setTheme(const QString &name)
     m_settings.theme = theme::name(m);
     if (theme::mode() != m)
         theme::setMode(m);
-    m_themeButton->setIcon(theme::icon(m_settings.theme));
-    m_themeButton->setToolTip(tr("Light or dark"));
-    m_themeButton->setAccessibleName(tr("Light or dark"));
-    for (QAction *a : m_themeButton->menu()->actions())
+    m_look->setIcon(theme::icon(m_settings.theme));
+    for (QAction *a : m_look->menu()->actions())
         a->setChecked(a->data().toString() == m_settings.theme);
 }
 
@@ -354,6 +431,7 @@ void MainWindow::updateList()
     m_playbackButton->setChecked(page == m_playback);
     m_card->setChecked(page == m_recorder);
     m_cutButton->setChecked(page == m_cut);
+    m_setupButton->setChecked(page == m_setup);
     m_cutButton->setVisible(m_cut->isOpen() || CutPage::hasSaved()); // new cuts start in Recordings
     m_list->setPicking(page == m_playback);
     m_list->setSelected(page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
@@ -454,7 +532,7 @@ void MainWindow::askForDevice(const QString &problem)
     m_error = problem;
     auto *d = new QDialog(this);
     d->setAttribute(Qt::WA_DeleteOnClose);
-    d->setWindowTitle(tr("Connect to a recorder"));
+    d->setWindowTitle(tr("Recorder config"));
     auto *form = new QFormLayout(d);
     if (!problem.isEmpty()) {
         auto *p = new QLabel(problem);
@@ -519,6 +597,10 @@ void MainWindow::connectTo(const Settings &s, const QString &password, bool reme
         m_cams = f.cams;
         m_list->setCameras(m_cams);
         m_cardTitle->setText(f.model);
+        m_certificate = f.cert;
+        m_folder->setText(m_settings.clipFolder);
+        m_device->setText(QStringLiteral("%1, %2").arg(f.model, s.host));
+        m_setup->setDevice(ep, f.cert, m_cams);
         m_monitor->start(ep);
         m_recorder->setDevice(ep, f.cert, m_cams);
         m_live->setCameras(ep, m_cams);
@@ -550,6 +632,8 @@ void MainWindow::openCut(const QList<int> &channels, const QDateTime &from, cons
 
 void MainWindow::showCut()
 {
+    if (!leaveSettings())
+        return;
     if (!m_cut->isOpen() && !m_cut->restore()) {
         note(tr("The last cut can't be opened any more. Pick a stretch in Recordings and press Cut."));
         updateList();
@@ -564,6 +648,8 @@ void MainWindow::showCut()
 
 void MainWindow::showLive()
 {
+    if (!leaveSettings())
+        return;
     m_cut->leave();
     m_playback->leave();
     m_pages->setCurrentWidget(m_live);
@@ -575,6 +661,8 @@ void MainWindow::showLive()
 void MainWindow::showPlayback(int channel)
 {
     if (m_cams.isEmpty())
+        return;
+    if (!leaveSettings())
         return;
     m_cut->leave();
     m_live->setActive(false);
@@ -591,6 +679,8 @@ void MainWindow::showPlayback(int channel)
 
 void MainWindow::showRecorder()
 {
+    if (!leaveSettings())
+        return;
     m_cut->leave();
     if (!m_cams.isEmpty()) {
         m_live->setActive(false);
@@ -599,6 +689,27 @@ void MainWindow::showRecorder()
         m_recorder->refresh();
     }
     updateList();
+}
+
+void MainWindow::showSettings()
+{
+    m_cut->leave();
+    m_live->setActive(false);
+    m_playback->leave();
+    if (m_pages->currentWidget() != m_setup) {
+        m_pages->setCurrentWidget(m_setup);
+        const int open = m_live->maximised();
+        m_setup->open(open >= 0 ? open : SettingsPage::Program);
+    }
+    updateList();
+}
+
+bool MainWindow::leaveSettings()
+{
+    if (m_pages->currentWidget() != m_setup || m_setup->leave())
+        return true;
+    updateList(); // the button just pressed goes back up
+    return false;
 }
 
 void MainWindow::openSave(const QList<int> &channels, const QDateTime &from, const QDateTime &to)

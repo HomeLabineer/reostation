@@ -7,6 +7,7 @@
 #include "Theme.h"
 #include "Timeline.h"
 
+#include <QMenu>
 #include <QButtonGroup>
 #include <QCalendarWidget>
 #include <QComboBox>
@@ -721,10 +722,16 @@ void PlaybackView::addTool(QAction *a)
 {
     auto *b = new QToolButton;
     b->setDefaultAction(a);
+    if (a->menu())
+        b->setPopupMode(QToolButton::InstantPopup);
     b->setIconSize({20, 20});
     b->setFocusPolicy(Qt::TabFocus);
     auto *bar = static_cast<QHBoxLayout *>(m_controls->layout());
+    b->setProperty("tight", true);
     bar->insertWidget(bar->indexOf(m_boxButton), b);
+    for (auto *x : m_controls->findChildren<QToolButton *>())
+        if (x->toolButtonStyle() == Qt::ToolButtonIconOnly && !x->property("round").toBool() && !x->icon().isNull())
+            x->setProperty("tight", true); // there are many of them in one row
 }
 
 void PlaybackView::setLargeOnly(bool on)

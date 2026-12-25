@@ -1,7 +1,8 @@
-// The few things only the recorder's web API answers: cameras, and which days have footage.
-// Blocking; call from a worker thread. Sends read commands only.
+// The recorder's web API: cameras, which days have footage, and settings.
+// Blocking; call from a worker thread. Only write() changes anything on the device.
 #pragma once
 #include <atomic>
+#include <functional>
 #include "BcSession.h"
 #include <QDate>
 #include <QDateTime>
@@ -53,11 +54,25 @@ public:
     QList<Camera> cameras();
     QList<int> daysWithFootage(int channel, int year, int month);
     QList<Span> footage(int channel, const QDate &day);
+
+    // The device answered, and said no.
+    struct Refused : bc::Error { using bc::Error::Error; };
+    struct Setting {
+        QJsonObject value, range; // range: which values are allowed, in the same shape
+    };
+    Setting read(const QString &command, const QJsonObject &param);
+    void write(const QString &command, const QJsonObject &param);
+    QJsonObject abilities(int channel);
+    static inline bool readOnly = false; // for tests: write() refuses
+    // For tests: answers instead of a device.
+    static inline std::function<QJsonObject(const QString &command, const QJsonObject &param)> standIn;
+
     QByteArray certificate() const { return m_cert; }
     static inline std::atomic<bool> closing{false}; // the program is ending: give up at once
 
 private:
     QJsonObject call(const QString &command, const QJsonObject &param, int action = 0);
+    QJsonObject ask(const QString &command, const QJsonObject &param, int action);
     QJsonObject post(const QString &command, const QJsonObject &param, int action, int timeoutMs = 20000);
     void login(const QString &expired = {});
     QString key() const;
