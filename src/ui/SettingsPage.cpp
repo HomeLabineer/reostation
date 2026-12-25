@@ -172,7 +172,7 @@ void SettingsPage::setDevice(const bc::Endpoint &ep, const QByteArray &cert, con
             m_list->setCurrentItem(i);
         return i;
     };
-    add(tr("Porchlight"), Program);
+    add(tr("ReoViewer"), Program);
     if (!cams.isEmpty())
         add(tr("Recorder"), Recorder);
     for (const Camera &c : cams)

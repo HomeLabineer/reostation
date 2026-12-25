@@ -1,7 +1,7 @@
 // Command-line access to the same code the app uses.
-//   porchlight-cli HOST cameras | days CH YYYY-MM | footage CH DAY | detections CH DAY
+//   reoviewer-cli HOST cameras | days CH YYYY-MM | footage CH DAY | detections CH DAY
 //                       | save CH START END FILE [sub]
-// The password comes from the keyring; PORCHLIGHT_KEYRING="k=v,k=v" picks another entry.
+// The password comes from the keyring; REOVIEWER_KEYRING="k=v,k=v" picks another entry.
 #include "Recordings.h"
 #include "Secrets.h"
 #include <QCoreApplication>
@@ -14,13 +14,13 @@ int main(int argc, char **argv)
     QTextStream out(stdout), err(stderr);
     const QStringList a = app.arguments().mid(1);
     if (a.size() < 2) {
-        err << "usage: porchlight-cli HOST cameras|days|footage|detections|save ...\n";
+        err << "usage: reoviewer-cli HOST cameras|days|footage|detections|save ...\n";
         return 2;
     }
     try {
-        bc::Endpoint ep{a[0], 9000, qEnvironmentVariable("PORCHLIGHT_USER", QStringLiteral("admin")), {}};
+        bc::Endpoint ep{a[0], 9000, qEnvironmentVariable("REOVIEWER_USER", QStringLiteral("admin")), {}};
         secrets::Attributes key = secrets::forDevice(ep.host, ep.user);
-        if (const QString k = qEnvironmentVariable("PORCHLIGHT_KEYRING"); !k.isEmpty()) {
+        if (const QString k = qEnvironmentVariable("REOVIEWER_KEYRING"); !k.isEmpty()) {
             key.clear();
             for (const QString &p : k.split(u','))
                 key[p.section(u'=', 0, 0)] = p.section(u'=', 1);

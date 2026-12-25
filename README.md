@@ -1,8 +1,8 @@
-# Porchlight
+# ReoViewer
 
 A native Linux viewer for Reolink recorders: watch your cameras, look back, and save clips. C++, Qt 6 and libmpv. No Electron, no cloud, no account.
 
-**Status: early beta.** Tested against one recorder (RLN36) on Fedora with KDE. Porchlight changes nothing on the recorder or cameras unless you press Save in the settings.
+**Status: early beta.** Tested against one recorder (RLN36) on Fedora with KDE. ReoViewer changes nothing on the recorder or cameras unless you press Save in the settings.
 
 Not affiliated with Reolink.
 
@@ -17,7 +17,7 @@ Not affiliated with Reolink.
 - Recordings from several cameras side by side, kept at the same moment, with everyone's sound together or each camera muted on its own
 - Boxes around the people, vehicles and animals the camera recognised, live and in recordings (one camera, Clear video)
 - The recorder's processor and network load, disks, and each camera's model and video settings. Reolink recorders don't report memory or uptime
-- Settings of the recorder and of each camera: names and labels, picture, video quality, lights, detection, recording hours, alerts, clock, email, FTP and network services. Only what each device says it offers is shown, and Porchlight checks that a change was kept
+- Settings of the recorder and of each camera: names and labels, picture, video quality, lights, detection, recording hours, alerts, clock, email, FTP and network services. Only what each device says it offers is shown, and ReoViewer checks that a change was kept
 - Light and dark, or whatever the desktop uses
 - The recorder's own detections (people, vehicles, animals, motion, doorbell) on the timeline and in a list
 - Saves clips from one or more cameras into a named folder, always in Clear, without re-encoding, with optional notes
@@ -76,7 +76,7 @@ While cutting:
 
 ## Tests
 
-`ctest` covers parsing, encryption and the timeline. `porchlight --self-test DIR 2025-03-12T14:00:00` drives the real app against your recorder and leaves screenshots in `DIR`. Add `live`, `recordings`, `split`, `cut`, `look` or `save` to run one part. Go easy on it: many quick starts can use up a recorder's playback places. Add `-DPORCHLIGHT_SANITIZE=ON` for memory checks.
+`ctest` covers parsing, encryption and the timeline. `reoviewer --self-test DIR 2025-03-12T14:00:00` drives the real app against your recorder and leaves screenshots in `DIR`. Add `live`, `recordings`, `split`, `cut`, `look` or `save` to run one part. Go easy on it: many quick starts can use up a recorder's playback places. Add `-DREOVIEWER_SANITIZE=ON` for memory checks.
 
 ## Thanks
 

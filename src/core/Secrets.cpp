@@ -7,7 +7,7 @@ namespace secrets {
 
 static const SecretSchema *anySchema()
 {
-    static const SecretSchema s = {"io.github.homelabineer.Porchlight", SECRET_SCHEMA_DONT_MATCH_NAME,
+    static const SecretSchema s = {"io.github.homelabineer.ReoViewer", SECRET_SCHEMA_DONT_MATCH_NAME,
                                    {{"host", SECRET_SCHEMA_ATTRIBUTE_STRING}, {"user", SECRET_SCHEMA_ATTRIBUTE_STRING},
                                     {"service", SECRET_SCHEMA_ATTRIBUTE_STRING}, {"type", SECRET_SCHEMA_ATTRIBUTE_STRING},
                                     {nullptr, SECRET_SCHEMA_ATTRIBUTE_STRING}},
@@ -34,7 +34,7 @@ static void take(GError *e, QString *error)
 
 Attributes forDevice(const QString &host, const QString &user)
 {
-    return {{QStringLiteral("service"), QStringLiteral("porchlight")}, {QStringLiteral("host"), host}, {QStringLiteral("user"), user}};
+    return {{QStringLiteral("service"), QStringLiteral("reoviewer")}, {QStringLiteral("host"), host}, {QStringLiteral("user"), user}};
 }
 
 QString lookup(const Attributes &a, QString *error)

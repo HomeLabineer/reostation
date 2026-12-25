@@ -37,7 +37,7 @@ struct LiveView::Tile {
 static QString stateFile()
 {
     return LiveView::statePath.isEmpty()
-        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/porchlight/layouts.json")
+        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/reoviewer/layouts.json")
         : LiveView::statePath;
 }
 

@@ -135,7 +135,7 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     set("load-scripts", "no");
     set("clipboard-backends", ""); // a camera viewer has no business reading the clipboard
     set("ytdl", "no");
-    set("audio-client-name", "Porchlight");
+    set("audio-client-name", "ReoViewer");
     if (silent)
         set("ao", "null");
     set("keep-open", "yes");
@@ -164,7 +164,7 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
         mpv_destroy(m_mpv);
         throw std::runtime_error("Could not start the video player");
     }
-    mpv_stream_cb_add_ro(m_mpv, "porchlight", this, &MpvCallbacks::open);
+    mpv_stream_cb_add_ro(m_mpv, "reoviewer", this, &MpvCallbacks::open);
     mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, 0, "eof-reached", MPV_FORMAT_FLAG);
     mpv_set_wakeup_callback(m_mpv, &MpvCallbacks::wake, this);
@@ -266,7 +266,7 @@ void MpvWidget::playQueue(std::shared_ptr<ByteQueue> queue)
         if (m_queue)
             m_queue->abort();
         m_queue = std::move(queue);
-        m_queueUrl = "porchlight://" + QByteArray::number(++m_queueCount);
+        m_queueUrl = "reoviewer://" + QByteArray::number(++m_queueCount);
     }
     m_position = 0;
     load(m_queueUrl);

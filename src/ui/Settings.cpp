@@ -5,7 +5,7 @@
 
 static QSettings file()
 {
-    return QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("porchlight"), QStringLiteral("porchlight"));
+    return QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reoviewer"), QStringLiteral("reoviewer"));
 }
 
 Settings Settings::load()
@@ -18,7 +18,7 @@ Settings Settings::load()
     // Commas make QSettings read a list; put it back together.
     s.keyring = f.value(QStringLiteral("device/keyring")).toStringList().join(u',');
     s.clipFolder = f.value(QStringLiteral("clips/folder"),
-                           QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/Porchlight")).toString();
+                           QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/ReoViewer")).toString();
     s.theme = f.value(QStringLiteral("view/theme"), s.theme).toString();
     s.boxes = f.value(QStringLiteral("view/boxes"), s.boxes).toBool();
     s.pin = f.value(QStringLiteral("view/pin")).toString();

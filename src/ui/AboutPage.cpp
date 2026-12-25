@@ -61,8 +61,8 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     top->addWidget(logo);
     auto *words = new QVBoxLayout;
     words->setSpacing(3);
-    words->addWidget(label(tr("Porchlight"), "big"));
-    auto *version = label(tr("Version %1, early beta").arg(QStringLiteral(PORCHLIGHT_VERSION)));
+    words->addWidget(label(tr("ReoViewer"), "big"));
+    auto *version = label(tr("Version %1, early beta").arg(QStringLiteral(REOVIEWER_VERSION)));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse);
     version->setAccessibleName(tr("Version"));
     words->addWidget(version);
@@ -96,7 +96,7 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
 
     auto *thanks = card(all, tr("Built with"));
     auto *line = new QHBoxLayout;
-    line->addWidget(label(tr("Qt %1, mpv and FFmpeg. What Porchlight knows about Reolink's own protocol comes from studying reolink_aio.").arg(QString::fromLatin1(qVersion())), "muted"), 1);
+    line->addWidget(label(tr("Qt %1, mpv and FFmpeg. What ReoViewer knows about Reolink's own protocol comes from studying reolink_aio.").arg(QString::fromLatin1(qVersion())), "muted"), 1);
     auto *licences = new QPushButton(tr("Licences…"));
     connect(licences, &QPushButton::clicked, this, &AboutPage::showLicences);
     line->addWidget(licences);

@@ -1,4 +1,4 @@
-Porchlight's knowledge of the Reolink native protocol comes from studying reolink_aio
+ReoViewer's knowledge of the Reolink native protocol comes from studying reolink_aio
 (https://github.com/starkillerOG/reolink_aio), used under this licence:
 
 MIT License

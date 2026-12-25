@@ -48,7 +48,7 @@ static QPushButton *navButton(const QString &text, const QString &icon, const QS
 
 MainWindow::MainWindow()
 {
-    setWindowTitle(tr("Porchlight"));
+    setWindowTitle(tr("ReoViewer"));
     resize(1440, 880);
     m_settings = Settings::load();
     m_live = new LiveView;
@@ -156,7 +156,7 @@ MainWindow::MainWindow()
     m_setupButton = new QToolButton;
     m_setupButton->setIcon(theme::icon(QStringLiteral("settings")));
     m_setupButton->setText(tr("Settings"));
-    m_setupButton->setToolTip(tr("Porchlight, the recorder and the cameras (Ctrl+,)"));
+    m_setupButton->setToolTip(tr("ReoViewer, the recorder and the cameras (Ctrl+,)"));
     m_setupButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_setupButton->setCheckable(true);
     m_setupButton->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
@@ -167,7 +167,7 @@ MainWindow::MainWindow()
     m_pages->addWidget(m_about);
     m_aboutButton = new QToolButton;
     m_aboutButton->setIcon(theme::icon(QStringLiteral("about")));
-    m_aboutButton->setToolTip(tr("About Porchlight"));
+    m_aboutButton->setToolTip(tr("About ReoViewer"));
     m_aboutButton->setAccessibleName(m_aboutButton->toolTip());
     m_aboutButton->setCheckable(true);
     m_aboutButton->setIconSize({18, 18});
@@ -201,7 +201,7 @@ MainWindow::MainWindow()
     auto *logo = new QLabel;
     logo->setPixmap(QIcon(QStringLiteral(":/packaging/icon-64.png")).pixmap(QSize(24, 24), devicePixelRatioF()));
     brand->addWidget(logo);
-    auto *name = new QLabel(tr("Porchlight"));
+    auto *name = new QLabel(tr("ReoViewer"));
     name->setObjectName(QStringLiteral("title"));
     brand->addWidget(name, 1);
     box->addLayout(brand);
@@ -353,7 +353,7 @@ QWidget *MainWindow::programSettings()
         l->setObjectName(QString::fromLatin1(kind));
         return l;
     };
-    all->addWidget(label(tr("Porchlight"), "heading"));
+    all->addWidget(label(tr("ReoViewer"), "heading"));
     const auto card = [&](const QString &title) {
         auto *f = new QFrame;
         f->setObjectName(QStringLiteral("card"));
@@ -385,7 +385,7 @@ QWidget *MainWindow::programSettings()
     m_device = label(tr("Not connected"), "muted");
     auto *recorder = card(tr("Recorder"));
     connect(row(recorder, m_device, tr("Recorder config…")), &QPushButton::clicked, this, [this] { askForDevice({}); });
-    auto *one = label(tr("Address, user and password. Porchlight shows one recorder at a time: connecting to a different one replaces this one."), "muted");
+    auto *one = label(tr("Address, user and password. ReoViewer shows one recorder at a time: connecting to a different one replaces this one."), "muted");
     one->setWordWrap(true);
     recorder->addWidget(one);
     auto *look = new QPushButton(tr("Choose…"));
@@ -403,7 +403,7 @@ QWidget *MainWindow::programSettings()
     connect(m_names, &QAction::toggled, names, &QCheckBox::setChecked);
     auto *pictures = card(tr("Pictures"));
     pictures->addWidget(names);
-    auto *note = label(tr("Porchlight's own labels. The ones the cameras write into the picture are in each camera's settings."), "muted");
+    auto *note = label(tr("ReoViewer's own labels. The ones the cameras write into the picture are in each camera's settings."), "muted");
     note->setWordWrap(true);
     pictures->addWidget(note);
     auto *lock = card(tr("PIN for the settings"));
@@ -659,7 +659,7 @@ void MainWindow::connectTo(const Settings &s, const QString &password, bool reme
         f.cams = http.cameras();
         f.model = http.model();
         f.cert = http.certificate();
-        if (remember && !secrets::store(s.keyringEntry(), QStringLiteral("Porchlight: ") + s.host, ep.password, &f.warning) && f.warning.isEmpty())
+        if (remember && !secrets::store(s.keyringEntry(), QStringLiteral("ReoViewer: ") + s.host, ep.password, &f.warning) && f.warning.isEmpty())
             f.warning = QStringLiteral("The password could not be saved.");
         return f;
     }, [=, this](const Found &f) {

@@ -189,7 +189,7 @@ static QList<Group> recorderGroups()
             {"rtspEnable", "RTSP", nullptr, "Video for other programs.", others, true}, {"rtspPort", "RTSP port", nullptr, nullptr, others},
             {"onvifEnable", "ONVIF", nullptr, "Lets other brands' software find the cameras.", others, true}, {"onvifPort", "ONVIF port", nullptr, nullptr, others},
             {"rtmpEnable", "RTMP", nullptr, nullptr, others, true}, {"rtmpPort", "RTMP port", nullptr, nullptr, others},
-            {"httpEnable", "Web page without encryption (HTTP)", nullptr, "The encrypted one stays on: Porchlight needs it.", others, true}}),
+            {"httpEnable", "Web page without encryption (HTTP)", nullptr, "The encrypted one stays on: ReoViewer needs it.", others, true}}),
     };
     for (Group &g : all)
         g.wide = true;

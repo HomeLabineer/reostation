@@ -24,10 +24,10 @@ int main(int argc, char **argv)
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "wayland;xcb");
     QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("porchlight"));
-    QApplication::setApplicationDisplayName(QStringLiteral("Porchlight"));
-    QApplication::setApplicationVersion(QStringLiteral(PORCHLIGHT_VERSION));
-    QApplication::setDesktopFileName(QStringLiteral("io.github.homelabineer.Porchlight"));
+    QApplication::setApplicationName(QStringLiteral("reoviewer"));
+    QApplication::setApplicationDisplayName(QStringLiteral("ReoViewer"));
+    QApplication::setApplicationVersion(QStringLiteral(REOVIEWER_VERSION));
+    QApplication::setDesktopFileName(QStringLiteral("io.github.homelabineer.ReoViewer"));
     QIcon icon;
     for (int size : {32, 48, 64, 128, 256})
         icon.addFile(QStringLiteral(":/packaging/icon-%1.png").arg(size));
