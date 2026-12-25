@@ -12,6 +12,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -252,25 +253,41 @@ MainWindow::MainWindow()
 
     auto *full = new QAction(this);
     full->setShortcuts({QKeySequence(Qt::Key_F11), QKeySequence(Qt::Key_F)});
-    connect(full, &QAction::triggered, this, [this, side, content] {
-        const bool on = !isFullScreen();
-        side->setVisible(!on);
-        const int gap = on ? 0 : 14;
-        content->setContentsMargins(gap, gap, gap, gap);
-        m_live->setBarVisible(!on);
-        m_playback->setLargeOnly(on);
-        on ? showFullScreen() : showNormal();
+    connect(full, &QAction::triggered, this, [this] { setFull(!m_full); });
+    connect(m_live, &LiveView::fullScreenRequested, this, [this] { setFull(true); });
+    connect(m_playback, &PlaybackView::fullScreenRequested, this, [this] { setFull(true); });
+    m_side = side;
+    m_content = content;
+    m_leaveFull = new QPushButton(tr("Leave full screen"), middle);
+    m_leaveFull->setIcon(theme::icon(QStringLiteral("full")));
+    m_leaveFull->setToolTip(tr("Esc or F"));
+    m_leaveFull->setFocusPolicy(Qt::NoFocus);
+    m_leaveFull->hide();
+    connect(m_leaveFull, &QPushButton::clicked, this, [this] { setFull(false); });
+    // The button and the pointer go away while the mouse rests. Looking at the pointer now and
+    // then is simpler than having every picture report its movements.
+    m_mouseTimer = new QTimer(this);
+    m_mouseTimer->setInterval(150);
+    connect(m_mouseTimer, &QTimer::timeout, this, [this] {
+        const QPoint at = QCursor::pos();
+        if (at != m_mouse) {
+            m_mouse = at;
+            m_still = 0;
+            setIdle(false);
+        } else if (++m_still == 17 && !m_leaveFull->underMouse() && isActiveWindow()) {
+            setIdle(true);
+        }
     });
     addAction(full);
     auto *back = new QAction(this);
     back->setShortcut(Qt::Key_Escape);
-    connect(back, &QAction::triggered, this, [this, full] {
+    connect(back, &QAction::triggered, this, [this] {
         if (m_pages->currentWidget() == m_playback && m_playback->escape())
             return;
         if (m_pages->currentWidget() == m_live && m_live->escape())
             return;
-        if (isFullScreen())
-            full->trigger();
+        if (m_full)
+            setFull(false);
     });
     addAction(back);
     connect(m_playback, &PlaybackView::saveRequested, this, &MainWindow::openSave);
@@ -280,6 +297,18 @@ MainWindow::MainWindow()
     connect(m_live, &LiveView::message, this, [this](const QString &t) { note(t); });
     connect(m_playback, &PlaybackView::message, this, [this](const QString &t) { note(t); });
     connect(m_recorder, &RecorderPage::message, this, [this](const QString &t) { note(t); });
+    m_names = new QAction(theme::icon(QStringLiteral("names")), tr("Camera names"), this);
+    m_names->setToolTip(tr("Show the cameras' names (T)"));
+    m_names->setShortcut(Qt::Key_T);
+    m_names->setCheckable(true);
+    connect(m_names, &QAction::triggered, this, [this](bool on) {
+        setNames(on);
+        m_settings.save();
+    });
+    addAction(m_names);
+    m_live->addTool(m_names);
+    m_playback->addTool(m_names);
+    setNames(m_settings.names);
     setTheme(m_settings.theme);
     m_live->setBoxes(m_settings.boxes);
     m_playback->setBoxes(m_settings.boxes);
@@ -297,6 +326,15 @@ void MainWindow::setTheme(const QString &name)
     m_themeButton->setAccessibleName(tr("Light or dark"));
     for (QAction *a : m_themeButton->menu()->actions())
         a->setChecked(a->data().toString() == m_settings.theme);
+}
+
+void MainWindow::setNames(bool on)
+{
+    m_settings.names = MpvWidget::titles = on;
+    m_names->setChecked(on);
+    for (auto *v : findChildren<MpvWidget *>())
+        for (auto *w : v->findChildren<QWidget *>())
+            w->update();
 }
 
 void MainWindow::setBoxes(bool on)
@@ -327,6 +365,53 @@ void MainWindow::placeToast()
     m_toast->adjustSize();
     m_toast->move((centralWidget()->width() - m_toast->width()) / 2, centralWidget()->height() - m_toast->height() - 26);
     m_toast->raise();
+    m_leaveFull->adjustSize();
+    m_leaveFull->move(centralWidget()->width() - m_leaveFull->width() - 16, 16);
+    m_leaveFull->raise();
+}
+
+void MainWindow::setFull(bool on)
+{
+    setWindowState(windowState().setFlag(Qt::WindowFullScreen, on)); // and stays maximised if it was
+}
+
+void MainWindow::changeEvent(QEvent *e)
+{
+    QMainWindow::changeEvent(e);
+    if (e->type() == QEvent::WindowStateChange) // the desktop can change it as well
+        applyFull();
+}
+
+void MainWindow::applyFull()
+{
+    if (m_full == isFullScreen())
+        return;
+    m_full = isFullScreen();
+    m_side->setVisible(!m_full);
+    const int gap = m_full ? 0 : 14;
+    m_content->setContentsMargins(gap, gap, gap, gap);
+    m_live->setBarVisible(!m_full);
+    m_playback->setLargeOnly(m_full);
+    m_leaveFull->setVisible(m_full);
+    m_still = 0;
+    if (m_full) {
+        m_toast->hide();
+        m_mouse = QCursor::pos();
+        m_mouseTimer->start();
+    } else {
+        m_mouseTimer->stop();
+        setIdle(false);
+    }
+    placeToast();
+}
+
+void MainWindow::setIdle(bool on)
+{
+    if (m_idle == on)
+        return;
+    m_idle = on;
+    m_leaveFull->setVisible(m_full && !on);
+    on ? QApplication::setOverrideCursor(Qt::BlankCursor) : QApplication::restoreOverrideCursor();
 }
 
 void MainWindow::resizeEvent(QResizeEvent *e)
@@ -427,6 +512,7 @@ void MainWindow::connectTo(const Settings &s, const QString &password, bool reme
     }, [=, this](const Found &f) {
         m_error.clear();
         m_settings = s;
+        m_settings.names = MpvWidget::titles; // may have changed while connecting
         m_settings.certificate = f.cert;
         m_settings.save();
         m_ep = ep;

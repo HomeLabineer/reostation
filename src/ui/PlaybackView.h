@@ -31,6 +31,7 @@ public:
     void goTo(const QDateTime &t);
     void leave(); // stops the download when the page is hidden
     void setClear(bool on);
+    void addTool(QAction *a); // next to the full-screen button
     void setBoxes(bool on);
     void setLargeOnly(bool on); // only the pictures, for full screen
 
@@ -53,6 +54,7 @@ signals:
     void cutRequested(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void message(const QString &text);
     void boxesChanged(bool on);
+    void fullScreenRequested();
     void enlargedChanged();
     void channelsChanged();
 

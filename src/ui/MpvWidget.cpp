@@ -59,7 +59,7 @@ protected:
             p.setPen(Qt::white);
             p.drawText(r, Qt::AlignCenter, t);
         };
-        if (!title.isEmpty())
+        if (video->titleShown())
             label(title, false);
         if (!message.isEmpty())
             label(message, true);
@@ -199,6 +199,12 @@ void MpvWidget::setBoxes(const QList<Box> &b)
     now = b;
     now.removeIf([](const Box &x) { return x.confidence < 40; }); // weaker guesses are mostly wrong
     m_overlay->update();
+}
+
+bool MpvWidget::titleShown() const
+{
+    const auto *o = static_cast<const Overlay *>(m_overlay);
+    return !o->title.isEmpty() && (titles || !o->message.isEmpty());
 }
 
 QString MpvWidget::message() const { return static_cast<const Overlay *>(m_overlay)->message; }

@@ -156,6 +156,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     m_fluentButton = choice(tr("Fluent"), tr("Loads faster. Clips are always saved in Clear."), false);
     m_clearButton = choice(tr("Clear"), tr("Full quality"), true);
     controls->addWidget(m_quality);
+    controls->addWidget(button(QStringLiteral("full"), tr("Full screen (F)"), [this] { emit fullScreenRequested(); }));
     m_save = new QPushButton(tr("Save clip"));
     m_save->setIcon(theme::icon(QStringLiteral("save"), QColor(0x231500)));
     m_save->setProperty("primary", true);
@@ -714,6 +715,16 @@ void PlaybackView::setBoxes(bool on)
             p->view->setBoxes({});
     }
     !was && onScreen().size() == 1 ? restart() : updateControls();
+}
+
+void PlaybackView::addTool(QAction *a)
+{
+    auto *b = new QToolButton;
+    b->setDefaultAction(a);
+    b->setIconSize({20, 20});
+    b->setFocusPolicy(Qt::TabFocus);
+    auto *bar = static_cast<QHBoxLayout *>(m_controls->layout());
+    bar->insertWidget(bar->indexOf(m_boxButton), b);
 }
 
 void PlaybackView::setLargeOnly(bool on)

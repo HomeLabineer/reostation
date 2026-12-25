@@ -34,6 +34,8 @@ public:
     void openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void showCut();
     void setTheme(const QString &name);
+    void setFull(bool on);
+    void setNames(bool on);
     bool connected() const { return !m_cams.isEmpty(); }
     QString lastError() const { return m_error; }
     QString loadText() const;
@@ -42,6 +44,7 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent *) override;
+    void changeEvent(QEvent *) override;
 
 private:
     void askForDevice(const QString &problem);
@@ -49,6 +52,8 @@ private:
     void openSave(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void note(const QString &text, const QString &action = {}, const std::function<void()> &run = {});
     void placeToast();
+    void applyFull();
+    void setIdle(bool on);
     void updateList();
     void setBoxes(bool on);
 
@@ -70,6 +75,13 @@ private:
     QWidget *m_toast;
     QLabel *m_toastText;
     QPushButton *m_toastAction;
-    QTimer *m_toastTimer;
+    QTimer *m_toastTimer, *m_mouseTimer;
+    QWidget *m_side;
+    QAction *m_names;
+    QLayout *m_content;
+    QPushButton *m_leaveFull;
+    QPoint m_mouse;
+    int m_still = 0;
+    bool m_full = false, m_idle = false;
     std::function<void()> m_toastRun;
 };

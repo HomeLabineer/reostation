@@ -115,6 +115,15 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     connect(m_fluent, &QToolButton::clicked, this, [this] { setClear(false); });
     connect(m_clear, &QToolButton::clicked, this, [this] { setClear(true); });
 
+    auto *full = button({}, tr("Full screen (F)"));
+    full->setObjectName(QStringLiteral("fullScreen"));
+    full->setIcon(theme::icon(QStringLiteral("full")));
+    full->setIconSize({20, 20});
+    full->setAccessibleName(full->toolTip());
+    connect(full, &QToolButton::clicked, this, &LiveView::fullScreenRequested);
+    bar->addWidget(full);
+    m_full = full;
+
     m_editPanel = new QWidget;
     auto *panel = new QVBoxLayout(m_editPanel);
     panel->setContentsMargins(0, 0, 0, 0);
@@ -478,6 +487,16 @@ void LiveView::updateBar()
     m_quiet->setVisible(s);
     if (s)
         m_quiet->setText(tr("Listening to %1  ×").arg(s->cam.name));
+}
+
+void LiveView::addTool(QAction *a)
+{
+    auto *b = new QToolButton;
+    b->setDefaultAction(a);
+    b->setMinimumHeight(30);
+    b->setIconSize({20, 20});
+    auto *bar = static_cast<QHBoxLayout *>(m_bar->layout());
+    bar->insertWidget(bar->indexOf(m_full), b);
 }
 
 void LiveView::setBarVisible(bool on) { m_bar->setVisible(on); }

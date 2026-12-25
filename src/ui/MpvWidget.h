@@ -44,6 +44,8 @@ public:
     QPointF pictureToWidget(const QPointF &p) const;
 
     void setTitle(const QString &t);
+    static inline bool titles = true; // call update() on what is on screen after a change
+    bool titleShown() const; // always while there is a message, or nobody knows which camera it is about
     void setBoxes(const QList<Box> &b);
     int boxCount() const;
     void setMessage(const QString &t);

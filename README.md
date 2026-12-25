@@ -54,9 +54,10 @@ It uses Wayland, and X11 where there is no Wayland.
 | `S` | Save the range (or 30 s either side of now) |
 | `Space`, arrows, `N`, `P`, `M` | Pause, 10 s steps, next/previous detection, sound |
 | `B` | Detection boxes on or off |
+| `T` | Camera names on the pictures on or off |
 | `C` | Cut the range |
 | `Ctrl+1` to `Ctrl+4` | Live, recordings, recorder, last cut |
-| `F`, `Esc` | Full screen, back |
+| `F` or `F11`, `Esc` | Full screen (also a button on the live and recordings pages), back |
 
 While cutting:
 

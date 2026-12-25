@@ -36,6 +36,7 @@ public:
     void setClear(bool on); // for a single camera; layouts always use the lighter streams
     void setSound(int channel); // -1 is silence; one camera at a time
     int sound() const { return m_sound; }
+    void addTool(QAction *a); // next to the full-screen button
     void setBoxes(bool on); // what the camera recognised, on a single camera
     MpvWidget *view(int channel) const;
 
@@ -47,6 +48,7 @@ public:
 signals:
     void maximisedChanged(int channel);
     void boxesChanged(bool on);
+    void fullScreenRequested();
     void message(const QString &text);
 
 protected:
@@ -81,6 +83,7 @@ private:
     LayoutEditor *m_editor;
     QComboBox *m_layouts;
     QToolButton *m_edit, *m_delete, *m_fluent, *m_clear, *m_quiet, *m_boxButton, *m_back;
+    QToolButton *m_full;
     QWidget *m_quality;
     QLineEdit *m_name;
     QToolButton *m_add, *m_remove, *m_saveButton;

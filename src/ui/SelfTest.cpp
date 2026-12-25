@@ -1,4 +1,5 @@
 #include "SelfTest.h"
+#include "CameraList.h"
 #include "CutPage.h"
 #include "CutSave.h"
 #include "LiveView.h"
@@ -136,6 +137,21 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         live->setLayoutKey(QStringLiteral("fitted"));
         check("the others come back", waitFor([&] { return live->playing() >= online; }, 15000));
 
+        w->setNames(false);
+        check("names go away", !live->view(first)->titleShown());
+        waitFor([] { return false; }, 300);
+        shot(QStringLiteral("live-no-names"));
+        w->setNames(true);
+        check("and come back", live->view(first)->titleShown());
+        live->findChild<QToolButton *>(QStringLiteral("fullScreen"))->click();
+        check("full screen", waitFor([&] { return w->isFullScreen() && !w->cameraList()->isVisible(); }, 3000));
+        waitFor([] { return false; }, 1000);
+        shot(QStringLiteral("live-full"));
+        check("every camera keeps playing", live->playing() >= online);
+        waitFor([] { return false; }, 3500);
+        shot(QStringLiteral("live-full-idle"));
+        w->setFull(false);
+        check("and back", waitFor([&] { return !w->isFullScreen() && w->cameraList()->isVisible(); }, 3000));
         clock.restart();
         w->live()->maximise(w->cameras().first().channel);
         check("one camera in full quality", waitFor([&] { return w->live()->playing() == 1; }, 5000));

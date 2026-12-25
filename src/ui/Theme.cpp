@@ -207,6 +207,8 @@ static QStringList drawing(const QString &name)
         {QStringLiteral("split"), {QStringLiteral("M 12 3 L 12 21"), QStringLiteral("M 8.5 6.5 L 4 6.5 L 4 17.5 L 8.5 17.5"), QStringLiteral("M 15.5 6.5 L 20 6.5 L 20 17.5 L 15.5 17.5")}},
         {QStringLiteral("undo"), {QStringLiteral("M 8 4.5 L 3.5 9 L 8 13.5"), QStringLiteral("M 3.5 9 L 14.5 9 C 21.5 9 21.5 19 14.5 19 L 9 19")}},
         {QStringLiteral("redo"), {QStringLiteral("M 16 4.5 L 20.5 9 L 16 13.5"), QStringLiteral("M 20.5 9 L 9.5 9 C 2.5 9 2.5 19 9.5 19 L 15 19")}},
+        {QStringLiteral("names"), {QStringLiteral("R 3 4.5 18 15 2.5"), QStringLiteral("F R 6 7.5 8.5 3.6 1.2")}},
+        {QStringLiteral("full"), {QStringLiteral("M 4 9 L 4 4 L 9 4"), QStringLiteral("M 15 4 L 20 4 L 20 9"), QStringLiteral("M 20 15 L 20 20 L 15 20"), QStringLiteral("M 9 20 L 4 20 L 4 15")}},
         {QStringLiteral("grid"), {QStringLiteral("R 3.5 3.5 7 7 1.6"), QStringLiteral("R 13.5 3.5 7 7 1.6"), QStringLiteral("R 3.5 13.5 7 7 1.6"), QStringLiteral("R 13.5 13.5 7 7 1.6")}},
     };
     return all.value(name);

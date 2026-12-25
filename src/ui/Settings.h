@@ -8,6 +8,7 @@ struct Settings {
     QByteArray certificate;
     QString theme = QStringLiteral("system");
     bool boxes = false; // draw what the cameras recognise
+    bool names = true; // the camera's name on its picture
     static inline bool readOnly = false; // for tests
     QString keyring; // "name=value,name=value" to use an entry another program made
     static Settings load();
