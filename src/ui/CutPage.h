@@ -25,6 +25,7 @@ public:
     // Forgets the cut before it. Returns a problem, or nothing.
     QString open(const bc::Endpoint &ep, const QList<Camera> &cams, const QDateTime &from, const QDateTime &to);
     bool restore(); // the last cut, from disk
+    static bool hasSaved();
     bool isOpen() const { return !m_panes.isEmpty(); }
     bool ready() const { return m_ready; }
     bool changed() const { return m_edit.changed() || m_restored; }

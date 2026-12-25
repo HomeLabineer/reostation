@@ -423,6 +423,12 @@ void CutPage::store()
         emit message(tr("The cut could not be kept: %1").arg(out.errorString()));
 }
 
+bool CutPage::hasSaved()
+{
+    const auto dirs = QDir(folder()).entryInfoList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+    return std::any_of(dirs.begin(), dirs.end(), [](const QFileInfo &d) { return QFileInfo::exists(d.filePath() + QStringLiteral("/cut.json")); });
+}
+
 bool CutPage::restore()
 {
     const auto dirs = QDir(folder()).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);

@@ -127,7 +127,8 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_saveButton = button(tr("Save layout"), tr("Keep it under this name"));
     connect(m_saveButton, &QToolButton::clicked, this, [this] { saveEdit(m_name->text()); });
     connect(m_name, &QLineEdit::returnPressed, m_saveButton, &QToolButton::click);
-    connect(m_name, &QLineEdit::textChanged, this, [this](const QString &t) { m_saveButton->setEnabled(!t.trimmed().isEmpty()); });
+    m_saveButton->setObjectName(QStringLiteral("saveLayout"));
+    m_saveButton->setProperty("primary", true);
     row1->addWidget(m_saveButton);
     auto *cancel = button(tr("Cancel"), tr("Leave the layout as it was (Esc)"));
     connect(cancel, &QToolButton::clicked, this, &LiveView::cancelEdit);
@@ -152,6 +153,7 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
         n->setSuffix(QStringLiteral(" %"));
         n->setAccessibleName(t);
         n->setKeyboardTracking(false);
+        n->setButtonSymbols(QAbstractSpinBox::NoButtons);
         row2->addWidget(new QLabel(t));
         row2->addWidget(n);
         m_numbers << n;
@@ -608,8 +610,7 @@ void LiveView::edit()
     const auto from = placements();
     const QRect before = page(); // the editing tools take room, but must not change the proportions
     m_editShape = double(before.width()) / qMax(1, before.height());
-    m_name->setText(m_state.current.startsWith(kCustom) ? m_state.current.mid(kCustom.size()) : QString());
-    m_saveButton->setEnabled(!m_name->text().isEmpty());
+    m_name->setText(m_state.current.startsWith(kCustom) ? m_state.current.mid(kCustom.size()) : freeName());
     m_editPanel->show();
     m_editor->show();
     layout()->activate();
@@ -643,10 +644,18 @@ void LiveView::updateEditPanel()
     m_add->setEnabled(!m_add->menu()->isEmpty());
 }
 
+QString LiveView::freeName() const
+{
+    QString name = tr("My layout");
+    for (int i = 2; m_state.find(name); ++i)
+        name = tr("My layout %1").arg(i);
+    return name;
+}
+
 bool LiveView::saveEdit(const QString &wanted)
 {
-    const QString name = wanted.trimmed();
-    if (m_editor->isHidden() || name.isEmpty())
+    const QString name = wanted.trimmed().isEmpty() ? freeName() : wanted.trimmed();
+    if (m_editor->isHidden())
         return false;
     if (m_state.find(name) && m_state.current != kCustom + name
         && QMessageBox::question(this, tr("Replace layout"), tr("There already is a layout called “%1”. Replace it?").arg(name)) != QMessageBox::Yes)

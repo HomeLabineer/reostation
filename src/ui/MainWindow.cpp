@@ -66,7 +66,7 @@ MainWindow::MainWindow()
         showPlayback(open >= 0 && m_pages->currentWidget() == m_live ? open : -1);
     });
 
-    m_cutButton = navButton(tr("Cut"), QStringLiteral("cut"), tr("Go on with the last cut"), QStringLiteral("Ctrl+4"));
+    m_cutButton = navButton(tr("Last cut"), QStringLiteral("cut"), tr("Go on where you left off"), QStringLiteral("Ctrl+4"));
     connect(m_cutButton, &QPushButton::clicked, this, &MainWindow::showCut);
     connect(m_cut, &CutPage::openChanged, this, &MainWindow::updateList);
     connect(m_cut, &CutPage::message, this, [this](const QString &t) { note(t); });
@@ -316,6 +316,7 @@ void MainWindow::updateList()
     m_playbackButton->setChecked(page == m_playback);
     m_card->setChecked(page == m_recorder);
     m_cutButton->setChecked(page == m_cut);
+    m_cutButton->setVisible(m_cut->isOpen() || CutPage::hasSaved()); // new cuts start in Recordings
     m_list->setPicking(page == m_playback);
     m_list->setSelected(page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
 }
@@ -464,7 +465,7 @@ void MainWindow::openCut(const QList<int> &channels, const QDateTime &from, cons
 void MainWindow::showCut()
 {
     if (!m_cut->isOpen() && !m_cut->restore()) {
-        note(tr("Pick a stretch in Recordings and press Cut"));
+        note(tr("The last cut can't be opened any more. Pick a stretch in Recordings and press Cut."));
         updateList();
         return;
     }

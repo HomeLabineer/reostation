@@ -56,6 +56,7 @@ private:
     struct Tile;
     enum class Stream { None, Fluent, Clear };
     Tile *tile(int channel) const;
+    QString freeName() const; // for a layout nobody named
     QList<Placement> placements() const;
     QRect page() const; // the part of the canvas the layout uses
     void clearTiles();

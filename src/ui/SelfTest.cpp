@@ -15,6 +15,7 @@
 #include <QEventLoop>
 #include <QLineEdit>
 #include <QTimer>
+#include <QToolButton>
 #include <QImage>
 #include <QLineF>
 #include <QWheelEvent>
@@ -120,7 +121,10 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         const bool picked = ed->selected() == w->cameras()[2].channel;
         check("a click selects a camera", picked);
         ed->setKeepShape(true); // from here the selected camera should have no black bars
-        check("saves an own layout", live->saveEdit(QStringLiteral("Mine")) && live->layoutKey() == QStringLiteral("custom:Mine"));
+        check("saves an own layout", [&] {
+            live->findChild<QToolButton *>(QStringLiteral("saveLayout"))->click(); // without typing a name
+            return live->layoutKey() == QStringLiteral("custom:My layout");
+        }());
         waitFor([] { return false; }, 800);
         shot(QStringLiteral("layout-mine"));
         {
