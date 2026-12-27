@@ -836,6 +836,53 @@ private slots:
         entry(2)->trigger();
         QVERIFY(chosen.takeFirst().first().value<QSet<int>>().isEmpty()); // that's all of them
     }
+    void camerasOnScreenArePicked()
+    {
+        QList<Camera> cams;
+        for (int ch : {0, 1, 2, devices::Lens + 2}) {
+            Camera c;
+            c.channel = ch;
+            c.name = QStringLiteral("Camera %1").arg(ch);
+            c.online = ch != 1;
+            cams << c;
+        }
+        const QList<CameraGroup> all{{4, QStringLiteral("Front"), {0, 2}}, {5, QStringLiteral("Cabin"), {1003}}, {6, QStringLiteral("Both"), {1, 1003}}};
+        CameraPick pick(QStringLiteral("x"));
+        pick.setExact();
+        QSignalSpy chosen(&pick, &CameraPick::chosen), flipped(&pick, &CameraPick::toggleWanted), saved(&pick, &CameraPick::groupWanted);
+        const auto entry = [&](const QString &text) { for (auto *a : pick.menu()->actions()) if (a->text() == text) return a; return (QAction *)nullptr; };
+        const auto checked = [&] { QStringList out; for (auto *a : pick.menu()->actions()) if (a->isChecked()) out << a->text(); return out; };
+        const QString save = QStringLiteral("Save as group…");
+
+        // All of them: each has its mark, so that a click takes that one out.
+        pick.fill(cams, all, {0, 1, 2, 502});
+        QCOMPARE(checked(), QStringList({"All cameras", "Camera 0", "Camera 1 (offline)", "Camera 2", "Camera 502"}));
+        QVERIFY(pick.text().startsWith("All cameras") && !entry(save)->isEnabled());
+        entry("Camera 2")->trigger();
+        QVERIFY(chosen.isEmpty() && flipped.takeFirst().first().toInt() == 2);
+
+        // One, and then none is still that one.
+        pick.fill(cams, all, {1});
+        QVERIFY(pick.text().startsWith("Both") && checked() == QStringList({"Both", "Camera 1 (offline)"})); // the rest of the group isn't there
+        entry(save)->trigger();
+        QCOMPARE(saved.takeFirst().first().value<QSet<int>>(), QSet<int>({1}));
+        entry("Camera 1 (offline)")->trigger();
+        QVERIFY(chosen.isEmpty() && flipped.takeFirst().first().toInt() == 1);
+
+        // A second lens goes with its camera, and what isn't there is saved again.
+        pick.fill(cams, all, {0, 2, 502, 1003});
+        QVERIFY(pick.text().startsWith("Front") && entry("Camera 502")->isChecked());
+        QVERIFY(pick.toolTip().contains("On screen: Camera 0, Camera 2, Camera 502"));
+        entry(save)->trigger();
+        QCOMPARE(saved.takeFirst().first().value<QSet<int>>(), QSet<int>({0, 2, 1003}));
+        pick.fill(cams, all, {0, 2}); // without the lens they are still the same cameras
+        QVERIFY(pick.text().startsWith("Front"));
+        entry("Front")->trigger();
+        QCOMPARE(chosen.takeFirst().first().value<QSet<int>>(), QSet<int>({0, 2}));
+        entry("All cameras")->trigger();
+        QVERIFY(chosen.takeFirst().first().value<QSet<int>>().isEmpty());
+        QVERIFY(!entry("Cabin")->isEnabled());
+    }
     void eventPicturesAreKept()
     {
         QTemporaryDir dir;

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "PlaybackView.h"
+#include "CameraPick.h"
 #include "DayCalendar.h"
 #include "Async.h"
 #include "Devices.h"
@@ -39,6 +40,7 @@ struct PlaybackView::Pane {
     bool waiting = false; // ahead of the others, so standing still
     bool later = false;   // nothing recorded now; it has its next recording ready
     bool over = false;    // failed, or out of footage
+    QString error;        // why it failed
     bool stalled = false; // no new picture for a while
     qint64 movedAt = 0;
 };
@@ -114,6 +116,13 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     m_clock->setFont(clock);
     controls->addSpacing(8);
     controls->addWidget(m_clock);
+    m_pick = new CameraPick(QStringLiteral("recordingCameras"));
+    m_pick->setExact();
+    connect(m_pick, &CameraPick::chosen, this, &PlaybackView::choose);
+    connect(m_pick, &CameraPick::toggleWanted, this, &PlaybackView::toggleCamera);
+    connect(m_pick, &CameraPick::groupWanted, this, &PlaybackView::groupWanted);
+    connect(m_pick, &CameraPick::groupsWanted, this, &PlaybackView::groupsWanted);
+    options->addWidget(m_pick);
     m_speed = new QComboBox;
     m_speed->setAccessibleName(tr("Speed"));
     m_speed->setToolTip(tr("Speed"));
@@ -349,20 +358,30 @@ PlaybackView::Pane *PlaybackView::addPane(const Camera &cam)
     });
     connect(p->feed, &RecordingFeed::failed, this, [this, p](const QString &e) {
         p->over = true;
+        p->error = e;
         p->view->stop();
-        // A refusal mostly means there is nothing for this camera at that time, unless we know better.
-        const int ch = p->cam.channel;
-        bool exists = false;
-        for (const Span &s : m_footage.value(ch))
-            exists = exists || (m_now >= s.start && m_now < s.end);
-        const bool refused = e.contains(QStringLiteral("refused the recording"));
-        p->view->setMessage(refused && !exists ? tr("No recording at this time") : tr("Couldn't play the recording. Try again in a moment"));
-        if (!refused || exists)
+        if (explain(p))
             emit message(tr("%1: %2").arg(p->cam.name, e));
         picturesFirst();
     });
     m_panes << p;
     return p;
+}
+
+// Why there is no picture. A refusal mostly means there is nothing for this camera at that time, unless we know better.
+// Else the recorder has no place left: how many recordings it plays at once is its own secret, and others may be watching, too.
+bool PlaybackView::explain(Pane *p)
+{
+    bool exists = false, crowded = false;
+    for (const Span &s : m_footage.value(p->cam.channel))
+        exists = exists || (m_now >= s.start && m_now < s.end);
+    const bool refused = p->error.contains(QStringLiteral("refused the recording"));
+    if (exists && (refused || p->error.contains(QStringLiteral("disconnected"))))
+        for (const Pane *q : onScreen())
+            crowded |= q != p && !q->over && devices::numberOf(q->cam.channel) == devices::numberOf(p->cam.channel);
+    p->view->setMessage(crowded ? tr("Too many at once for the recorder")
+                        : refused && !exists ? tr("No recording at this time") : tr("Couldn't play the recording. Try again in a moment"));
+    return !crowded && (!refused || exists);
 }
 
 void PlaybackView::removePane(Pane *p)
@@ -536,6 +555,7 @@ void PlaybackView::startPane(Pane *p, const QDateTime &t)
 {
     const bool one = onScreen().size() == 1;
     p->over = p->waiting = p->later = p->stalled = false;
+    p->error.clear();
     p->now = {};
     p->movedAt = QDateTime::currentMSecsSinceEpoch();
     p->view->setCovered(false);
@@ -805,6 +825,7 @@ void PlaybackView::setCameras(const QList<Camera> &cams)
         removePane(m_panes.first());
     m_cams = cams;
     m_shown.clear();
+    m_away.clear();
     m_single = -1;
     m_detections.clear();
     m_footage.clear();
@@ -814,7 +835,49 @@ void PlaybackView::setCameras(const QList<Camera> &cams)
     m_lookLater->stop();
     m_day = {};
     m_now = {};
+    fillCameras();
     updateControls();
+}
+
+void PlaybackView::setGroups(const QList<CameraGroup> &all)
+{
+    m_groups = all;
+    fillCameras();
+}
+
+void PlaybackView::fillCameras()
+{
+    m_pick->fill(m_cams, m_groups, QSet<int>(m_shown.begin(), m_shown.end()) + m_away);
+    m_pick->setVisible(m_cams.size() > 1);
+}
+
+void PlaybackView::toggleCamera(int channel)
+{
+    auto all = m_shown;
+    if (!all.removeOne(channel))
+        all << channel;
+    const auto away = m_away;
+    if (!all.isEmpty())
+        showCameras(all);
+    m_away = away;
+    fillCameras();
+}
+
+void PlaybackView::choose(const QSet<int> &cameras)
+{
+    QList<int> wanted;
+    auto away = cameras;
+    for (const Camera &c : std::as_const(m_cams))
+        if (const int first = devices::firstLens(c.channel); cameras.isEmpty() || cameras.contains(first)) {
+            wanted << c.channel;
+            away.remove(first);
+        }
+    if (wanted == m_shown)
+        enlarge(-1); // and what plays goes on playing
+    else
+        showCameras(wanted);
+    m_away = away;
+    fillCameras();
 }
 
 void PlaybackView::showCameras(const QList<int> &channels)
@@ -832,8 +895,11 @@ void PlaybackView::showCameras(const QList<int> &channels)
     for (const Camera &c : std::as_const(m_cams))
         if (wanted.contains(c.channel) && !pane(c.channel))
             addPane(c);
+    if (m_shown != wanted)
+        m_away.clear();
     m_shown = wanted;
     m_single = -1;
+    fillCameras();
     emit channelsChanged();
     for (Pane *p : std::as_const(m_panes)) {
         p->view->resetZoom();
@@ -917,13 +983,17 @@ void PlaybackView::lookUp()
         emit message(e);
         lookUp();
     };
-    for (int ch : std::as_const(m_shown))
+    auto order = m_shown; // first those that didn't play, to tell why
+    std::stable_partition(order.begin(), order.end(), [this](int ch) { return pane(ch) && !pane(ch)->error.isEmpty(); });
+    for (int ch : std::as_const(order))
         if (!m_footage.contains(ch)) {
             m_looking = true;
             runAsync(this, [=, d = devices::of(ch)] { return NvrHttp(d.ep, d.cert).footage(ch, day); }, [=, this](const QList<Span> &s) {
                 m_looking = false;
                 if (day == m_day) {
                     m_footage[ch] = s;
+                    if (Pane *p = pane(ch); p && !p->error.isEmpty())
+                        explain(p);
                     m_lookedAt[ch] = QDateTime::currentMSecsSinceEpoch();
                     mergeDay();
                 }

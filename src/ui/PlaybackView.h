@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Recordings of one or more cameras at the same moment, on one timeline.
 #pragma once
+#include "Groups.h"
 #include "Recordings.h"
 #include <QDate>
 #include <QHash>
@@ -9,6 +10,7 @@
 #include <memory>
 
 class MpvWidget;
+class CameraPick;
 class DayCalendar;
 class QComboBox;
 class QLabel;
@@ -26,6 +28,8 @@ public:
     ~PlaybackView() override;
     void setCameras(const QList<Camera> &cams);
     void showCameras(const QList<int> &channels); // in this order; at least one
+    void toggleCamera(int channel); // one more, or one less, but never none
+    void setGroups(const QList<CameraGroup> &all);
     QList<int> channels() const { return m_shown; }
     void enlarge(int channel); // one of several fills the page; -1 goes back
     int enlarged() const { return m_single; }
@@ -67,6 +71,8 @@ signals:
     void fullScreenRequested();
     void enlargedChanged();
     void channelsChanged();
+    void groupWanted(const QSet<int> &cameras, const QString &name); // see CameraPick
+    void groupsWanted();
 
 protected:
     void keyPressEvent(QKeyEvent *) override;
@@ -83,6 +89,9 @@ private:
     Pane *pane(int channel) const;
     QList<Pane *> onScreen() const;
     Pane *leader() const; // the others follow its clock
+    void choose(const QSet<int> &cameras); // a group by its first lenses, or none for all
+    void fillCameras();
+    bool explain(Pane *p); // whether it's worth a message, too
     Pane *addPane(const Camera &cam);
     void removePane(Pane *p);
     void startPane(Pane *p, const QDateTime &t);
@@ -112,6 +121,8 @@ private:
 
     QList<Camera> m_cams;
     QList<int> m_shown;
+    QList<CameraGroup> m_groups;
+    QSet<int> m_away; // of the group on screen, but not there now; saved with it again
     int m_single = -1;
     QList<Pane *> m_panes;
     int m_free = 0;
@@ -137,6 +148,7 @@ private:
     QListWidget *m_list;
     QLabel *m_clock, *m_eventTitle, *m_empty;
     QToolButton *m_play, *m_mute, *m_fluentButton, *m_clearButton, *m_boxButton, *m_back;
+    CameraPick *m_pick;
     QComboBox *m_speed;
     QPushButton *m_save, *m_cut;
     QList<QToolButton *> m_filters;

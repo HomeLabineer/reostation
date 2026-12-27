@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "CameraPick.h"
+#include "Devices.h"
 #include "Theme.h"
 #include "Timeline.h"
 
@@ -31,6 +32,15 @@ protected:
 
 // What an entry stands for: a camera by its number, a group counted down from Groups, or one of these. See also CameraPick::Kinds.
 enum { Everyone = -1, SaveGroup = -2, EditGroups = -3, OnScreen = -4, Groups = -10 };
+
+// A second lens goes with its camera.
+static QSet<int> firstLenses(const QSet<int> &cameras)
+{
+    QSet<int> out;
+    for (int ch : cameras)
+        out << devices::firstLens(ch);
+    return out;
+}
 
 static QString plain(QString t) { return t.replace(u'&', QStringLiteral("&&")); } // no keyboard shortcut
 
@@ -153,6 +163,8 @@ void CameraPick::pick(int what)
         const int kind = what - Kinds;
         setKinds(m_on ^ kind);
         emit kindToggled(kind, m_on & kind);
+    } else if (what >= 0 && m_exact) {
+        emit toggleWanted(what);
     } else if (what >= 0) {
         emit chosen(toggled(m_onScreen ? QSet<int>() : m_chosen, m_cams, what));
     } else if (what == Everyone) {
@@ -160,7 +172,7 @@ void CameraPick::pick(int what)
     } else if (what == OnScreen) {
         emit onScreenChosen();
     } else if (what == SaveGroup) {
-        emit groupWanted(m_chosen, groups::named(m_groups, m_picked) ? m_picked : QString());
+        emit groupWanted(firstLenses(m_chosen), groups::named(m_groups, m_picked) ? m_picked : QString());
     } else if (what == EditGroups) {
         emit groupsWanted();
     } else if (const CameraGroup *g = groups::find(m_groups, Groups - what)) {
@@ -175,19 +187,24 @@ void CameraPick::fill(const QList<Camera> &cams, const QList<CameraGroup> &all, 
     m_groups = all;
     m_chosen = channels;
     m_onScreen = onScreen && m_offers;
-    const auto some = m_onScreen ? QSet<int>() : known(m_chosen, m_cams);
+    auto some = m_onScreen ? QSet<int>() : known(m_chosen, m_cams);
+    if (m_exact)
+        for (const Camera &c : std::as_const(m_cams))
+            if (m_chosen.contains(c.channel))
+                some << c.channel;
+    const bool every = !m_onScreen && (m_exact ? some.size() == m_cams.size() : some.isEmpty());
     QStringList names;
     for (const Camera &c : std::as_const(m_cams))
         if (some.contains(c.channel))
             names << c.name;
     const CameraGroup *group = nullptr;
     for (const CameraGroup &g : std::as_const(m_groups))
-        if (!group && !some.isEmpty() && known(groups::there(g, m_cams), m_cams) == some)
+        if (!group && !every && !some.isEmpty() && groups::there(g, m_cams) == firstLenses(some))
             group = &g;
-    const QString what = m_onScreen ? tr("Cameras on screen") : group ? group->name : names.isEmpty() ? tr("All cameras") : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
+    const QString what = m_onScreen ? tr("Cameras on screen") : every ? tr("All cameras") : group ? group->name : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
     setText(plain(fontMetrics().elidedText(what, Qt::ElideRight, m_kinds.isEmpty() ? 150 : 100)) + QStringLiteral("  ▾"));
     m_what = what;
-    m_whose = names.size() > 1 ? tr("Events from: %1").arg(names.join(QStringLiteral(", "))) : tr("Choose which cameras to show events from");
+    m_whose = names.size() > 1 ? (m_exact ? tr("On screen: %1") : tr("Events from: %1")).arg(names.join(QStringLiteral(", "))) : m_exact ? tr("Choose which cameras to show") : tr("Choose which cameras to show events from");
     say();
     // The menu can be open while this runs, so its entries stay unless the cameras are others now.
     QList<int> now;
@@ -239,10 +256,10 @@ void CameraPick::fill(const QList<Camera> &cams, const QList<CameraGroup> &all, 
             a->setChecked(m_onScreen);
         } else if (entry == Everyone) {
             a->setText(tr("All cameras"));
-            a->setChecked(!m_onScreen && some.isEmpty());
+            a->setChecked(every);
         } else if (entry == SaveGroup) {
             a->setText(tr("Save as group…"));
-            a->setEnabled(!some.isEmpty());
+            a->setEnabled(!every && !some.isEmpty());
             a->setToolTip(tr("Choose some of the cameras first"));
         } else if (entry == EditGroups) {
             a->setText(tr("Edit groups…"));
