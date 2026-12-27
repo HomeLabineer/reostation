@@ -21,6 +21,7 @@ public:
                const QDateTime &to, const QString &folder, QWidget *parent);
     ~SaveDialog() override;
     static QString folderName(const QString &title, const QDate &day);
+    static QString pictureName(const QString &camera, const QDateTime &when);
     static QString fileName(const Camera &cam, const QDateTime &from, const QDateTime &to);
     QLineEdit *titleEdit() const { return m_title; }
     void begin();

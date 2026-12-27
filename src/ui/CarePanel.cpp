@@ -153,6 +153,7 @@ void CarePanel::fill()
         auto *b = new QPushButton(tr("Erase…"));
         b->setAccessibleName(tr("Erase disk %1").arg(d.number));
         b->setProperty("disk", d.number);
+        b->setVisible(d.number > 0);
         connect(b, &QPushButton::clicked, this, [this, d] { eraseDisk(d); });
         row->addWidget(b);
         m_diskRows->addLayout(row);

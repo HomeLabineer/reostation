@@ -19,6 +19,7 @@ class SettingsPage : public QWidget
 public:
     explicit SettingsPage(QWidget *program, QWidget *parent = nullptr);
     void setCameras(const QList<Camera> &cams); // of all recorders, see Devices
+    void setOnline(int channel, bool on);
     void open(int what); // a camera, or one of these
     enum { Program = -2, Recorder = -1 }; // for the first one
     static constexpr int recorder(int number) { return number ? -10 - number : int(Recorder); }

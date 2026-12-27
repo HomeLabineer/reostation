@@ -54,6 +54,11 @@ public:
         m_clock.start();
     }
     bool ptz = false;
+    int searches = 0; // opened and not closed again
+    int wrong = 0;    // sign-ins with a wrong password
+    QSet<int> offline;
+    QString password = QStringLiteral("demo");
+    std::function<bool(const QString &line)> order; // what can be typed, also as a web command
     std::function<void()> openWeb;
     std::function<Labels(int cam)> labels; // what the camera is set to write into its picture
 
@@ -125,7 +130,7 @@ public:
     }
 
 signals:
-    void event(int channel, const QByteArray &status, const QByteArray &ai);
+    void event(int channel, const QByteArray &status, const QByteArray &ai, const QByteArray &smart = {});
 
 private:
     qint64 nextGroup() const { return (now() / Footage::kGroup + 1) * Footage::kGroup; }
@@ -147,10 +152,11 @@ public:
         connect(s, &QTcpSocket::readyRead, this, &Viewer::read);
         connect(s, &QTcpSocket::bytesWritten, this, &Viewer::pump);
         connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
-        connect(&stage, &Stage::event, this, [this](int ch, const QByteArray &status, const QByteArray &ai) {
+        connect(&stage, &Stage::event, this, [this](int ch, const QByteArray &status, const QByteArray &ai, const QByteArray &smart) {
             if (m_listening)
                 reply(33, m_listening, 200, kXml + "<body>\n<AlarmEventList version=\"1.1\">\n<AlarmEvent version=\"1.1\">\n<channelId>" + QByteArray::number(ch)
-                      + "</channelId>\n<status>" + status + "</status>\n<AItype>" + ai + "</AItype>\n</AlarmEvent>\n</AlarmEventList>\n</body>\n");
+                      + "</channelId>\n<status>" + status + "</status>\n<AItype>" + ai + "</AItype>\n"
+                      + (smart.isEmpty() ? QByteArray() : "<smartAiTypeList>\n<smartAiType>\n<type>" + smart + "</type>\n<index>1</index>\n</smartAiType>\n</smartAiTypeList>\n") + "</AlarmEvent>\n</AlarmEventList>\n</body>\n");
         });
         m_tick.setInterval(1000 / m.fps / 2);
         connect(&m_tick, &QTimer::timeout, this, &Viewer::pump);
@@ -209,11 +215,12 @@ private:
         if (cmd == 1) {
             const QByteArray xml = bc::xorCrypt(body, quint8(id));
             const bool ok = !m_nonce.isEmpty() && tag(xml, "userName") == bc::hashString(m_user + m_nonce).toLatin1()
-                && tag(xml, "password") == bc::hashString(m_password + m_nonce).toLatin1();
+                && tag(xml, "password") == bc::hashString(m_stage.password + m_nonce).toLatin1();
+            m_stage.wrong += !ok;
             if (!ok)
                 return reply(1, id, 401, {});
             reply(1, id, 200, kXml + "<body>\n<DeviceInfo version=\"1.1\">\n<channelNum>" + QByteArray::number(m.cams.size()) + "</channelNum>\n</DeviceInfo>\n</body>\n");
-            m_key = bc::hashString(m_nonce + u'-' + m_password).left(16).toLatin1();
+            m_key = bc::hashString(m_nonce + u'-' + m_stage.password).left(16).toLatin1();
             return;
         }
         if (m_key.isEmpty())
@@ -253,9 +260,13 @@ private:
                          + QByteArray::number(26'000'000 + QRandomGenerator::global()->bounded(4'000'000)) + "</netDataRate>\n</SystemLoad>\n</body>\n");
         }
         case 272:
+            m_stage.searches += known;
             m_from = time(xml, "startTime");
             m_to = time(xml, "endTime");
             return reply(cmd, id, known ? 200 : 400, kXml + "<body>\n<findAlarmVideo version=\"1.1\">\n<fileHandle>1</fileHandle>\n</findAlarmVideo>\n</body>\n");
+        case 274:
+            --m_stage.searches;
+            return reply(cmd, id, 200, {});
         case 273:
             return known ? reply(cmd, id, 200, found(m.cams[ch])) : reply(cmd, id, 400, {});
         default: // 11, 93, 201, 274 and whatever else only wants a yes
@@ -563,6 +574,7 @@ class Web : public QObject
 {
     Q_OBJECT
 public:
+    Stage *stage = nullptr;
     Web(Footage &f, const QString &user, const QString &password, bool single, const QJsonObject &replies) : m(f), m_user(user), m_password(password), m_single(single), m_replies(replies) {}
 
     void serve(QTcpSocket *s)
@@ -622,7 +634,7 @@ private:
     {
         if (cmd == u"Login") {
             const QJsonValue u = p["User"];
-            if (u["userName"].toString() != m_user || u["password"].toString() != m_password)
+            if (u["userName"].toString() != m_user || (u["password"].toString() != stage->password && ++stage->wrong))
                 return no("login failed", -7);
             m_tokens << QString::number(QRandomGenerator::global()->generate64(), 16);
             return yes({{"Token", QJsonObject{{"leaseTime", 3600}, {"name", m_tokens.last()}}}});
@@ -691,6 +703,14 @@ private:
             m_update = qMin(100, m_update + 40);
             return yes({{"Status", QJsonObject{{"Persent", m_update}, {"code", 0}}}});
         }
+        if (cmd == u"DemoOrder" && p["line"].toString().startsWith(u"password"))
+            m_tokens.clear();
+        if (cmd == u"DemoOrder")
+            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}}) : no("param error", -4);
+        if (cmd == u"AudioAlarmPlay") {
+            say(QStringLiteral("Siren of camera %1: %2").arg(p["channel"].toInt() + 1).arg(p["alarm_mode"].toString() == u"times" ? QStringLiteral("sounds") : QStringLiteral("stops")));
+            return yes({{"rspCode", 200}});
+        }
         if (cmd == u"GetHddInfo")
             return yes({{"HddInfo", QJsonArray{QJsonObject{{"number", 0}, {"capacity", 3815447}, {"size", m_erased ? 3815447 : 1297251}, {"mount", 1}, {"format", 1}}}}});
         if (m_single && (cmd == u"GetChannelstatus" || cmd == u"GetChnTypeInfo" || cmd == u"GetBuzzerAlarmV20"))
@@ -698,7 +718,7 @@ private:
         if (cmd == u"GetChannelstatus") {
             QJsonArray all;
             for (int i = 0; i < m.cams.size(); ++i)
-                all << QJsonObject{{"channel", i}, {"name", m.cams[i].name}, {"online", 1}, {"uid", QStringLiteral("DEMO%1").arg(i)}, {"typeInfo", m.cams[i].model}};
+                all << QJsonObject{{"channel", i}, {"name", m.cams[i].name}, {"online", stage->offline.contains(i) ? 0 : 1}, {"uid", QStringLiteral("DEMO%1").arg(i)}, {"typeInfo", m.cams[i].model}};
             return yes({{"count", all.size()}, {"status", all}});
         }
         if (cmd == u"GetAbility") {
@@ -970,6 +990,7 @@ int main(int argc, char **argv)
         Stage stage(footage);
         stage.setTime(args.value(QStringLiteral("time")) == u"night" ? QStringLiteral("night") : QStringLiteral("day"));
         Web web(footage, user, password, single, QJsonDocument::fromJson(answers.readAll()).object());
+        web.stage = &stage;
         web.ptz = stage.ptz = args.isSet(QStringLiteral("ptz"));
         stage.labels = [&web](int cam) { return web.labels(cam); };
         QTcpServer native, rtsp;
@@ -1004,9 +1025,34 @@ int main(int argc, char **argv)
         };
         QStringList scenes = footage.scenes.keys();
         scenes.sort();
-        const QString help = QStringLiteral("day | night | play %1 | ring | quit").arg(scenes.join(u'/'));
+        const QString help = QStringLiteral("day | night | play %1 | ring | offline N | online N | zone N | password WORD | count | quit").arg(scenes.join(u'/'));
         say(QStringLiteral("Ready on 127.0.0.1, user admin, password demo.\nFor live video, type: ") + help);
 
+        stage.order = [&](const QString &line) {
+            const QString what = line.section(u' ', 0, 0), rest = line.section(u' ', 1).trimmed();
+            if (line == u"quit")
+                app.quit();
+            else if (line == u"day" || line == u"night")
+                stage.setTime(line);
+            else if (line == u"ring")
+                stage.ring();
+            else if (what == u"offline") // a camera, counted from 1
+                stage.offline << rest.toInt() - 1;
+            else if (what == u"online")
+                stage.offline.remove(rest.toInt() - 1);
+            else if (what == u"zone") // someone crosses a line in front of that camera
+                emit stage.event(rest.toInt() - 1, "none", "none", "crossline");
+            else if (what == u"password") { // and everyone is thrown out
+                stage.password = rest;
+                for (QTcpServer *server : {&native, &rtsp})
+                    for (QTcpSocket *s : server->findChildren<QTcpSocket *>())
+                        s->abort();
+            } else if (what == u"count")
+                say(QStringLiteral("Searches left open: %1, wrong sign-ins: %2").arg(stage.searches).arg(stage.wrong));
+            else
+                return what == u"play" && stage.play(rest);
+            return true;
+        };
         QByteArray typed;
         QSocketNotifier input(STDIN_FILENO, QSocketNotifier::Read);
         QObject::connect(&input, &QSocketNotifier::activated, &app, [&] {
@@ -1017,13 +1063,7 @@ int main(int argc, char **argv)
             typed.append(b, n);
             for (qsizetype i; (i = typed.indexOf('\n')) >= 0; typed.remove(0, i + 1)) {
                 const QString line = QString::fromUtf8(typed.left(i)).trimmed();
-                if (line == u"quit")
-                    app.quit();
-                else if (line == u"day" || line == u"night")
-                    stage.setTime(line);
-                else if (line == u"ring")
-                    stage.ring();
-                else if (!line.isEmpty() && !(line.startsWith(u"play ") && stage.play(line.mid(5).trimmed())))
+                if (!line.isEmpty() && !stage.order(line))
                     say(help);
             }
         });

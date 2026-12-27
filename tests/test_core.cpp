@@ -1,5 +1,6 @@
 #include "Alerts.h"
 #include "Care.h"
+#include "Deter.h"
 #include "Devices.h"
 #include "Report.h"
 #include "EventPictures.h"
@@ -482,7 +483,8 @@ private slots:
         };
         for (const auto &[in, out] : all)
             QCOMPARE(s.clean(in), QString(out));
-        QCOMPARE(s.clean("Yard at 192.0.2.9", false), "Yard at <address>"); // without the names
+        s.place("garage.family.example", "<address 3>");
+        QCOMPARE(s.clean("Yard at garage.family.example, 192.0.2.9", false), "Yard at <address 3>, <address>"); // without the names
         logbook::clear();
         for (int i = 0; i < 700; ++i)
             logbook::add("test", QString("line %1").arg(i));
@@ -494,6 +496,108 @@ private slots:
         QVERIFY(last[1].contains("same  (2 times)") && last[2].endsWith("rtsp://host/x"));
         QCOMPARE(logbook::last(10000).size(), 500);
         logbook::clear();
+    }
+    void wrongPasswordsAreTriedOnce()
+    {
+        int tries = 0;
+        QString right = "good";
+        NvrHttp::standIn = [&](const QString &c, const QJsonObject &p) -> QJsonObject {
+            if (c == "Login") {
+                ++tries;
+                if (p["User"].toObject()["password"].toString() != right)
+                    return {{"code", 1}, {"error", QJsonObject{{"rspCode", -7}, {"detail", "login failed"}}}};
+                return {{"code", 0}, {"value", QJsonObject{{"Token", QJsonObject{{"name", "t"}}}}}};
+            }
+            return {{"code", 0}, {"value", QJsonObject()}};
+        };
+        const auto undo = qScopeGuard([] { NvrHttp::standIn = {}; NvrHttp::signOut(); });
+        const bc::Endpoint ep{"door.example", 9000, "me", "old"};
+        for (int i = 0; i < 5; ++i)
+            QVERIFY_THROWS_EXCEPTION(bc::Rejected, NvrHttp(ep, {}).read("GetTime", {}));
+        QCOMPARE(tries, 1);
+        QVERIFY(bc::rejected(ep));
+        QVERIFY_THROWS_EXCEPTION(bc::Rejected, bc::Session(ep).login()); // the other way in knows it, too
+        auto other = ep;
+        other.password = "good";
+        QVERIFY(!bc::rejected(other));
+        NvrHttp(other, {}).read("GetTime", {});
+        QCOMPARE(tries, 2);
+        bc::setRejected(ep, false);
+        QVERIFY(!bc::rejected(ep));
+    }
+    void answersAreNotTrusted()
+    {
+        QJsonArray disks, cams;
+        NvrHttp::standIn = [&](const QString &c, const QJsonObject &) -> QJsonObject {
+            const auto ok = [](const QJsonObject &v) { return QJsonObject{{"code", 0}, {"value", v}}; };
+            if (c == "Login")
+                return ok({{"Token", QJsonObject{{"name", "t"}}}});
+            if (c == "GetHddInfo")
+                return ok({{"HddInfo", disks}});
+            if (c == "GetDevInfo")
+                return ok({{"DevInfo", QJsonObject{{"type", "NVR"}}}});
+            if (c == "GetChannelstatus")
+                return ok({{"status", cams}});
+            return ok({});
+        };
+        const auto undo = qScopeGuard([] { NvrHttp::standIn = {}; NvrHttp::signOut(); });
+        const auto disk = [](const QJsonValue &n) { return QJsonObject{{"number", n}, {"capacity", 1000}, {"mount", 1}, {"format", 1}}; };
+        disks = {disk(0), disk(1), disk(1), disk("2"), disk(-1), QJsonObject{{"capacity", 5}}};
+        NvrHttp http({"odd.example", 1, "u", "p"}, {});
+        QList<int> numbers;
+        for (const Disk &d : http.recorder().disks)
+            numbers << d.number;
+        QCOMPARE(numbers, (QList<int>{1, 2, 0, 0, 0, 0})); // 0: can't be erased
+        QVERIFY_THROWS_EXCEPTION(bc::Error, care::eraseDisk(http, 0));
+        const auto cam = [](const QJsonValue &n) { return QJsonObject{{"channel", n}, {"name", "x"}, {"online", 1}}; };
+        cams = {cam(0), cam(0), cam(1003), cam("4"), cam(-2), cam(5), QJsonObject{{"online", 1}}};
+        QList<int> channels;
+        for (const Camera &c : http.cameras())
+            channels << c.channel;
+        QCOMPARE(channels, (QList<int>{0, 5}));
+    }
+    void linesAndPackages()
+    {
+        using namespace recordings;
+        QCOMPARE(kindsFromText("package"), int(Detection::Package));
+        for (const char *t : {"crossline", "intrusion", "loitering", "legacy", "loss"})
+            QCOMPARE(kindsFromText(t), int(Detection::Zone));
+        QCOMPARE(kindsFromText("md, people, crossline"), Detection::Motion | Detection::Person | Detection::Zone);
+        const auto seen = alerts::parse("<body><AlarmEventList><AlarmEvent><channelId>2</channelId><status>none</status><AItype>none</AItype>"
+            "<smartAiTypeList><smartAiType><type>crossline</type><index>2</index></smartAiType><smartAiType><type>intrusion</type><index>0</index></smartAiType></smartAiTypeList>"
+            "</AlarmEvent><AlarmEvent><channelId>3</channelId><status>none</status><AItype>none</AItype><smartAiTypeList><smartAiType><type>loss</type><index>0</index></smartAiType></smartAiTypeList></AlarmEvent></AlarmEventList></body>");
+        QCOMPARE(seen.size(), 2);
+        QCOMPARE(seen[0].kinds, int(Detection::Zone));
+        QCOMPARE(seen[1].kinds, 0);
+        alerts::Rules r;
+        r.on = true;
+        alerts::Judge j;
+        const QDateTime t(QDate(2026, 12, 26), QTime(12, 0));
+        QCOMPARE(j.due({2, Detection::Zone}, r, t), int(Detection::Zone)); // also where only people were chosen
+        r.special = false;
+        QCOMPARE(j.due({4, Detection::Zone | Detection::Package}, r, t), 0);
+    }
+    void lightAndSiren()
+    {
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const auto can = deter::read(http, 4);
+        QVERIFY(can.light && !can.lit && can.siren);
+        QVERIFY(!deter::read(http, 7).light && deter::read(http, 7).siren);
+        QVERIFY(!deter::read(http, 1).siren);
+        deter::setLight(http, 1004, true);
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"WhiteLed", QJsonObject{{"channel", 4}, {"state", 1}}}}));
+        QVERIFY(deter::read(http, 4).lit);
+        deter::sound(http, 4);
+        QCOMPARE(nvr.sent.last().first, "AudioAlarmPlay");
+        QCOMPARE(nvr.sent.last().second["alarm_mode"].toString(), "times"); // ends by itself
+        deter::hush(http, 4);
+        QCOMPARE(nvr.sent.last().second["manual_switch"].toInt(-1), 0);
+        const auto before = nvr.sent.size();
+        NvrHttp::readOnly = true;
+        const auto back = qScopeGuard([] { NvrHttp::readOnly = false; });
+        QVERIFY_THROWS_EXCEPTION(bc::Error, deter::sound(http, 4));
+        QCOMPARE(nvr.sent.size(), before);
     }
     void camerasOfAnotherRecorder()
     {
@@ -575,7 +679,16 @@ private slots:
         QCOMPARE(over["x"].toInt() + over["width"].toInt(), w);
         QCOMPARE(over["y"].toInt() + over["height"].toInt(), h);
         QCOMPARE(device::save(http, *g, {{"area", QJsonArray()}, {"enable", 0}}), QStringList());
+        // Twice the same one is not two, and one that slipped is not the same.
+        const auto put = nvr.replies["GetMask-7"];
+        device::save(http, *g, {{"area", QJsonArray{two[0], two[0]}}, {"enable", 1}});
         nvr.deaf = true;
+        QCOMPARE(device::save(http, *g, {{"area", two}}), QStringList{"Hidden"});
+        nvr.deaf = false;
+        device::save(http, *g, {{"area", QJsonArray{QJsonArray{0.27, 0.5, 0.1, 0.2}}}});
+        nvr.deaf = true;
+        QCOMPARE(device::save(http, *g, {{"area", QJsonArray{two[0]}}}), QStringList{"Hidden"});
+        nvr.replies["GetMask-7"] = put;
         QCOMPARE(device::save(http, *g, {{"area", QJsonArray{two[0]}}}), QStringList{"Hidden"});
     }
     void anotherSizeBringsItsRates()

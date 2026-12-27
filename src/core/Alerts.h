@@ -16,11 +16,13 @@ struct Rules {
     bool on = false;
     QHash<int, int> kinds; // by camera; those not in here use Usual
     static constexpr int Usual = Detection::Person;
+    bool special = true; // packages, and lines and zones that someone drew on purpose
     int gap = 60; // seconds before the same camera may tell about the same kind again
     bool quiet = false; // no alerts between these two times
     QTime from{22, 0}, to{7, 0};
 
     int wanted(int channel) const { return kinds.value(channel, Usual); }
+    int all(int channel) const { return wanted(channel) | (special ? int(Detection::Special) : 0); }
     bool isQuiet(const QTime &t) const;
     QString kindsText() const; // for the settings file
     static QHash<int, int> readKinds(const QString &text);

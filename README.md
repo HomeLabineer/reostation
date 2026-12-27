@@ -26,6 +26,9 @@ Not affiliated with Reolink.
 - Cameras without a recorder, by their own address, with the recordings on their memory card. If a camera's web access is still off, ReoViewer offers to turn it on
 - A report for bug reports, without names, addresses and passwords, to read before it goes anywhere (About, or `reoviewer --diagnostics`)
 - PTZ cameras: turn, zoom, focus, saved positions, patrols, a home position and tracking. A second lens is shown as a camera of its own (not tried on real PTZ cameras yet)
+- Pictures of what you see, live or recorded, in full quality
+- Buttons for a camera's light and siren. The siren asks first; both can be turned off or want a PIN
+- Tells when a camera or recorder goes offline and when it is back; can start with the desktop, in the tray
 - Follow: the large picture of a layout goes to whichever camera sees something. Someone at the door comes first, then people, vehicles, animals and plain motion
 - Alerts from your desktop when a camera sees a person, vehicle, animal or any motion, chosen per camera, with quiet hours. Off until you turn them on in the settings
 - Can keep running in the tray for alerts, without loading any video. Starting ReoViewer again brings its window back
@@ -41,7 +44,7 @@ Not affiliated with Reolink.
 
 ## Not there yet
 
-Zooming or blurring in cuts. Settings for detection zones, privacy masks, hours that differ by day, users, the recorder's address, disks, firmware and restarts. Two-way talk, pan/tilt, cloud (UID) connections, alerts, more than one recorder, and packages. Standalone cameras are untested.
+Connecting by Reolink ID (UID), blurring in cuts, changing passwords, and packages. Battery cameras would be kept awake, so better not add them. PTZ cameras, second lenses and cameras without a recorder have only been tried on a pretend one.
 
 ## Build
 
@@ -73,6 +76,7 @@ It uses Wayland, and X11 where there is no Wayland.
 | `Space`, arrows, `N`, `P`, `M` | Pause, 10 s steps, next/previous detection, sound |
 | `B` | Detection boxes on or off |
 | `Page Up`, `Page Down` | On the live page: the page before, the next page |
+| `Ctrl+P` | Save a picture of what is on screen |
 | `A` | On the live page: follow the camera that sees something |
 | `T`, `D` | Camera names, date and time on the pictures on or off |
 | `C` | Cut the range |
@@ -97,7 +101,7 @@ While cutting:
 
 ## Tests
 
-`ctest` covers parsing, encryption and the timeline. `reoviewer --self-test DIR 2025-03-12T14:00:00` drives the real app against your recorder and leaves screenshots in `DIR`. Add `live`, `pages`, `recordings`, `events`, `follow`, `alerts`, `zones`, `care`, `two`, `split`, `fold`, `cut`, `look` or `save` to run one part. Go easy on it: many quick starts can use up a recorder's playback places. `tools/pretend-recorder/` is a recorder to try all this on without real cameras, and `desktop.py` in there stands in for the desktop's notifications, which `alerts` needs. `zones` and `care` change settings, so they run only against the pretend recorder, and `two` wants `RECORDERS=2`, which makes `try.sh` start a second one. `single` wants `SINGLE=3`, a camera on its own. Add `-DREOVIEWER_SANITIZE=ON` for memory checks.
+`ctest` covers parsing, encryption and the timeline. `reoviewer --self-test DIR 2025-03-12T14:00:00` drives the real app against your recorder and leaves screenshots in `DIR`. Add `live`, `pages`, `recordings`, `events`, `follow`, `alerts`, `zones`, `care`, `two`, `split`, `fold`, `cut`, `look` or `save` to run one part. Go easy on it: many quick starts can use up a recorder's playback places. `tools/pretend-recorder/` is a recorder to try all this on without real cameras, and `desktop.py` in there stands in for the desktop's notifications, which `alerts` needs. `zones` and `care` change settings, so they run only against the pretend recorder, and `buttons`, `guard` and `certificate` try the light, siren and PIN, and what goes wrong sooner or later. `two` wants `RECORDERS=2`, which makes `try.sh` start a second one. `single` wants `SINGLE=3`, a camera on its own. Add `-DREOVIEWER_SANITIZE=ON` for memory checks.
 
 ## Thanks
 

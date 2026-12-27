@@ -5,7 +5,7 @@
 #include <cmath>
 
 static constexpr int kBarTop = 26, kBarHeight = 30, kRowTop = 62, kRowHeight = 7;
-static constexpr int kRows[] = {Detection::Person, Detection::Vehicle, Detection::Animal, Detection::Motion};
+static constexpr int kRows[] = {Detection::Person, Detection::Vehicle, Detection::Animal, Detection::Special, Detection::Motion};
 
 QColor Timeline::colour(int kind)
 {
@@ -13,6 +13,9 @@ QColor Timeline::colour(int kind)
     case Detection::Person: return QColor(0xe0, 0x5a, 0x33);
     case Detection::Vehicle: return QColor(0x2f, 0x7f, 0xd1);
     case Detection::Animal: return QColor(0x3f, 0x9a, 0x5b);
+    case Detection::Package:
+    case Detection::Zone:
+    case Detection::Special: return QColor(0xd0, 0x9a, 0x1c);
     case Detection::Visitor: return QColor(0x9a, 0x5b, 0xc4);
     default: return QColor(0x8c, 0x93, 0x9c);
     }
@@ -20,7 +23,7 @@ QColor Timeline::colour(int kind)
 
 int Timeline::mainKind(int kinds)
 {
-    for (int k : {Detection::Visitor, Detection::Person, Detection::Vehicle, Detection::Animal})
+    for (int k : {Detection::Visitor, Detection::Person, Detection::Vehicle, Detection::Animal, Detection::Package, Detection::Zone})
         if (kinds & k)
             return k;
     return Detection::Motion;
@@ -33,6 +36,8 @@ QString Timeline::names(int k)
     if (k & Detection::Person) out << tr("Person");
     if (k & Detection::Vehicle) out << tr("Vehicle");
     if (k & Detection::Animal) out << tr("Animal");
+    if (k & Detection::Package) out << tr("Package");
+    if (k & Detection::Zone) out << tr("Line or zone");
     if (out.isEmpty()) out << (k & Detection::Motion ? tr("Motion") : tr("Other"));
     return out.join(QStringLiteral(", "));
 }
@@ -63,7 +68,7 @@ void Timeline::setDay(const QDate &day)
     m_detections.clear();
     m_playhead = m_selStart = m_selEnd = {};
     m_from = 0;
-    m_length = 86400;
+    m_length = dayLength();
     update();
 }
 
@@ -71,8 +76,8 @@ void Timeline::setPlayhead(const QDateTime &t)
 {
     m_playhead = t;
     const double px = x(t);
-    if (t.date() == m_day && !m_pressed && m_length < 86400 && (px > width() - 20 || px < 0)) {
-        m_from = QDateTime(m_day, QTime(0, 0)).secsTo(t) - m_length * 0.1;
+    if (t.date() == m_day && !m_pressed && m_length < dayLength() && (px > width() - 20 || px < 0)) {
+        m_from = m_day.startOfDay().secsTo(t) - m_length * 0.1;
         clampView();
     }
     update();
@@ -96,24 +101,26 @@ void Timeline::clearSelection()
 void Timeline::showAround(const QDateTime &t, int seconds)
 {
     m_length = seconds;
-    m_from = QDateTime(m_day, QTime(0, 0)).secsTo(t) - seconds / 2.0;
+    m_from = m_day.startOfDay().secsTo(t) - seconds / 2.0;
     clampView();
     update();
 }
 
+double Timeline::dayLength() const { return m_day.isValid() ? double(m_day.startOfDay().secsTo(m_day.addDays(1).startOfDay())) : 86400.0; }
+
 double Timeline::x(const QDateTime &t) const
 {
-    return (double(QDateTime(m_day, QTime(0, 0)).msecsTo(t)) / 1000 - m_from) / m_length * width();
+    return (double(m_day.startOfDay().msecsTo(t)) / 1000 - m_from) / m_length * width();
 }
 double Timeline::secondAt(double px) const { return m_from + px / qMax(1, width()) * m_length; }
 QDateTime Timeline::timeAt(double px) const
 {
-    return QDateTime(m_day, QTime(0, 0)).addSecs(qint64(qBound(0.0, secondAt(px), 86399.0)));
+    return m_day.startOfDay().addSecs(qint64(qBound(0.0, secondAt(px), dayLength() - 1)));
 }
 void Timeline::clampView()
 {
-    m_length = qBound(60.0, m_length, 86400.0);
-    m_from = qBound(0.0, m_from, 86400.0 - m_length);
+    m_length = qBound(60.0, m_length, dayLength());
+    m_from = qBound(0.0, m_from, dayLength() - m_length);
 }
 
 void Timeline::paintEvent(QPaintEvent *)
@@ -137,10 +144,10 @@ void Timeline::paintEvent(QPaintEvent *)
             step = s;
             break;
         }
-    for (int s = int(std::ceil(m_from / step)) * step; s <= m_from + m_length && s < 86400; s += step) {
+    for (int s = int(std::ceil(m_from / step)) * step; s <= m_from + m_length && s < dayLength(); s += step) {
         const double px = (s - m_from) / m_length * width();
         p.setPen(faint);
-        p.drawText(QPointF(px + 4, 16), QTime(0, 0).addSecs(s).toString(s % 60 || seconds ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm")));
+        p.drawText(QPointF(px + 4, 16), m_day.startOfDay().addSecs(s).time().toString(s % 60 || seconds ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm")));
         QColor line = faint;
         line.setAlphaF(0.2f);
         p.setPen(line);
@@ -204,7 +211,7 @@ void Timeline::wheelEvent(QWheelEvent *e)
         m_from -= e->angleDelta().x() / 1200.0 * m_length;
     } else {
         const double f = std::pow(0.8, e->angleDelta().y() / 120.0);
-        m_length = qBound(60.0, m_length * f, 86400.0);
+        m_length = qBound(60.0, m_length * f, dayLength());
         m_from = at - e->position().x() / qMax(1, width()) * m_length;
     }
     clampView();

@@ -109,7 +109,7 @@ Scrubber scrubber(const State &s)
     int n = 0;
     for (const auto &r : s.settings.recorders) {
         const QString number = QString::number(++n);
-        x.hide(r.host, QStringLiteral("<address %1>").arg(number));
+        x.place(r.host, QStringLiteral("<address %1>").arg(number));
         x.hide(r.name, QStringLiteral("<recorder %1>").arg(number));
         if (r.user != u"admin")
             x.hide(r.user, QStringLiteral("<user>"));

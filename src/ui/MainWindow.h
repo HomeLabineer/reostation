@@ -4,6 +4,7 @@
 #include "Settings.h"
 #include <QMainWindow>
 #include <QMap>
+#include <QSet>
 #include <functional>
 
 class AboutPage;
@@ -14,6 +15,7 @@ class AlertSettings;
 class EventsPage;
 class LiveView;
 class PlaybackView;
+class QDialog;
 class QLabel;
 class QPushButton;
 class QStackedWidget;
@@ -50,6 +52,10 @@ public:
     bool toastShown() const;
     QString toastText() const;
     void showAbout();
+    void startHidden(); // in the tray, instead of show()
+    void takePicture(); // of what is on screen, into files
+    static inline int presenceMs = 60000; // for tests
+    QString lastTold() const { return m_lastTold; } // about who is there, in the window or on the desktop
     void report();
     SettingsPage *settingsPage() const { return m_setup; }
     void openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
@@ -77,7 +83,7 @@ private:
     // The dialog for a new recorder, or for one there is.
     void askForDevice(const Settings::Recorder &r, const QString &problem);
     // asked: from that dialog, which comes back if it doesn't work.
-    void connectTo(Settings::Recorder r, const QString &password, bool asked);
+    void connectTo(Settings::Recorder r, const QString &password, bool asked, int attempt = 0);
     void askForWeb(const Settings::Recorder &r, const QString &password);
     void unlock(const Settings::Recorder &r); // gets the password and connects
     void settle(bool now); // shows the cameras once every recorder has answered or had its time
@@ -86,6 +92,17 @@ private:
     void removeDevice(int number);
     void fillRecorders();
     void retry();
+    bool isCurrent(int number, int attempt) const;
+    void refusedBy(int number); // its password isn't accepted any more
+    void lookAround(); // who is online
+    void heard(int number, const QHash<int, bool> &online);
+    void missed(int number);
+    void tellPresence(int key, const QString &title, const QString &text);
+    void setAutostart(bool on);
+    void askPin(const QString &why, const std::function<void()> &run); // for the PIN that is set
+    void applyButtons(); // light and siren
+    QDialog *m_pinDialog = nullptr;
+    std::function<void()> m_afterPin;
     void openSave(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void note(const QString &text, const QString &action = {}, const std::function<void()> &run = {});
     void placeToast();
@@ -114,6 +131,7 @@ private:
 
 private slots:
     void notified(uint id, const QString &action);
+    void allowed(uint id, const QString &token); // the desktop lets the click bring us to the front
 
 private:
 
@@ -123,11 +141,21 @@ private:
         bool waiting = false, ready = false;
         QString model, error;
         bool single = false; // a camera without a recorder
+        bool needsUser = false; // a password is wrong or missing: trying again won't help
+        int attempt = 0; // answers to an older one don't count
+        int misses = 0; // how often it didn't answer in a row
+        bool away = false; // and the user knows
+        QHash<int, int> gone; // cameras: how often offline in a row; -1 when the user knows
         QList<Camera> cams; // numbered as in Devices
     };
     QMap<int, Link> m_links;
     QTimer *m_settle, *m_retry;
-    bool m_applyLater = false, m_shown = false;
+    int m_attempts = 0;
+    QSet<int> m_applied; // recorders whose cameras are shown
+    QStringList m_missing; // told about
+    QString m_lastTold;
+    QTimer *m_presence;
+    bool m_applyLater = false, m_shown = false, m_hidden = false;
     QList<Camera> m_cams;
     QString m_error;
     QStackedWidget *m_pages;
@@ -147,11 +175,12 @@ private:
         uint id = 0;
         std::function<void()> run;
     };
+    QHash<uint, QString> m_tokens;
     QHash<int, Notice> m_notices;
     alerts::Judge m_judge;
     AlertSettings *m_alertSettings;
     QSystemTrayIcon *m_tray = nullptr;
-    QCheckBox *m_trayBox;
+    QCheckBox *m_trayBox, *m_autoBox;
     QHash<int, int> m_able;
     bool m_quitting = false, m_resting = false;
     CameraList *m_list;

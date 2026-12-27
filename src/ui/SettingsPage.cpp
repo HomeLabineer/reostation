@@ -117,12 +117,18 @@ SettingsPage::SettingsPage(QWidget *program, QWidget *parent) : QWidget(parent),
     connect(m_list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *now, QListWidgetItem *before) {
         if (!now || now->data(Qt::UserRole).toInt() == m_what)
             return;
+        // By number: asking takes time, and the list may be made anew meanwhile.
+        const int to = now->data(Qt::UserRole).toInt(), from = before ? before->data(Qt::UserRole).toInt() : int(Program);
         if (!leave()) {
             // Not from inside the signal: the list is still busy with the click.
-            QMetaObject::invokeMethod(this, [this, before] { m_list->setCurrentItem(before); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this, from] {
+                for (int i = 0; i < m_list->count(); ++i)
+                    if (m_list->item(i)->data(Qt::UserRole).toInt() == from)
+                        m_list->setCurrentRow(i);
+            }, Qt::QueuedConnection);
             return;
         }
-        m_what = now->data(Qt::UserRole).toInt();
+        m_what = to;
         load();
     });
 }
@@ -201,6 +207,18 @@ void SettingsPage::setCameras(const QList<Camera> &cams)
         m_list->setCurrentRow(0);
     }
     load();
+}
+
+void SettingsPage::setOnline(int channel, bool on)
+{
+    for (Camera &c : m_cams)
+        if (c.channel == channel)
+            c.online = on;
+    for (int i = 0; i < m_list->count(); ++i)
+        if (auto *one = m_list->item(i); one->data(Qt::UserRole).toInt() == channel) {
+            one->setFlags(on ? one->flags() | Qt::ItemIsEnabled : one->flags() & ~Qt::ItemIsEnabled);
+            one->setToolTip(on ? QString() : tr("Offline"));
+        }
 }
 
 void SettingsPage::open(int what)

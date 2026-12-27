@@ -2,6 +2,7 @@
 #include "Devices.h"
 #include "Remuxer.h"
 
+#include <QScopeGuard>
 #include <QFile>
 #include <QFileInfo>
 #include <QXmlStreamReader>
@@ -34,6 +35,11 @@ int kindsFromText(const QByteArray &t)
         k |= Detection::Animal;
     if (t.contains("visitor"))
         k |= Detection::Visitor;
+    if (t.contains("package"))
+        k |= Detection::Package;
+    for (const char *zone : {"crossline", "intrusion", "loitering", "legacy", "loss"})
+        if (t.contains(zone))
+            k |= Detection::Zone;
     if (t.contains("md") || t.contains("pir"))
         k |= Detection::Motion;
     return k ? k : int(Detection::Other);
@@ -87,16 +93,23 @@ QList<Detection> parseDetections(const QByteArray &xml, bool *finished)
 QList<Detection> detections(bc::Session &s, const Camera &cam, const QDateTime &start, const QDateTime &end)
 {
     const QByteArray ch = "<channelId>" + QByteArray::number(devices::wire(cam.channel)) + "</channelId>\n";
-    const QByteArray opened = s.request(272, cam.channel,
+    const QByteArray opened = s.requestAnyway(272, cam.channel,
         kHead + "<findAlarmVideo version=\"1.1\">\n" + ch + uidXml(cam)
             + "<logicChnBitmap>255</logicChnBitmap>\n<streamType>0</streamType>\n<notSearchVideo>0</notSearchVideo>\n"
             + timeXml("startTime", start) + timeXml("endTime", end)
             + "<alarmType>md, pir, io, people, face, vehicle, dog_cat, visitor, other, package, cry, crossline, "
               "intrusion, loitering, legacy, loss</alarmType>\n</findAlarmVideo>\n</body>", 30000);
     const auto a = opened.indexOf("<fileHandle>"), b = opened.indexOf("</fileHandle>");
-    if (a < 0 || b < a)
+    if (a < 0 || b < a) {
+        if (s.cancelled())
+            throw bc::Cancelled();
         return {};
+    }
     const QByteArray next = kHead + "<findAlarmVideo version=\"1.1\">\n" + ch + opened.mid(a, b - a) + "</fileHandle>\n</findAlarmVideo>\n</body>";
+    // The recorder keeps a search open until it is told, and some never forget one.
+    const auto close = qScopeGuard([&] { s.goodbye(274, cam.channel, next); });
+    if (s.cancelled())
+        throw bc::Cancelled();
     QList<Detection> out;
     try {
         for (int page = 0; page < 200; ++page) {
@@ -111,12 +124,6 @@ QList<Detection> detections(bc::Session &s, const Camera &cam, const QDateTime &
     } catch (const bc::Error &) {
         if (out.isEmpty())
             throw;
-    }
-    try {
-        s.request(274, cam.channel, next, 5000);
-    } catch (const bc::Cancelled &) {
-        throw;
-    } catch (const bc::Error &) { // closing the search is only good manners
     }
     return out;
 }

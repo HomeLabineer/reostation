@@ -1,4 +1,5 @@
 #include "LiveView.h"
+#include "Async.h"
 #include "Devices.h"
 #include "LayoutEditor.h"
 #include "MpvWidget.h"
@@ -13,6 +14,7 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QStyle>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -109,6 +111,8 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_layouts = new QComboBox;
     m_layouts->setAccessibleName(tr("Layout"));
     m_layouts->setMinimumWidth(190);
+    m_layouts->setMaximumWidth(300);
+    m_layouts->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     connect(m_layouts, &QComboBox::activated, this, [this] { setLayoutKey(m_layouts->currentData().toString()); });
     bar->addWidget(m_layouts);
     m_edit = button(tr("Customise…"), tr("Set every camera's size and position yourself"));
@@ -118,8 +122,8 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_edit->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_delete = button(tr("Delete layout"), tr("Remove this layout of yours"));
     m_delete->setIcon(theme::icon(QStringLiteral("trash")));
-    m_delete->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    m_delete->setAccessibleName(tr("Delete layout"));
+    m_delete->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_delete->setObjectName(QStringLiteral("deleteLayout"));
     connect(m_delete, &QToolButton::clicked, this, [this] {
         const QString name = m_state.current.mid(kCustom.size());
         if (QMessageBox::question(this, tr("Delete layout"), tr("Delete the layout “%1”?").arg(name)) != QMessageBox::Yes)
@@ -127,7 +131,6 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
         m_state.custom.removeIf([&](const Layout &l) { return l.name == name; });
         setLayoutKey(layouts::key(Preset::Fitted));
     });
-    bar->addWidget(m_delete);
     m_followButton = button(tr("Follow"), tr("The large picture shows whichever camera sees something: someone at the door first, then people, vehicles, animals and motion (A)"));
     m_followButton->setIcon(theme::icon(QStringLiteral("follow")));
     m_followButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -253,6 +256,7 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_resetLabels = button(tr("Reset labels"), tr("Put every camera's name back at the top left"));
     row1->addWidget(m_resetLabels);
     row1->addStretch();
+    row1->addWidget(m_delete);
     m_keepShape = new QCheckBox(tr("Keep camera shape"));
     m_keepShape->setToolTip(tr("Avoids black bars around the picture"));
     m_keepShape->setChecked(true);
@@ -326,7 +330,7 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_talkBar->setStyleSheet(QStringLiteral(
         "#talkBar{background:rgba(0,0,0,185);border-radius:12px}#talkBar[on=\"true\"]{background:#b3261e}"
         "QToolButton{color:white;background:transparent;border:1px solid transparent;border-radius:10px;padding:10px 16px;font-weight:600}"
-        "QToolButton:hover{background:rgba(255,255,255,35)}QToolButton:focus{border-color:#f2a83b}"
+        "QToolButton:hover{background:rgba(255,255,255,35)}QToolButton:focus{border-color:#f2a83b}QToolButton:disabled{color:#7c838d}"
         "QProgressBar{background:rgba(255,255,255,60);border:none;border-radius:3px}QProgressBar::chunk{background:white;border-radius:3px}"));
     auto *talkRow = new QHBoxLayout(m_talkBar);
     talkRow->setContentsMargins(2, 2, 2, 2);
@@ -340,6 +344,26 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     m_level->setTextVisible(false);
     m_level->setFixedSize(90, 6);
     m_level->setAccessibleName(tr("Microphone level"));
+    m_light = new QToolButton;
+    m_light->setObjectName(QStringLiteral("light"));
+    m_light->setCheckable(true);
+    m_siren = new QToolButton;
+    m_siren->setObjectName(QStringLiteral("siren"));
+    for (QToolButton *b : {m_light, m_siren}) {
+        b->setIconSize({20, 20});
+        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        b->setFocusPolicy(Qt::TabFocus);
+        b->hide();
+        talkRow->addWidget(b);
+    }
+    connect(m_light, &QToolButton::clicked, this, &LiveView::switchLight);
+    connect(m_siren, &QToolButton::clicked, this, &LiveView::askForSiren);
+    m_sirenOver = new QTimer(this);
+    m_sirenOver->setSingleShot(true);
+    connect(m_sirenOver, &QTimer::timeout, this, [this] {
+        m_sounding = -1;
+        updateDeter();
+    });
     talkRow->addWidget(m_talk);
     talkRow->addWidget(m_level);
     talkRow->addSpacing(12);
@@ -448,6 +472,7 @@ void LiveView::updateTalk()
     m_level->setVisible(state == Talker::State::Talking);
     m_talkBar->setProperty("on", state == Talker::State::Talking);
     m_talkBar->style()->polish(m_talkBar);
+    updateDeter();
     m_talkBar->adjustSize();
     m_talkBar->move((m_canvas->width() - m_talkBar->width()) / 2, m_canvas->height() - m_talkBar->height() - 18);
     m_talkBar->raise();
@@ -473,6 +498,8 @@ void LiveView::setCameras(const QList<Camera> &cams)
     cancelEdit();
     m_talker->close();
     m_pad->reset();
+    m_deter.clear();
+    m_sounding = -1;
     clearTiles();
     m_single = m_sound = m_focus = -1;
     m_follow.reset();
@@ -559,6 +586,11 @@ void LiveView::play(Tile &t)
     t.feed->stop();
     t.view->setBoxes({});
     const bc::Endpoint ep = devices::of(t.cam.channel).ep;
+    if (bc::rejected(ep)) { // asking again and again would only lock us out
+        t.view->setMessage(tr("The password isn't accepted any more"));
+        emit refused(t.cam.channel);
+        return;
+    }
     if (t.stream == Stream::Clear) {
         t.view->setMessage(t.view->hasPicture() ? QString() : tr("Connecting…"));
         t.view->setAudioTrack(t.cam.channel == m_sound);
@@ -778,7 +810,7 @@ void LiveView::updateBar()
     const bool editing = !m_editor->isHidden();
     m_layouts->setEnabled(m_single < 0 && !editing);
     m_edit->setEnabled(m_single < 0 && !editing && !m_tiles.isEmpty());
-    m_delete->setVisible(m_state.current.startsWith(kCustom) && !editing && !single);
+    m_delete->setVisible(m_state.current.startsWith(kCustom)); // among the editing tools: only one that is saved can go
     const Tile *s = tile(m_sound);
     m_quiet->setVisible(s);
     if (s)
@@ -849,6 +881,139 @@ QString LiveView::describe() const
     return QStringLiteral("Live: layout %1, %2 page(s), follow %3, %4 of %5 playing, decoder %6%7")
         .arg(layout).arg(pageCount()).arg(m_state.follow ? QStringLiteral("on") : QStringLiteral("off")).arg(shown).arg(m_tiles.size())
         .arg(decoder.isEmpty() ? QStringLiteral("unknown") : decoder, noRtsp ? QStringLiteral(", %1 without RTSP").arg(noRtsp) : QString());
+}
+
+bool LiveView::showsNow(int channel) const
+{
+    const auto places = placements();
+    return m_active && std::any_of(places.begin(), places.end(), [channel](const Placement &p) { return p.channel == channel; });
+}
+
+QList<Camera> LiveView::onScreen() const
+{
+    QList<Camera> out;
+    for (const Tile *t : m_tiles)
+        if (t->cam.online && showsNow(t->cam.channel))
+            out << t->cam;
+    return out;
+}
+
+void LiveView::setOnline(int channel, bool on)
+{
+    for (Tile *t : m_tiles)
+        if (t->cam.channel == channel || devices::firstLens(t->cam.channel) == channel) {
+            t->cam.online = on;
+            if (on)
+                t->view->setMessage({});
+        }
+    sync();
+}
+
+// Light and siren, by hand
+
+void LiveView::updateDeter()
+{
+    const Tile *t = tile(m_single);
+    const int ch = t && t->cam.online && m_active ? devices::firstLens(m_single) : -1;
+    if (ch >= 0 && !m_deter.contains(ch)) {
+        m_deter[ch] = {}; // asked
+        runAsync(this, [d = devices::of(ch), ch] {
+            NvrHttp http(d.ep, d.cert);
+            return deter::read(http, ch);
+        }, [this, ch](const deter::Able &a) {
+            m_deter[ch] = a;
+            updateTalk();
+        }, [this, ch](const QString &) { m_deter.remove(ch); });
+    }
+    const deter::Able a = m_deter.value(ch);
+    static const QColor grey(0x7c, 0x83, 0x8d);
+    const QString off = tr("Turned off in ReoViewer's settings");
+    m_light->setVisible(a.light);
+    m_light->setEnabled(m_buttons.light && !m_switching);
+    m_light->setChecked(a.lit);
+    m_light->setIcon(theme::icon(QStringLiteral("bulb"), !m_buttons.light ? grey : a.lit ? QColor(0xf2, 0xa8, 0x3b) : QColor(Qt::white)));
+    m_light->setText(a.lit ? tr("Light on") : tr("Light"));
+    m_light->setToolTip(!m_buttons.light ? off : a.lit ? tr("Turn the camera's light off") : tr("Turn the camera's light on"));
+    const bool sounding = ch >= 0 && m_sounding == ch; // stopping it always works
+    m_siren->setVisible(a.siren);
+    m_siren->setEnabled(m_buttons.siren || sounding);
+    m_siren->setIcon(theme::icon(QStringLiteral("siren"), m_siren->isEnabled() ? QColor(Qt::white) : grey));
+    m_siren->setText(sounding ? tr("Stop siren") : tr("Siren"));
+    m_siren->setToolTip(!m_siren->isEnabled() ? off : sounding ? tr("Stop it now") : m_buttons.sirenPin ? tr("Sound the camera's siren. It wants the PIN first") : tr("Sound the camera's siren. You are asked first"));
+}
+
+void LiveView::setButtons(const Buttons &b)
+{
+    m_buttons = b;
+    updateTalk();
+}
+
+void LiveView::switchLight()
+{
+    const int ch = devices::firstLens(m_single);
+    if (ch < 0 || !m_buttons.light)
+        return;
+    const auto run = [this, ch] {
+        const bool on = !m_deter.value(ch).lit;
+        m_switching = true;
+        updateTalk();
+        runAsync(this, [d = devices::of(ch), ch, on] {
+            NvrHttp http(d.ep, d.cert);
+            deter::setLight(http, ch, on);
+            return true;
+        }, [this, ch, on](bool) {
+            m_switching = false;
+            m_deter[ch].lit = on;
+            updateTalk();
+        }, [this](const QString &e) {
+            m_switching = false;
+            updateTalk();
+            emit message(tr("The light didn't change: %1").arg(e));
+        });
+    };
+    updateDeter(); // the click has checked it already
+    m_buttons.lightPin && withPin ? withPin(tr("PIN for the light"), run) : run();
+}
+
+void LiveView::askForSiren()
+{
+    const Tile *t = tile(m_single);
+    if (!t)
+        return;
+    const int ch = devices::firstLens(m_single);
+    const auto send = [this, ch](bool on) {
+        runAsync(this, [d = devices::of(ch), ch, on] {
+            NvrHttp http(d.ep, d.cert);
+            on ? deter::sound(http, ch) : deter::hush(http, ch);
+            return true;
+        }, [this, ch, on](bool) {
+            m_sounding = on ? ch : -1;
+            on ? m_sirenOver->start(20000) : m_sirenOver->stop();
+            updateTalk();
+        }, [this](const QString &e) { emit message(tr("The siren didn't answer: %1").arg(e)); });
+    };
+    if (m_sounding == ch) {
+        send(false);
+        return;
+    }
+    if (!m_buttons.siren)
+        return;
+    if (m_buttons.sirenPin && withPin) { // nobody types that by accident
+        withPin(tr("PIN for the siren of %1").arg(t->cam.name), [send] { send(true); });
+        return;
+    }
+    auto *box = new QMessageBox(QMessageBox::Warning, tr("Sound the siren?"), tr("Are you sure you want to sound the siren of %1?").arg(t->cam.name), QMessageBox::Cancel, this);
+    box->setInformativeText(tr("It is loud, and everyone near the camera hears it. It stops by itself after a few times."));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setObjectName(QStringLiteral("sirenBox"));
+    box->setTextFormat(Qt::PlainText);
+    const QString yes = box->addButton(tr("Sound it"), QMessageBox::AcceptRole)->text();
+    box->setDefaultButton(QMessageBox::Cancel);
+    connect(box, &QMessageBox::buttonClicked, this, [send, yes](QAbstractButton *b) {
+        if (b->text() == yes)
+            send(true);
+    });
+    box->open();
 }
 
 int LiveView::playing() const

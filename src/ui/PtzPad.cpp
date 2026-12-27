@@ -375,6 +375,8 @@ void PtzPad::fillExtras(const ptz::Able &a)
             connect(slider, &QSlider::valueChanged, rest, qOverload<>(&QTimer::start));
             connect(rest, &QTimer::timeout, this, [this, slider, channel = m_channel] {
                 const int at = slider->value();
+                if (channel != m_channel) // another camera is open by now
+                    return;
                 m_able[channel].focusAt = at;
                 once([at](NvrHttp &h, int ch) { ptz::focusAt(h, ch, at); });
             });

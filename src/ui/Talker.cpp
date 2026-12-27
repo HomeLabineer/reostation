@@ -1,6 +1,7 @@
 #include "Talker.h"
 #include "Talk.h"
 
+#include <QDeadlineTimer>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QMutex>
@@ -8,13 +9,54 @@
 #include <QWaitCondition>
 #include <QtEndian>
 #include <pulse/error.h>
+#include <pulse/pulseaudio.h>
 #include <pulse/simple.h>
 #include <thread>
 
 static constexpr int kIdle = 30000, kLongest = 120000;
 
+// The name of what would be recorded; empty if the sound service doesn't say in time.
+static QByteArray defaultSource()
+{
+    QByteArray name;
+    pa_mainloop *loop = pa_mainloop_new();
+    pa_context *c = pa_context_new(pa_mainloop_get_api(loop), "ReoViewer");
+    bool done = false;
+    struct Answer {
+        QByteArray *name;
+        bool *done;
+    } answer{&name, &done};
+    if (pa_context_connect(c, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) >= 0) {
+        bool asked = false;
+        for (QDeadlineTimer deadline(2000); !done && !deadline.hasExpired();) {
+            pa_mainloop_prepare(loop, 100000);
+            pa_mainloop_poll(loop);
+            pa_mainloop_dispatch(loop);
+            const auto state = pa_context_get_state(c);
+            if (!PA_CONTEXT_IS_GOOD(state))
+                break;
+            if (state == PA_CONTEXT_READY && !asked) {
+                asked = true;
+                pa_operation_unref(pa_context_get_server_info(c, [](pa_context *, const pa_server_info *i, void *to) {
+                    auto *a = static_cast<Answer *>(to);
+                    *a->name = i ? i->default_source_name : nullptr;
+                    *a->done = true;
+                }, &answer));
+            }
+        }
+        pa_context_disconnect(c);
+    }
+    pa_context_unref(c);
+    pa_mainloop_free(loop);
+    return name;
+}
+
+bool Talker::isMicrophone(const QByteArray &source) { return !source.endsWith(".monitor"); }
+
 // PulseAudio's own interface, which PipeWire answers too, so it works on nearly every desktop.
 std::function<Talker::Read(int, int)> Talker::microphone = [](int rate, int bytes) -> Read {
+    if (!isMicrophone(defaultSource())) // what the computer plays would go out through the camera
+        throw bc::Error(Talker::tr("No microphone is connected."));
     const pa_sample_spec spec{PA_SAMPLE_S16LE, uint32_t(rate), 1};
     pa_buffer_attr buffer{uint32_t(-1), uint32_t(-1), uint32_t(-1), uint32_t(-1), uint32_t(bytes)};
     int error = 0;
@@ -35,7 +77,8 @@ struct Talker::Job {
     QPointer<Talker> owner;
     QMutex mutex;
     QWaitCondition wake;
-    bool wanted = false, closed = false, ended = false;
+    QWaitCondition gone;
+    bool wanted = false, closed = false, ended = false, finished = false;
     std::thread thread;
     bool on()
     {
@@ -75,7 +118,12 @@ void Talker::start(const bc::Endpoint &ep, int channel)
     m_job->channel = channel;
     m_job->owner = this;
     m_job->wanted = true;
-    m_job->thread = std::thread([job = m_job] { run(job); });
+    m_job->thread = std::thread([job = m_job] {
+        run(job);
+        QMutexLocker lock(&job->mutex);
+        job->finished = true;
+        job->gone.wakeAll();
+    });
     set(State::Connecting);
 }
 
@@ -92,13 +140,18 @@ void Talker::stop()
 void Talker::close()
 {
     if (const auto job = std::exchange(m_job, nullptr)) {
+        bool stuck = false;
         {
             QMutexLocker lock(&job->mutex);
             job->closed = true;
             job->wanted = false;
             job->wake.wakeAll();
+            // So the camera has heard that it's over. But a sound service that hangs must not take the window with it.
+            for (QDeadlineTimer deadline(5000); !job->finished && !deadline.hasExpired();)
+                job->gone.wait(&job->mutex, deadline);
+            stuck = !job->finished;
         }
-        job->thread.join(); // so the camera has heard that it's over
+        stuck ? job->thread.detach() : job->thread.join();
     }
     set(State::Quiet);
 }
@@ -157,6 +210,8 @@ void Talker::run(const std::shared_ptr<Job> &job)
                 if (clock.hasExpired(kLongest))
                     throw bc::Error(tr("Stopped talking after two minutes"));
                 read(sound);
+                if (!job->on()) // let go meanwhile
+                    break;
                 int loudest = 0;
                 for (qsizetype i = 0; i < sound.size(); i += 2)
                     loudest = qMax(loudest, qAbs(int(qFromLittleEndian<qint16>(sound.constData() + i))));

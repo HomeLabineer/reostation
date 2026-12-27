@@ -46,12 +46,18 @@ Settings Settings::load()
     s.alerts.on = f.value(QStringLiteral("alerts/on"), s.alerts.on).toBool();
     s.alerts.kinds = alerts::Rules::readKinds(f.value(QStringLiteral("alerts/cameras")).toString());
     s.alerts.gap = qBound(5, f.value(QStringLiteral("alerts/gap"), s.alerts.gap).toInt(), 86400);
+    s.alerts.special = f.value(QStringLiteral("alerts/special"), s.alerts.special).toBool();
+    s.offline = f.value(QStringLiteral("alerts/offline"), s.offline).toBool();
     s.alerts.quiet = f.value(QStringLiteral("alerts/quiet"), s.alerts.quiet).toBool();
     for (const auto &[key, time] : {std::pair(QStringLiteral("alerts/from"), &s.alerts.from), std::pair(QStringLiteral("alerts/to"), &s.alerts.to)})
         if (const QTime t = QTime::fromString(f.value(key).toString(), QStringLiteral("HH:mm")); t.isValid())
             *time = t;
     s.tray = f.value(QStringLiteral("view/tray"), s.tray).toBool();
     s.trayTold = f.value(QStringLiteral("view/trayTold"), s.trayTold).toBool();
+    s.light = f.value(QStringLiteral("buttons/light"), s.light).toBool();
+    s.siren = f.value(QStringLiteral("buttons/siren"), s.siren).toBool();
+    s.lightPin = f.value(QStringLiteral("buttons/lightPin"), s.lightPin).toBool();
+    s.sirenPin = f.value(QStringLiteral("buttons/sirenPin"), s.sirenPin).toBool();
     s.pin = f.value(QStringLiteral("view/pin")).toString();
     s.clock = f.value(QStringLiteral("view/clock"), s.clock).toBool();
     s.names = f.value(QStringLiteral("view/names"), s.names).toBool();
@@ -73,11 +79,17 @@ void Settings::save() const
     f.setValue(QStringLiteral("alerts/on"), alerts.on);
     f.setValue(QStringLiteral("alerts/cameras"), alerts.kindsText());
     f.setValue(QStringLiteral("alerts/gap"), alerts.gap);
+    f.setValue(QStringLiteral("alerts/special"), alerts.special);
+    f.setValue(QStringLiteral("alerts/offline"), offline);
     f.setValue(QStringLiteral("alerts/quiet"), alerts.quiet);
     f.setValue(QStringLiteral("alerts/from"), alerts.from.toString(QStringLiteral("HH:mm")));
     f.setValue(QStringLiteral("alerts/to"), alerts.to.toString(QStringLiteral("HH:mm")));
     f.setValue(QStringLiteral("view/tray"), tray);
     f.setValue(QStringLiteral("view/trayTold"), trayTold);
+    f.setValue(QStringLiteral("buttons/light"), light);
+    f.setValue(QStringLiteral("buttons/siren"), siren);
+    f.setValue(QStringLiteral("buttons/lightPin"), lightPin);
+    f.setValue(QStringLiteral("buttons/sirenPin"), sirenPin);
     pin.isEmpty() ? f.remove(QStringLiteral("view/pin")) : f.setValue(QStringLiteral("view/pin"), pin);
     for (const QString &g : f.childGroups())
         if (g.startsWith(u"device") && g != u"devices" && !recorder(g.mid(6).toInt()))

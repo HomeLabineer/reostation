@@ -3,6 +3,7 @@
 #include "Recordings.h"
 #include "Report.h"
 
+#include <QSet>
 #include <QCryptographicHash>
 #include <QEventLoop>
 #include <QHash>
@@ -81,14 +82,22 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
     QNetworkReply *reply = net.post(req, body);
     bool changed = false;
     // These devices sign their own certificate, so remember the first one and insist on it afterwards.
-    QObject::connect(reply, &QNetworkReply::sslErrors, reply, [&](const QList<QSslError> &) {
+    // Also on one the system would trust: only this one belongs to the device.
+    const auto known = [&] {
         const QByteArray seen = reply->sslConfiguration().peerCertificate().digest(QCryptographicHash::Sha256).toHex();
         if (m_cert.isEmpty())
             m_cert = seen;
-        if (seen == m_cert)
+        changed |= seen != m_cert;
+        return seen == m_cert;
+    };
+    QObject::connect(reply, &QNetworkReply::sslErrors, reply, [&](const QList<QSslError> &) {
+        if (known())
             reply->ignoreSslErrors();
-        else
-            changed = true;
+    });
+    // Nothing has been sent yet at this point, no password either.
+    QObject::connect(reply, &QNetworkReply::encrypted, reply, [&] {
+        if (!known())
+            reply->abort();
     });
     QEventLoop loop;
     QTimer watch;
@@ -100,7 +109,7 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     loop.exec();
     if (changed)
-        throw Error(QStringLiteral("The security certificate of %1 has changed. If you didn't reset or replace the device, something else may be answering in its place.").arg(m_ep.host));
+        throw CertificateChanged(QStringLiteral("The security certificate of %1 has changed. If you didn't reset or replace the device, something else may be answering in its place.").arg(m_ep.host));
     if (reply->error() != QNetworkReply::NoError)
         throw Error(QStringLiteral("Could not reach %1: %2").arg(m_ep.host, reply->errorString().remove(m_token.isEmpty() ? QStringLiteral("\x01") : m_token)));
     const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).array().at(0).toObject();
@@ -121,6 +130,8 @@ void NvrHttp::login(const QString &expired)
         m_token = known->token;
         return;
     }
+    if (bc::rejected(m_ep))
+        throw bc::rejection(m_ep);
     m_token.clear();
     const QJsonObject r = post(QStringLiteral("Login"),
                                {{"User", QJsonObject{{"Version", "0"}, {"userName", m_ep.user}, {"password", m_ep.password}}}}, 0);
@@ -128,6 +139,10 @@ void NvrHttp::login(const QString &expired)
         const QString why = get(r, {"error", "detail"}).toString();
         if (why.contains(QStringLiteral("max session")))
             throw Error(QStringLiteral("%1 has too many viewers signed in. Close one, or wait: it forgets old ones within an hour.").arg(m_ep.host));
+        if (const QString w = why.toLower(); get(r, {"error", "rspCode"}).toInt() == -7 || w.contains(u"password") || w.contains(u"login") || w.contains(u"user") || w.contains(u"lock")) {
+            bc::setRejected(m_ep, true);
+            throw bc::rejection(m_ep);
+        }
         throw Error(QStringLiteral("%1 refused the sign-in: %2").arg(m_ep.host, why));
     }
     m_token = get(r, {"value", "Token", "name"}).toString();
@@ -249,9 +264,16 @@ RecorderInfo NvrHttp::recorder()
         disks = get(call(QStringLiteral("GetHddInfo"), {}), {"HddInfo"}).toArray();
     } catch (const Refused &) { // no place for a memory card
     }
-    for (const auto &v : disks) // sizes come in MiB
-        r.disks << Disk{get(v, {"number"}).toInt() + 1, get(v, {"capacity"}).toDouble() * 1.048576e-3, get(v, {"size"}).toDouble() * 1.048576e-3,
+    QSet<int> numbers;
+    for (const auto &v : std::as_const(disks)) { // sizes come in MiB
+        // Without a number of its own it can be shown, but not erased: the wrong one would be.
+        const QJsonValue n = get(v, {"number"});
+        const bool sure = n.isDouble() && n.toInt(-1) >= 0 && n.toInt() < 64 && !numbers.contains(n.toInt());
+        if (sure)
+            numbers << n.toInt();
+        r.disks << Disk{sure ? n.toInt() + 1 : 0, get(v, {"capacity"}).toDouble() * 1.048576e-3, get(v, {"size"}).toDouble() * 1.048576e-3,
                         get(v, {"mount"}).toInt() == 1 && get(v, {"format"}).toInt() == 1};
+    }
     return r;
 }
 
@@ -303,6 +325,18 @@ QList<Camera> NvrHttp::cameras()
     return out;
 }
 
+QHash<int, bool> NvrHttp::online()
+{
+    QHash<int, bool> out;
+    try {
+        for (const auto &v : get(call(QStringLiteral("GetChannelstatus"), {}), {"status"}).toArray())
+            if (const int n = get(v, {"channel"}).toInt(-1); n >= 0 && n < devices::Lens)
+                out[n] = get(v, {"online"}).toInt() == 1;
+    } catch (const Refused &) { // a camera on its own: it has just answered
+    }
+    return out;
+}
+
 QList<Camera> NvrHttp::bodies()
 {
     QList<Camera> out;
@@ -318,8 +352,14 @@ QList<Camera> NvrHttp::bodies()
         return out;
     }
     const auto list = get(call(QStringLiteral("GetChannelstatus"), {}), {"status"}).toArray();
+    QSet<int> channels;
     for (const auto &v : list) {
-        Camera c{get(v, {"channel"}).toInt(), get(v, {"name"}).toString(), get(v, {"uid"}).toString(), get(v, {"online"}).toInt() == 1};
+        const QJsonValue n = get(v, {"channel"});
+        // A number that makes no sense would point at another camera, even on another recorder.
+        if (!n.isDouble() || n.toInt(-1) < 0 || n.toInt() >= devices::Lens || channels.contains(n.toInt()))
+            continue;
+        channels << n.toInt();
+        Camera c{n.toInt(), get(v, {"name"}).toString(), get(v, {"uid"}).toString(), get(v, {"online"}).toInt() == 1};
         if (c.online || !c.uid.isEmpty()) {
             if (c.name.isEmpty())
                 c.name = QStringLiteral("Camera %1").arg(c.channel + 1);
@@ -370,7 +410,10 @@ QList<Span> NvrHttp::footage(int channel, const QDate &day)
     QList<Span> out;
     const auto files = get(r, {"SearchResult", "File"}).toArray();
     for (const auto &f : files) {
-        const Span s{fromApi(get(f, {"StartTime"})), fromApi(get(f, {"EndTime"}))};
+        Span s{fromApi(get(f, {"StartTime"})), fromApi(get(f, {"EndTime"}))};
+        // In autumn an hour comes twice, and the end can seem to lie before the start.
+        if (s.start.isValid() && s.end.isValid() && s.end <= s.start && s.start.date().startOfDay().secsTo(s.start.date().addDays(1).startOfDay()) > 86400)
+            s.end = s.end.addSecs(3600);
         if (!s.start.isValid() || !s.end.isValid() || s.end <= s.start)
             continue;
         if (!out.isEmpty() && out.last().end.secsTo(s.start) <= 2)

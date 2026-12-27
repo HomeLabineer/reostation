@@ -48,6 +48,8 @@ int main(int argc, char **argv)
     args.addOption(self);
     QCommandLineOption report(QStringLiteral("diagnostics"), QStringLiteral("Print what a bug report should say about this computer, and exit."));
     args.addOption(report);
+    QCommandLineOption hidden(QStringLiteral("hidden"), QStringLiteral("Start in the tray, if it is on in the settings."));
+    args.addOption(hidden);
     args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, pages, recordings, events, follow, alerts, fold, split, cut, look or save."), QStringLiteral("[time [part]]"));
     args.process(app);
 
@@ -59,7 +61,7 @@ int main(int argc, char **argv)
         return 0;
     }
     OnlyOne one;
-    if (!args.isSet(self) && OnlyOne::wake(OnlyOne::name(), token))
+    if (!args.isSet(self) && OnlyOne::wake(OnlyOne::name(), args.isSet(hidden) ? QByteArray("-") : token))
         return 0;
 
     diagnostics::listen();
@@ -78,14 +80,18 @@ int main(int argc, char **argv)
         const auto all = Settings::load().recorders;
         return !all.isEmpty() && std::all_of(all.begin(), all.end(), [](const auto &r) { return r.host == u"127.0.0.1"; });
     }());
+    if (args.isSet(self) && args.positionalArguments().value(1) == u"guard")
+        MainWindow::presenceMs = 1000;
     theme::setMode(theme::fromName(Settings::load().theme));
     int result = 0;
     {
         MainWindow w;
-        w.show();
+        args.isSet(hidden) && Settings::load().tray ? w.startHidden() : w.show();
         w.start();
         if (!args.isSet(self))
             one.claim(OnlyOne::name(), [&w](const QByteArray &t) {
+                if (t == "-") // started once more by the desktop
+                    return;
                 if (!t.isEmpty())
                     qputenv("XDG_ACTIVATION_TOKEN", t);
                 w.toFront();

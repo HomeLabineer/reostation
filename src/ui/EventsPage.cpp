@@ -149,7 +149,7 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     connect(m_cameraBox, &QComboBox::activated, this, [this] { setCamera(m_cameraBox->currentData().toInt()); });
     bar->addWidget(m_cameraBox);
     const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")},
-                                             {Detection::Visitor, tr("Doorbell")}, {Detection::Motion, tr("Motion")}};
+                                             {Detection::Visitor, tr("Doorbell")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, zones")}};
     for (const auto &[kind, name] : kinds) {
         auto *b = new QToolButton;
         b->setIcon(Timeline::dot(Timeline::colour(kind)));
@@ -340,6 +340,19 @@ void EventsPage::setCameras(const QList<Camera> &cams)
     setDay(m_day);
 }
 
+void EventsPage::setOnline(int channel, bool on)
+{
+    for (Camera &c : m_cams)
+        if (c.channel == channel) {
+            c.online = on;
+            if (on && m_cameraBox->findData(channel) < 0)
+                m_cameraBox->addItem(c.name, channel);
+        }
+    fill();
+    if (on && m_active)
+        next();
+}
+
 void EventsPage::enter()
 {
     m_active = true;
@@ -414,13 +427,15 @@ void EventsPage::setRecognises(const QHash<int, int> &able)
 void EventsPage::fill()
 {
     const int mask = kindMask();
-    constexpr int known = Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Visitor;
+    constexpr int known = Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Visitor | Detection::Special;
     QList<EventList::Item> items;
+    bool special = false;
     int unrecognised = 0;
     for (const Camera &c : std::as_const(m_cams)) {
         if (m_camera >= 0 && c.channel != m_camera)
             continue;
         for (const Detection &d : m_found.value(c.channel)) {
+            special |= (d.kinds & Detection::Special) != 0;
             const bool motion = !(d.kinds & known);
             if (motion ? !(mask & Detection::Motion) : !(d.kinds & mask & known)) {
                 unrecognised += motion;
@@ -430,6 +445,7 @@ void EventsPage::fill()
         }
     }
     std::stable_sort(items.begin(), items.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; }); // latest first
+    m_kinds.last()->setVisible(special); // few cameras know them
     m_list->setItems(items);
     const bool all = loaded();
     const QString hidden = unrecognised ? tr("%1 with only motion hidden").arg(unrecognised) : QString();

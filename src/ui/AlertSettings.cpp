@@ -60,6 +60,12 @@ AlertSettings::AlertSettings(const alerts::Rules &rules, QWidget *parent) : QWid
         w->setFocusPolicy(Qt::StrongFocus);
         w->installEventFilter(this);
     }
+    m_special = new QCheckBox(tr("Also for packages, and for lines and zones set up on a camera"));
+    box->insertWidget(0, m_special);
+    connect(m_special, &QCheckBox::clicked, this, [this](bool on) {
+        m_rules.special = on;
+        emit changed(m_rules);
+    });
     connect(example, &QPushButton::clicked, this, &AlertSettings::tryRequested);
     connect(m_on, &QCheckBox::clicked, this, [this](bool on) {
         m_rules.on = on;
@@ -100,6 +106,7 @@ void AlertSettings::setRules(const alerts::Rules &rules)
     const QSignalBlocker a(m_from), b(m_to);
     m_on->setChecked(rules.on);
     m_quiet->setChecked(rules.quiet);
+    m_special->setChecked(rules.special);
     if (m_gap->findData(rules.gap) < 0)
         m_gap->addItem(tr("%1 seconds").arg(rules.gap), rules.gap);
     m_gap->setCurrentIndex(m_gap->findData(rules.gap));

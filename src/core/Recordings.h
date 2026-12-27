@@ -5,7 +5,9 @@
 #include "StreamClock.h"
 
 struct Detection {
-    enum Kind { Motion = 1, Person = 2, Vehicle = 4, Animal = 8, Visitor = 16, Other = 32 };
+    enum Kind { Motion = 1, Person = 2, Vehicle = 4, Animal = 8, Visitor = 16, Other = 32,
+        Package = 64, Zone = 128, // a line crossed, a zone entered, something left or taken there
+        Special = Package | Zone };
     QDateTime start, end;
     int kinds = 0;
 };

@@ -2,6 +2,11 @@
 #include "Devices.h"
 #include "BcCodec.h"
 
+#include <memory>
+#include <QScopeGuard>
+#include <QMutex>
+#include <QHash>
+#include <QCryptographicHash>
 #include <QDeadlineTimer>
 
 namespace bc {
@@ -30,7 +35,7 @@ void Session::write(const QByteArray &data, int timeoutMs)
 {
     m_socket.write(data);
     while (m_socket.bytesToWrite() > 0) {
-        if (m_cancelled)
+        if (m_cancelled && !m_holdOn)
             throw Cancelled();
         if (!m_socket.waitForBytesWritten(timeoutMs))
             throw Error(QStringLiteral("Could not send to %1: %2").arg(m_ep.host, m_socket.errorString()));
@@ -71,7 +76,7 @@ Session::Message Session::receive(int timeoutMs, quint32 streamId)
             throw Error(QStringLiteral("%1 sent data that isn't valid").arg(m_ep.host));
         if (p == Parse::Ok && m_buffer.size() >= qsizetype(h.size) + h.bodyLength)
             break;
-        if (m_cancelled)
+        if (m_cancelled && !m_holdOn)
             throw Cancelled();
         if (deadline.hasExpired())
             throw Timeout(QStringLiteral("%1 did not answer in time").arg(m_ep.host));
@@ -114,8 +119,42 @@ Session::Message Session::receive(int timeoutMs, quint32 streamId)
     return m;
 }
 
+// Rejected passwords, by device and user; only their hashes.
+static QMutex rejectedMutex;
+static QHash<QString, QByteArray> rejectedOnes;
+static QString doorOf(const Endpoint &ep) { return ep.host.toLower() + QLatin1Char('\n') + ep.user; }
+static QByteArray sealOf(const Endpoint &ep) { return QCryptographicHash::hash(ep.password.toUtf8(), QCryptographicHash::Sha256); }
+
+bool rejected(const Endpoint &ep)
+{
+    QMutexLocker lock(&rejectedMutex);
+    return rejectedOnes.value(doorOf(ep)) == sealOf(ep);
+}
+
+void setRejected(const Endpoint &ep, bool on)
+{
+    QMutexLocker lock(&rejectedMutex);
+    on ? void(rejectedOnes[doorOf(ep)] = sealOf(ep)) : void(rejectedOnes.remove(doorOf(ep)));
+}
+
+Rejected rejection(const Endpoint &ep) { return Rejected(QStringLiteral("%1 doesn't accept the user name or password").arg(ep.host)); }
+
+// One at a time tries its luck with a device: of ten connections that come back at once with an old
+// password, only the first may find out.
+static std::shared_ptr<QMutex> doorstep(const Endpoint &ep)
+{
+    static QHash<QString, std::shared_ptr<QMutex>> all;
+    QMutexLocker lock(&rejectedMutex);
+    auto &one = all[doorOf(ep) + QLatin1Char('\n') + QString::number(ep.port)];
+    if (!one)
+        one = std::make_shared<QMutex>();
+    return one;
+}
+
 void Session::login()
 {
+    if (rejected(m_ep))
+        throw rejection(m_ep);
     m_socket.connectToHost(m_ep.host, m_ep.port);
     // Not in small steps: Qt drops the attempt when the wait runs out.
     if (!m_socket.waitForConnected(5000))
@@ -136,6 +175,13 @@ void Session::login()
         + hashString(m_ep.password + nonce).toLatin1()
         + "</password>\n<userVer>1</userVer>\n</LoginUser>\n<LoginNet version=\"1.1\">\n<type>LAN</type>\n"
           "<udpPort>0</udpPort>\n</LoginNet>\n</body>\n";
+    const auto door = doorstep(m_ep);
+    while (!door->tryLock(100))
+        if (m_cancelled)
+            throw Cancelled();
+    const auto unlock = qScopeGuard([&] { door->unlock(); });
+    if (rejected(m_ep))
+        throw rejection(m_ep);
     const QByteArray key = hashString(nonce + QLatin1Char('-') + m_ep.password).left(16).toLatin1();
     const quint32 id = nextId(-1);
     send(1, id, -1, body, false);
@@ -144,8 +190,10 @@ void Session::login()
     do
         r = receive(10000);
     while (r.command != 1 || r.id != id);
-    if (r.status == 401)
-        throw Error(QStringLiteral("%1 refused the user name or password").arg(m_ep.host));
+    if (r.status == 401) {
+        setRejected(m_ep, true);
+        throw rejection(m_ep);
+    }
     if (r.status != 200)
         throw Error(QStringLiteral("%1 refused the sign-in (%2)").arg(m_ep.host).arg(r.status));
 }
@@ -163,6 +211,46 @@ QByteArray Session::request(quint32 command, int channel, const QByteArray &body
             throw Refused(QStringLiteral("%1 refused command %2 (%3)").arg(m_ep.host).arg(command).arg(m.status));
         return m.xml;
     }
+}
+
+QByteArray Session::requestAnyway(quint32 command, int channel, const QByteArray &body, int timeoutMs)
+{
+    const quint32 id = nextId(channel);
+    send(command, id, channel, body, true);
+    m_holdOn = true;
+    const auto back = qScopeGuard([this] { m_holdOn = false; });
+    QDeadlineTimer deadline(timeoutMs);
+    bool hurry = false;
+    for (;;) {
+        if (m_cancelled && !hurry) {
+            hurry = true;
+            deadline.setRemainingTime(qMin<qint64>(deadline.remainingTime(), 3000));
+        }
+        try {
+            const Message m = receive(int(qBound(qint64(1), deadline.remainingTime(), qint64(250))));
+            if (m.command != command || m.id != id)
+                continue;
+            if (m.status != 200 && m.status != 201 && m.status != 300)
+                throw Refused(QStringLiteral("%1 refused command %2 (%3)").arg(m_ep.host).arg(command).arg(m.status));
+            return m.xml;
+        } catch (const Timeout &) {
+            if (deadline.hasExpired()) {
+                if (m_cancelled)
+                    throw Cancelled();
+                throw;
+            }
+        }
+    }
+}
+
+void Session::goodbye(quint32 command, int channel, const QByteArray &body)
+{
+    m_holdOn = true;
+    try {
+        request(command, channel, body, 2000);
+    } catch (const std::exception &) {
+    }
+    m_holdOn = false;
 }
 
 void Session::sendBinary(quint32 command, int channel, const QByteArray &data)

@@ -12,6 +12,7 @@ public:
     // Opens the microphone; what it returns fills the array with sound, or throws.
     using Read = std::function<void(QByteArray &)>;
     static std::function<Read(int rate, int bytes)> microphone;
+    static bool isMicrophone(const QByteArray &source); // and not what the speakers play
     static inline bool dry = false; // for tests: everything but making a sound
 
     explicit Talker(QObject *parent = nullptr);

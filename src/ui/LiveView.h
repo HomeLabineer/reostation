@@ -1,8 +1,10 @@
 #pragma once
+#include "Deter.h"
 #include "Follow.h"
 #include "Layouts.h"
 #include "NvrHttp.h"
 #include <QWidget>
+#include <functional>
 
 class LayoutEditor;
 class Pager;
@@ -33,6 +35,10 @@ public:
     void maximise(int channel); // -1 returns to the layout
     int maximised() const { return m_single; }
     int playing() const;
+    bool showsNow(int channel) const; // it is on screen, not on another page
+    void setOnline(int channel, bool on);
+    QList<Camera> onScreen() const; // online ones
+    bool clear() const { return m_state.singleClear; }
     QString describe() const; // for bug reports, without names
     int shown() const; // online cameras that should have a picture now
     void setBarVisible(bool on);
@@ -66,7 +72,14 @@ public:
     bool saveEdit(const QString &name);
     void cancelEdit();
 
+    struct Buttons { // light and siren: allowed here, and only with the PIN
+        bool light = true, siren = true, lightPin = false, sirenPin = false;
+    };
+    void setButtons(const Buttons &b);
+    std::function<void(const QString &why, const std::function<void()> &run)> withPin; // runs it once the PIN was right
+
 signals:
+    void refused(int channel); // its device doesn't accept the password any more
     void maximisedChanged(int channel);
     void boxesChanged(bool on);
     void fullScreenRequested();
@@ -100,6 +113,9 @@ private:
     void updateEditPanel();
     void updateTalk();
     void updatePad();
+    void updateDeter(); // light and siren
+    void switchLight();
+    void askForSiren();
     void showLabels(const QHash<int, QPointF> &places);
     void makeLarge(int channel);
     void lookAgain(); // whom to follow now
@@ -137,7 +153,12 @@ private:
     Talker *m_talker;
     PtzPad *m_pad;
     QWidget *m_talkBar;
-    QToolButton *m_talk;
+    QToolButton *m_talk, *m_light, *m_siren;
+    QHash<int, deter::Able> m_deter; // by camera, once asked
+    Buttons m_buttons;
+    bool m_switching = false;
+    int m_sounding = -1; // the camera whose siren is on, as far as we know
+    QTimer *m_sirenOver;
     QProgressBar *m_level;
     bool m_resting = false;
 };

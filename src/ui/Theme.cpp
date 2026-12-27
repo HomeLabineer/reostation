@@ -230,6 +230,9 @@ static QStringList drawing(const QString &name)
         {QStringLiteral("left"), {QStringLiteral("M 14.5 6 L 8.5 12 L 14.5 18")}},
         {QStringLiteral("right"), {QStringLiteral("M 9.5 6 L 15.5 12 L 9.5 18")}},
         {QStringLiteral("zoom"), {QStringLiteral("O 10.5 10.5 6.5"), QStringLiteral("M 15.4 15.4 L 20.5 20.5"), QStringLiteral("M 7.8 10.5 L 13.2 10.5"), QStringLiteral("M 10.5 7.8 L 10.5 13.2")}},
+        {QStringLiteral("bulb"), {QStringLiteral("O 12 10 6"), QStringLiteral("M 9.5 17 L 14.5 17"), QStringLiteral("M 10.5 20.5 L 13.5 20.5")}},
+        {QStringLiteral("siren"), {QStringLiteral("M 5 19.5 L 19 19.5"), QStringLiteral("M 7.5 19.5 L 7.5 13.5 L 9.5 10.5 L 14.5 10.5 L 16.5 13.5 L 16.5 19.5"), QStringLiteral("M 12 3 L 12 6"), QStringLiteral("M 4.5 6 L 6.5 8"), QStringLiteral("M 19.5 6 L 17.5 8")}},
+        {QStringLiteral("camera"), {QStringLiteral("R 3 7 18 12.5 2.5"), QStringLiteral("O 12 13.2 3.6"), QStringLiteral("M 8.5 7 L 10 4.5 L 14 4.5 L 15.5 7")}},
         {QStringLiteral("grid"), {QStringLiteral("R 3.5 3.5 7 7 1.6"), QStringLiteral("R 13.5 3.5 7 7 1.6"), QStringLiteral("R 3.5 13.5 7 7 1.6"), QStringLiteral("R 13.5 13.5 7 7 1.6")}},
     };
     return all.value(name);

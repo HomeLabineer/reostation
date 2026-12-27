@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 #include "SaveDialog.h"
 #include "Timeline.h"
+#include "Autostart.h"
 #include "WeekEditor.h"
 #include "ZoneEditor.h"
 #include <QSignalSpy>
@@ -420,6 +421,38 @@ private slots:
             QFile left(name); // as after a crash
             QVERIFY(left.open(QIODevice::WriteOnly));
         }
+    }
+    void clocksChange()
+    {
+        qputenv("TZ", "America/Chicago");
+        tzset();
+        const auto back = qScopeGuard([] { qunsetenv("TZ"); tzset(); });
+        Timeline t;
+        t.resize(2400, 120);
+        for (const QDate day : {QDate(2026, 3, 8), QDate(2026, 11, 1), QDate(2026, 12, 24)}) {
+            t.setDay(day);
+            QSignalSpy picked(&t, &Timeline::timePicked);
+            const double length = double(day.startOfDay().secsTo(day.addDays(1).startOfDay()));
+            const QDateTime noon(day, QTime(12, 0)), late(day, QTime(23, 30));
+            for (const QDateTime &when : {noon, late}) {
+                const QPoint at(int(double(day.startOfDay().secsTo(when)) / length * 2400), 40);
+                QTest::mouseClick(&t, Qt::LeftButton, {}, at);
+                QVERIFY(!picked.isEmpty());
+                QVERIFY2(qAbs(picked.last()[0].toDateTime().secsTo(when)) < 60, qPrintable(picked.last()[0].toDateTime().toString()));
+            }
+        }
+    }
+    void startsWithTheDesktop()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        const auto back = qScopeGuard([] { autostart::set(false); QStandardPaths::setTestModeEnabled(false); });
+        QVERIFY(autostart::set(false) && !autostart::on());
+        QVERIFY(autostart::set(true) && autostart::on());
+        QFile f(autostart::path());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray t = f.readAll();
+        QVERIFY(t.startsWith("[Desktop Entry]\n") && t.contains("--hidden\n") && t.contains("Exec=\"/"));
+        QVERIFY(autostart::set(false) && !autostart::on());
     }
     void weeksArePainted()
     {

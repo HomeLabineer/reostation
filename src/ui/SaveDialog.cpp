@@ -31,6 +31,11 @@ QString SaveDialog::folderName(const QString &title, const QDate &day)
     return t.isEmpty() ? QString() : day.toString(Qt::ISODate) + u' ' + t;
 }
 
+QString SaveDialog::pictureName(const QString &camera, const QDateTime &when)
+{
+    return QStringLiteral("%1-%2.jpg").arg(safe(camera), when.toString(QStringLiteral("yyyyMMddHHmmss")));
+}
+
 QString SaveDialog::fileName(const Camera &cam, const QDateTime &from, const QDateTime &to)
 {
     const QString f = QStringLiteral("yyyyMMddHHmmss");

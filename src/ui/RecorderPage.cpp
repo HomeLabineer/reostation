@@ -61,6 +61,8 @@ void RecorderMonitor::start(const bc::Endpoint &ep)
                             emit self->updated(l);
                     }, Qt::QueuedConnection);
                 } while (rest(4000));
+            } catch (const bc::Rejected &) {
+                return;
             } catch (const bc::Refused &) { // it doesn't share this, and won't tomorrow
                 return;
             } catch (const std::exception &) { // busy, restarting or too old to say; try again later

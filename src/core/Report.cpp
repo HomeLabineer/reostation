@@ -65,6 +65,13 @@ void Scrubber::secret(const QString &what)
         m_secrets << what;
 }
 
+void Scrubber::place(const QString &host, const QString &instead)
+{
+    if (host.trimmed().size() > 1)
+        m_places.append({host.trimmed(), instead});
+    std::stable_sort(m_places.begin(), m_places.end(), [](const Known &a, const Known &b) { return a.what.size() > b.what.size(); });
+}
+
 QString Scrubber::clean(QString t, bool names) const
 {
     for (const QString &s : m_secrets)
@@ -82,9 +89,14 @@ QString Scrubber::clean(QString t, bool names) const
         {QRegularExpression(QStringLiteral("(?i)\\b(?=[0-9a-f]*\\d)[0-9a-f]{12,}\\b")), QStringLiteral("<id>")},
         {QRegularExpression(QStringLiteral("(?:/var)?/home/[^/\\s:\"']+")), QStringLiteral("~")},
     };
+    const auto swap = [&t](const Known &k) {
+            t.replace(QRegularExpression(QStringLiteral("(?<![\\w])%1(?![\\w])").arg(QRegularExpression::escape(k.what)), QRegularExpression::CaseInsensitiveOption), QString(k.instead).replace(u'\\', QStringLiteral("\\\\")));
+    };
+    for (const Known &k : m_places)
+        swap(k);
     if (names)
         for (const Known &k : m_known)
-            t.replace(QRegularExpression(QStringLiteral("(?<![\\w])%1(?![\\w])").arg(QRegularExpression::escape(k.what)), QRegularExpression::CaseInsensitiveOption), QString(k.instead).replace(u'\\', QStringLiteral("\\\\")));
+            swap(k);
     if (const QString home = QDir::homePath(); home.size() > 1)
         t.replace(home, QStringLiteral("~"));
     for (const auto &[what, instead] : looks)

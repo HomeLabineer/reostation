@@ -33,7 +33,7 @@ private:
     QList<Camera> m_cams;
     QHash<int, int> m_able;
     QHash<std::pair<int, int>, QCheckBox *> m_boxes;
-    QCheckBox *m_on, *m_quiet;
+    QCheckBox *m_on, *m_special, *m_quiet;
     QWidget *m_details, *m_table = nullptr;
     QComboBox *m_gap;
     QTimeEdit *m_from, *m_to;

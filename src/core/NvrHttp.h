@@ -58,6 +58,10 @@ public:
         int channels = 1;
     };
     About about();
+    struct CertificateChanged : bc::Error {
+        using bc::Error::Error;
+    };
+    QHash<int, bool> online(); // by channel; empty for a camera on its own
     // Switches the web API on, over the native protocol. New cameras come with it off.
     static void openWeb(const bc::Endpoint &ep);
     RecorderInfo recorder();

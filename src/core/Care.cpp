@@ -49,6 +49,8 @@ void removeUser(NvrHttp &http, const QString &name)
 
 void eraseDisk(NvrHttp &http, int number)
 {
+    if (number < 1)
+        throw bc::Error(tr("The device doesn't say which disk that is."));
     http.write(QStringLiteral("Format"), {{"HddInfo", QJsonObject{{"id", QJsonArray{number - 1}}}}});
 }
 

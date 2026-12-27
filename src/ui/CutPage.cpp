@@ -229,10 +229,11 @@ QString CutPage::open(const QList<Camera> &cams, const QDateTime &from, const QD
     if (QStorageInfo(base).bytesAvailable() < (secs + 20) * cams.size() * 1'500'000 + 1'000'000'000)
         return tr("There is not enough free space for a copy of the footage.");
     close();
-    // The folder holds nothing but the last cut.
+    // The folder holds nothing but the last cut. That one stays until this one has its footage.
     const auto old = QDir(base).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QString &d : old)
-        QDir(base + u'/' + d).removeRecursively();
+        if (!QFile::exists(base + u'/' + d + QStringLiteral("/cut.json")))
+            QDir(base + u'/' + d).removeRecursively();
     m_dir = base + QStringLiteral("/cut-%1").arg(QDateTime::currentMSecsSinceEpoch());
     if (!QDir().mkpath(m_dir))
         return tr("Could not create %1").arg(m_dir);
@@ -392,6 +393,10 @@ void CutPage::allFetched()
     }
     m_ready = true;
     store();
+    if (QFile::exists(m_dir + QStringLiteral("/cut.json"))) // the one before has been replaced now
+        for (const QString &d : QDir(folder()).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot))
+            if (folder() + u'/' + d != m_dir)
+                QDir(folder() + u'/' + d).removeRecursively();
     applied();
     seek(m_playhead);
 }

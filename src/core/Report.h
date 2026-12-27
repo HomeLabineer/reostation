@@ -17,6 +17,7 @@ public:
     // Something known, such as a name or an address. Whole words only, unless it is a secret.
     void hide(const QString &what, const QString &instead);
     void secret(const QString &what);
+    void place(const QString &host, const QString &instead); // an address; hidden with or without names
     // names: also what hide() was told. Without, only secrets and whatever looks like an address,
     // a serial number or an account.
     QString clean(QString text, bool names = true) const;
@@ -27,4 +28,5 @@ private:
     };
     QList<Known> m_known; // the longest first
     QStringList m_secrets;
+    QList<Known> m_places;
 };

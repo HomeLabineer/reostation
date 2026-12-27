@@ -196,7 +196,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     auto *filters = new QGridLayout;
     filters->setSpacing(6);
     const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")},
-                                             {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}};
+                                             {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, zones")}};
     for (const auto &[kind, name] : kinds) {
         auto *b = new QToolButton;
         b->setIcon(Timeline::dot(Timeline::colour(kind)));
@@ -755,6 +755,15 @@ void PlaybackView::step(int seconds)
         goTo(m_now.addSecs(seconds));
 }
 
+QList<PlaybackView::Still> PlaybackView::stills() const
+{
+    QList<Still> out;
+    for (Pane *p : onScreen())
+        if (p->view->hasPicture())
+            out << Still{p->view, p->cam.name, p->now};
+    return out;
+}
+
 // Cameras and days
 
 int PlaybackView::kindMask() const
@@ -1017,6 +1026,7 @@ void PlaybackView::loadDetections(const Camera &cam)
 
 void PlaybackView::fillEvents()
 {
+    m_filters.last()->setVisible(std::any_of(m_events.begin(), m_events.end(), [](const Event &e) { return e.what.kinds & Detection::Special; }));
     m_list->clear();
     const int mask = kindMask();
     for (int i = int(m_events.size()) - 1; i >= 0; --i) { // latest first

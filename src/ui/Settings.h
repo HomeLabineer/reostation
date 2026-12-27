@@ -27,7 +27,10 @@ struct Settings {
     bool sidebar = true, sidebarFull = false; // shown in a window, and in full screen
     bool doorbell = true; // say when someone rings
     alerts::Rules alerts;
+    bool offline = true; // say when a camera or recorder goes away, and when it is back
     bool tray = false, trayTold = false; // keep running when the window is closed; and whether that was explained
+    // The buttons for a camera's light and siren: whether they work here, and whether they want the PIN.
+    bool light = true, siren = true, lightPin = false, sirenPin = false;
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
     static Settings load();

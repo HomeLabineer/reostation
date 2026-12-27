@@ -49,6 +49,13 @@ public:
     void clipRange(QDateTime &from, QDateTime &to) const;
     void selectRange(const QDateTime &a, const QDateTime &b);
 
+    struct Still {
+        MpvWidget *view = nullptr;
+        QString name;
+        QDateTime when;
+    };
+    QList<Still> stills() const; // what is on screen
+
 signals:
     void saveRequested(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void cutRequested(const QList<int> &channels, const QDateTime &from, const QDateTime &to);

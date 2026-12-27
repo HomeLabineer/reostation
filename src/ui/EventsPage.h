@@ -24,6 +24,8 @@ public:
     explicit EventsPage(QWidget *parent = nullptr);
     ~EventsPage() override;
     void setCameras(const QList<Camera> &cams);
+    void setOnline(int channel, bool on);
+    QString cameraShown() const { return m_event ? m_event->camera : QString(); }
     void enter(); // the page is shown
     void leave(); // and hidden: nothing is fetched or played
     void setDay(const QDate &day);

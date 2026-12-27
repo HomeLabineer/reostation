@@ -66,6 +66,8 @@ void DoorWatch::start(const bc::Endpoint &ep)
                                 self->take(xml);
                         }, Qt::QueuedConnection);
                 });
+            } catch (const bc::Rejected &) { // until someone types another password
+                return;
             } catch (const bc::Cancelled &) {
             } catch (const std::exception &e) { // nothing to tell: live video says so when the recorder is gone
                 logbook::add(QStringLiteral("events"), QString::fromUtf8(e.what()));

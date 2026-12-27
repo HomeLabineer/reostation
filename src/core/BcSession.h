@@ -23,6 +23,11 @@ struct Timeout : Error {
 struct Refused : Error {
     using Error::Error;
 };
+// The user name or password is wrong. Devices lock an address out after a few of those, so it is
+// tried once and then not again until someone types another; see rejected().
+struct Rejected : Error {
+    using Error::Error;
+};
 struct Cancelled : Error {
     Cancelled() : Error(QStringLiteral("Cancelled")) {}
 };
@@ -35,6 +40,11 @@ struct Endpoint {
     quint16 webPort = 443, rtspPort = 554;
 };
 
+// Whether this device has said no to exactly this user and password, over either protocol. Any thread.
+bool rejected(const Endpoint &ep);
+void setRejected(const Endpoint &ep, bool on); // off: someone typed it again on purpose
+Rejected rejection(const Endpoint &ep);        // to throw
+
 class Session
 {
 public:
@@ -44,6 +54,12 @@ public:
     void login();
     // Sends a command and returns the XML of the answer. channel < 0 addresses the device itself.
     QByteArray request(quint32 command, int channel, const QByteArray &body, int timeoutMs = 15000);
+    // The same, but once sent it waits for the answer for a few seconds even if cancelled, because the
+    // device has opened something that must be closed again. Look at cancelled() afterwards.
+    QByteArray requestAnyway(quint32 command, int channel, const QByteArray &body, int timeoutMs);
+    // Closes something, cancelled or not. Never throws.
+    void goodbye(quint32 command, int channel, const QByteArray &body);
+    bool cancelled() const { return m_cancelled; }
     // Sends a command whose answer is followed by binary data, delivered to sink until
     // the device ends it. sink returns false to stop early.
     void stream(quint32 command, quint32 stopCommand, int channel, const QByteArray &body,
@@ -74,6 +90,7 @@ private:
     QByteArray m_aesKey;
     quint32 m_counter = 0;
     std::atomic<bool> m_cancelled{false};
+    bool m_holdOn = false; // cancelled or not
 };
 
 } // namespace bc

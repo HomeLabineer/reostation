@@ -18,6 +18,21 @@ QList<Seen> parse(const QByteArray &events)
                 channel = x.readElementText().toInt();
             else if (x.name() == u"status" || x.name() == u"AItype") // either can say something while the other says none
                 what += x.readElementText(QXmlStreamReader::SkipChildElements).toLower().toUtf8() + ',';
+            else if (x.name() == u"smartAiTypeList") // what lines and zones have seen; an index of 0 is over
+                while (x.readNextStartElement()) {
+                    QByteArray type;
+                    int index = 1;
+                    while (x.readNextStartElement()) {
+                        const auto part = x.name().toString();
+                        const QString t = x.readElementText(QXmlStreamReader::SkipChildElements);
+                        if (part == u"type")
+                            type = t.toLower().toUtf8();
+                        else if (part == u"index")
+                            index = t.toInt();
+                    }
+                    if (index)
+                        what += type + ',';
+                }
             else
                 x.skipCurrentElement();
         }
@@ -64,8 +79,8 @@ int Judge::due(const Seen &s, const Rules &r, const QDateTime &now)
     if (!r.on || r.isQuiet(now.time()))
         return 0;
     int tell = 0;
-    for (int kind : {Detection::Person, Detection::Vehicle, Detection::Animal, Detection::Motion}) {
-        if (!(fresh & kind & r.wanted(s.channel)))
+    for (int kind : {Detection::Person, Detection::Vehicle, Detection::Animal, Detection::Package, Detection::Zone, Detection::Motion}) {
+        if (!(fresh & kind & r.all(s.channel)))
             continue;
         const QDateTime before = c.told.value(kind);
         if (before.isValid() && before <= now && before.secsTo(now) < r.gap)

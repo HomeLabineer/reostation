@@ -39,7 +39,7 @@ PinLock::PinLock(QWidget *parent) : QWidget(parent)
 {
     auto *all = new QVBoxLayout(this);
     all->addStretch();
-    auto *title = new QLabel(tr("Settings are locked"));
+    auto *title = m_title = new QLabel(tr("Settings are locked"));
     title->setObjectName(QStringLiteral("heading"));
     m_entry = new QLineEdit;
     m_entry->setEchoMode(QLineEdit::Password);
@@ -58,6 +58,8 @@ PinLock::PinLock(QWidget *parent) : QWidget(parent)
     setFocusProxy(m_entry);
     reset();
 }
+
+void PinLock::setTitle(const QString &t) { m_title->setText(t); }
 
 void PinLock::reset()
 {

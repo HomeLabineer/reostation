@@ -1,6 +1,8 @@
 #include "Follow.h"
+#include <iterator>
 
-static constexpr int kOrder[] = {Detection::Motion, Detection::Animal, Detection::Vehicle, Detection::Person, Detection::Visitor};
+static constexpr int kOrder[] = {Detection::Motion, Detection::Animal, Detection::Vehicle, Detection::Package, Detection::Zone, Detection::Person, Detection::Visitor};
+static constexpr int kTop = int(std::size(kOrder)); // whoever rings
 static constexpr qint64 kStale = 180000; // the end of it must have been missed
 
 void Follow::see(const alerts::Seen &s, qint64 now)
@@ -31,7 +33,7 @@ int Follow::rank(int channel, qint64 now) const
 {
     const int k = kinds(channel, now);
     int r = 0;
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < kTop; ++i)
         if (k & kOrder[i])
             r = i + 1;
     return r;
@@ -65,9 +67,9 @@ int Follow::at(qint64 now)
     const int here = m_now >= 0 ? rank(m_now, now) : 0;
     if (here)
         m_busy = now;
-    if (now < m_pinnedTo && most < 5) // only the doorbell is more important than someone's own choice
+    if (now < m_pinnedTo && most < kTop) // only the doorbell is more important than someone's own choice
         return m_now;
-    if (best >= 0 && best != m_now && most > here && (m_now < 0 || most == 5 || now - m_from >= Least)) {
+    if (best >= 0 && best != m_now && most > here && (m_now < 0 || most == kTop || now - m_from >= Least)) {
         m_now = best;
         m_from = m_busy = now;
         m_pinnedTo = 0;

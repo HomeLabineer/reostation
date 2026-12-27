@@ -1,4 +1,5 @@
 #include "DeviceSettings.h"
+#include "Devices.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -269,7 +270,7 @@ static QList<QJsonObject> encodings(const QJsonObject &range, int channel)
     QList<QJsonObject> out;
     const auto list = range.value(QStringLiteral("Enc")).toArray();
     for (const auto &e : list)
-        if (const auto bits = e.toObject().value(QStringLiteral("chnBit")); bits.isUndefined() || (bits.toInteger() >> channel) & 1)
+        if (const auto bits = e.toObject().value(QStringLiteral("chnBit")); bits.isUndefined() || (devices::wire(channel) < 63 && (bits.toInteger() >> devices::wire(channel)) & 1))
             out << e.toObject();
     return out;
 }
@@ -439,14 +440,19 @@ static bool sameMasks(const QJsonArray &a, const QJsonArray &b)
 {
     if (a.size() != b.size())
         return false;
-    for (const auto &x : a) // in any order, and to within what rounding does
-        if (std::none_of(b.begin(), b.end(), [&](const QJsonValue &y) {
-                for (int i = 0; i < 4; ++i)
-                    if (qAbs(x.toArray()[i].toDouble() - y.toArray()[i].toDouble()) > 0.03)
-                        return false;
-                return true;
-            }))
+    // In any order, each only once, and to within what rounding does.
+    QList<QJsonValue> left(b.begin(), b.end());
+    for (const auto &x : a) {
+        const auto same = std::find_if(left.begin(), left.end(), [&](const QJsonValue &y) {
+            for (int i = 0; i < 4; ++i)
+                if (qAbs(x.toArray()[i].toDouble() - y.toArray()[i].toDouble()) > 0.008)
+                    return false;
+            return true;
+        });
+        if (same == left.end())
             return false;
+        left.erase(same);
+    }
     return true;
 }
 

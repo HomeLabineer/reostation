@@ -20,7 +20,7 @@ public:
     bool hasSelection() const { return m_selStart.isValid() && m_selEnd.isValid() && m_selStart < m_selEnd; }
     QDateTime selectionStart() const { return m_selStart; }
     QDateTime selectionEnd() const { return m_selEnd; }
-    QSize sizeHint() const override { return {800, 104}; }
+    QSize sizeHint() const override { return {800, 113}; }
     QSize minimumSizeHint() const override { return {300, 104}; }
     static QColor colour(int kind);
     static int mainKind(int kinds); // the one that gives a detection its colour
@@ -50,6 +50,7 @@ private:
     QList<Detection> m_detections;
     int m_kinds = ~0;
     QDateTime m_playhead, m_selStart, m_selEnd;
+    double dayLength() const; // seconds; an hour more or less when the clocks change
     double m_from = 0, m_length = 86400; // seconds of the day in view
     double m_hover = -1, m_pressX = 0, m_pressFrom = 0;
     bool m_pressed = false, m_panning = false, m_selecting = false;
