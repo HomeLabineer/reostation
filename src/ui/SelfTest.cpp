@@ -27,6 +27,7 @@
 #include "MpvWidget.h"
 #include "PlaybackView.h"
 #include "PtzPad.h"
+#include "Talker.h"
 #include "Theme.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
@@ -40,6 +41,7 @@
 #include <QListWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QProcess>
@@ -1985,6 +1987,29 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             w->showSettings();
             locks->open(SettingsPage::Program);
             check("and open again", !locks->locked() && std::ranges::any_of(w->findChildren<QPushButton *>(), [&](QPushButton *b) { return b->property("recorder").isValid() && b->isVisibleTo(w); }));
+            // Talking to one camera and right after to another; the window waits for neither.
+            w->showLive();
+            const auto microphone = std::exchange(Talker::microphone, [](int rate, int bytes) -> Talker::Read {
+                return [ms = bytes * 500 / rate](QByteArray &to) {
+                    QThread::msleep(ulong(ms));
+                    to.fill('\7');
+                };
+            });
+            Talker::dry = false; // the pretend recorder has nobody to disturb
+            const auto talks = [&] { return waitFor([&] { return live->talker()->state() == Talker::State::Talking; }, 8000); };
+            live->maximise(0);
+            live->setTalking(true);
+            check("talking through a camera", talks());
+            QElapsedTimer took;
+            took.start();
+            live->talker()->close();
+            check("ends at once", took.elapsed() < 50);
+            live->maximise(1);
+            live->setTalking(true);
+            check("and goes on with the next", talks());
+            live->maximise(-1);
+            Talker::dry = true;
+            Talker::microphone = microphone;
             // A changed password: one try, not dozens.
             w->showLive();
             waitFor([&] { return live->playing() == 4; }, 15000);
