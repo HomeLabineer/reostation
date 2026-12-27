@@ -178,6 +178,7 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     m_count = new QLabel;
     m_count->setObjectName(QStringLiteral("muted"));
     m_count->setTextFormat(Qt::PlainText);
+    m_count->setAccessibleName(tr("Number of events"));
     m_list = new EventList(&m_store);
     connect(m_list, &EventList::picked, this, &EventsPage::play);
     auto *left = new QVBoxLayout;
@@ -430,7 +431,7 @@ void EventsPage::fill()
     constexpr int known = Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Visitor | Detection::Special;
     QList<EventList::Item> items;
     bool special = false;
-    int unrecognised = 0;
+    int unrecognised = 0, filtered = 0, filteredKinds = 0; // left out by the buttons: plain motion, and all else
     for (const Camera &c : std::as_const(m_cams)) {
         if (m_camera >= 0 && c.channel != m_camera)
             continue;
@@ -439,6 +440,8 @@ void EventsPage::fill()
             const bool motion = !(d.kinds & known);
             if (motion ? !(mask & Detection::Motion) : !(d.kinds & mask & known)) {
                 unrecognised += motion;
+                filtered += !motion;
+                filteredKinds |= motion ? 0 : d.kinds & known;
                 continue;
             }
             items << EventList::Item{d, c.channel, c.name};
@@ -448,15 +451,20 @@ void EventsPage::fill()
     m_kinds.last()->setVisible(special); // few cameras know them
     m_list->setItems(items);
     const bool all = loaded();
-    const QString hidden = unrecognised ? tr("%1 motion-only events hidden").arg(unrecognised) : QString();
     QStringList text{items.size() == 1 ? tr("1 event") : tr("%1 events").arg(items.size())};
     if (!all)
         text = {items.isEmpty() ? tr("Looking for events…") : tr("%1, still looking…").arg(text.first())};
-    if (!hidden.isEmpty())
-        text << hidden;
+    if (filtered)
+        text << tr("%1 hidden by filters").arg(filtered);
+    if (unrecognised)
+        text << (unrecognised == 1 ? tr("1 motion-only event hidden") : tr("%1 motion-only events hidden").arg(unrecognised));
+    QStringList off; // the buttons that would show them
+    for (const auto *b : std::as_const(m_kinds))
+        if (!b->isChecked() && (b->property("kind").toInt() & filteredKinds))
+            off << b->text();
     m_count->setText(text.join(QStringLiteral("  ·  ")));
     const bool blind = m_camera >= 0 && m_able.value(m_camera, 1) == 0;
-    m_list->setEmptyText(!all ? QString() : unrecognised && blind ? tr("This camera detects motion but can't identify people, vehicles or animals. Turn on Motion to see these events.") : unrecognised ? tr("The cameras detected motion but couldn't identify what moved. Turn on Motion to see these events.") : tr("No events found for this day."));
+    m_list->setEmptyText(!all ? QString() : filtered ? (filtered == 1 ? tr("1 event is hidden by your filters. To see it, turn on: %1") : tr("%n events are hidden by your filters. To see them, turn on: %1", nullptr, filtered)).arg(off.join(QStringLiteral(", "))) : unrecognised && blind ? tr("This camera detects motion but can't identify people, vehicles or animals. Turn on Motion to see these events.") : unrecognised ? tr("The cameras detected motion but couldn't identify what moved. Turn on Motion to see these events.") : tr("No events found for this day."));
 }
 
 // Fetching

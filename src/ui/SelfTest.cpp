@@ -615,6 +615,24 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             for (const auto &i : list->items())
                 only &= i.channel == one;
             check("one camera only", only);
+            // An empty list has to say that the buttons are why.
+            ev->setCamera(3); // only an animal there
+            QList<QToolButton *> kinds;
+            for (auto *b : ev->findChildren<QToolButton *>())
+                if (b->property("kind").isValid())
+                    kinds << b;
+            const auto press = [&](int kind) {
+                for (auto *b : kinds)
+                    if (b->property("kind").toInt() == kind)
+                        b->click();
+            };
+            press(Detection::Animal);
+            check("filters that hide everything are named", list->items().isEmpty() && list->emptyText().contains(QStringLiteral("hidden by your filters")) && list->emptyText().contains(QStringLiteral("Animals")) && !list->emptyText().contains(QStringLiteral("People")));
+            std::printf("      %s\n", qPrintable(list->emptyText()));
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("events-filtered"));
+            press(Detection::Animal);
+            check("and come back", !list->items().isEmpty());
             ev->setCamera(-1);
             w->showLive();
             check("leaving stops the player", !ev->now().isValid());

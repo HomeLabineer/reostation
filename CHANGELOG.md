@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.1 (2026-12-27)
+
+- Events: an empty list now says which filters are hiding events
+
 ## 0.23.0 (2026-12-27)
 
 - Restart a single camera. If the recorder can't do it, ReoViewer contacts the camera directly, after checking that it's the right one

@@ -25,6 +25,7 @@ public:
     void setItems(const QList<Item> &items);
     const QList<Item> &items() const { return m_items; }
     void setEmptyText(const QString &t);
+    QString emptyText() const { return m_empty; }
     void setStep(int seconds); // between the pictures of an open row
     void setOpen(int index, bool on);
     bool isOpen(int index) const { return m_open.contains(m_keys.value(index)); }
