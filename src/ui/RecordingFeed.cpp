@@ -1,5 +1,6 @@
 #include "RecordingFeed.h"
 #include "Remuxer.h"
+#include "Report.h"
 #include "StreamClock.h"
 
 #include <QCoreApplication>
@@ -120,6 +121,8 @@ std::shared_ptr<ByteQueue> RecordingFeed::run(const bc::Endpoint &ep, const QDat
             }
         }
         job->queue->finish();
+        if (!error.isEmpty() && !job->stopped)
+            logbook::add(QStringLiteral("video"), error);
         if (!error.isEmpty() && !job->stopped)
             QMetaObject::invokeMethod(app, [=] {
                 if (self && self->m_job == job)

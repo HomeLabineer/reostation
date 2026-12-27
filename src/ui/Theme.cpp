@@ -38,7 +38,7 @@ QMainWindow, QDialog, #page, QMessageBox { background: @window; }
 #heading { font-size: 15pt; font-weight: 600; }
 #title { font-weight: 600; }
 #big { font-size: 20pt; font-weight: 600; }
-#muted, #section { color: @muted; }
+#muted, #section, #followText { color: @muted; }
 #section { font-size: 8.5pt; font-weight: 600; }
 
 QPushButton, QToolButton { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px 10px; }
@@ -53,6 +53,10 @@ QPushButton[primary="true"], QToolButton[primary="true"] { background: @accent; 
 QPushButton[primary="true"]:hover, QToolButton[primary="true"]:hover { background: @accentHover; }
 QPushButton[primary="true"]:focus, QToolButton[primary="true"]:focus { border-color: @text; }
 QPushButton[primary="true"]:disabled, QToolButton[primary="true"]:disabled { background: @raised; color: @faint; }
+QToolButton[popupMode="1"] { padding-right: 24px; }
+QToolButton::menu-button { border: none; border-top-right-radius: 8px; border-bottom-right-radius: 8px; width: 20px; }
+QToolButton::menu-button:hover { background: @border; }
+QToolButton::menu-arrow { image: url(@arrow); width: 11px; height: 11px; }
 QToolButton[tight="true"] { padding: 6px 4px; }
 QToolButton[round="true"] { background: @accent; border-radius: 19px; padding: 0; min-width: 36px; min-height: 36px; }
 QToolButton[round="true"]:hover { background: @accentHover; }
@@ -105,6 +109,8 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QProgressBar { background: @raised; border: none; border-radius: 3px; min-height: 6px; max-height: 6px; }
 QProgressBar::chunk { background: @accent; border-radius: 3px; }
 QToolTip { background: @text; color: @surface; border: none; padding: 4px 7px; }
+#sideHandle { background: @accent; color: #231500; border: 1px solid #231500; border-left: none; font-weight: 800; border-radius: 0px; border-top-right-radius: 7px; border-bottom-right-radius: 7px; padding: 0px; font-size: 15px; }
+#sideHandle:hover { background: #ffc266; }
 #toast { background: @text; border-radius: 10px; }
 #toast QLabel { color: @surface; }
 #toast QPushButton { background: transparent; color: @toastLink; font-weight: 600; }
@@ -189,8 +195,10 @@ void setMode(Mode m)
 static QStringList drawing(const QString &name)
 {
     static const QHash<QString, QStringList> all{
+        {QStringLiteral("sidebar"), {QStringLiteral("R 3 4.5 18 15 3"), QStringLiteral("M 9.5 4.5 L 9.5 19.5")}},
         {QStringLiteral("live"), {QStringLiteral("R 2.5 6 13 12 3"), QStringLiteral("M 15.5 10.5 L 21.5 7 L 21.5 17 L 15.5 13.5")}},
         {QStringLiteral("recordings"), {QStringLiteral("O 12 12 9"), QStringLiteral("M 12 7 L 12 12 L 15.5 14")}},
+        {QStringLiteral("events"), {QStringLiteral("R 3 4 8 6.5 1.6"), QStringLiteral("R 3 13.5 8 6.5 1.6"), QStringLiteral("M 14.5 6 L 21 6"), QStringLiteral("M 14.5 9 L 18.5 9"), QStringLiteral("M 14.5 15.5 L 21 15.5"), QStringLiteral("M 14.5 18.5 L 18.5 18.5")}},
         {QStringLiteral("recorder"), {QStringLiteral("R 3 4 18 7 2"), QStringLiteral("R 3 13 18 7 2"), QStringLiteral("F O 7 7.5 1.1"), QStringLiteral("F O 7 16.5 1.1"), QStringLiteral("M 12 7.5 L 17.5 7.5"), QStringLiteral("M 12 16.5 L 17.5 16.5")}},
         {QStringLiteral("settings"), {QStringLiteral("M 3 7 L 11 7"), QStringLiteral("M 17 7 L 21 7"), QStringLiteral("O 14 7 2.6"), QStringLiteral("M 3 17 L 7 17"), QStringLiteral("M 13 17 L 21 17"), QStringLiteral("O 10 17 2.6")}},
         {QStringLiteral("light"), {QStringLiteral("O 12 12 4"), QStringLiteral("M 12 2.5 L 12 4.5"), QStringLiteral("M 12 19.5 L 12 21.5"), QStringLiteral("M 2.5 12 L 4.5 12"), QStringLiteral("M 19.5 12 L 21.5 12"), QStringLiteral("M 5.3 5.3 L 6.7 6.7"), QStringLiteral("M 17.3 17.3 L 18.7 18.7"), QStringLiteral("M 5.3 18.7 L 6.7 17.3"), QStringLiteral("M 17.3 6.7 L 18.7 5.3")}},
@@ -218,6 +226,10 @@ static QStringList drawing(const QString &name)
         {QStringLiteral("full"), {QStringLiteral("M 4 9 L 4 4 L 9 4"), QStringLiteral("M 15 4 L 20 4 L 20 9"), QStringLiteral("M 20 15 L 20 20 L 15 20"), QStringLiteral("M 9 20 L 4 20 L 4 15")}},
         {QStringLiteral("mic"), {QStringLiteral("F M 12 3 C 9.8 3 9 4.6 9 6 L 9 11 C 9 12.6 10 14 12 14 C 14 14 15 12.6 15 11 L 15 6 C 15 4.6 14.2 3 12 3 Z"), QStringLiteral("M 5.5 11 C 5.5 15 8 17.5 12 17.5 C 16 17.5 18.5 15 18.5 11"), QStringLiteral("M 12 17.5 L 12 21")}},
         {QStringLiteral("about"), {QStringLiteral("O 12 12 9"), QStringLiteral("M 12 11 L 12 16.5"), QStringLiteral("F O 12 7.8 1.2")}},
+        {QStringLiteral("follow"), {QStringLiteral("O 12 12 7"), QStringLiteral("F O 12 12 2.2"), QStringLiteral("M 12 2 L 12 6"), QStringLiteral("M 12 18 L 12 22"), QStringLiteral("M 2 12 L 6 12"), QStringLiteral("M 18 12 L 22 12")}},
+        {QStringLiteral("left"), {QStringLiteral("M 14.5 6 L 8.5 12 L 14.5 18")}},
+        {QStringLiteral("right"), {QStringLiteral("M 9.5 6 L 15.5 12 L 9.5 18")}},
+        {QStringLiteral("zoom"), {QStringLiteral("O 10.5 10.5 6.5"), QStringLiteral("M 15.4 15.4 L 20.5 20.5"), QStringLiteral("M 7.8 10.5 L 13.2 10.5"), QStringLiteral("M 10.5 7.8 L 10.5 13.2")}},
         {QStringLiteral("grid"), {QStringLiteral("R 3.5 3.5 7 7 1.6"), QStringLiteral("R 13.5 3.5 7 7 1.6"), QStringLiteral("R 3.5 13.5 7 7 1.6"), QStringLiteral("R 13.5 13.5 7 7 1.6")}},
     };
     return all.value(name);

@@ -3,6 +3,7 @@
 #pragma once
 #include <QJsonObject>
 #include <QList>
+#include <QRectF>
 #include <optional>
 
 class Edit
@@ -14,6 +15,10 @@ public:
         qint64 from = 0, to = 0;
         int channel = All;
         bool removed = false;
+        // The part of the camera's picture to show, in fractions of it; always in the picture's own
+        // shape. Not for side by side.
+        QRectF view{0, 0, 1, 1};
+        double zoom() const { return channel == All ? 1 : 1 / view.width(); }
         bool operator==(const Piece &) const = default;
     };
     struct Range {
@@ -48,6 +53,11 @@ public:
     // and one step to undo: call with `last` when it ends.
     bool moveEdge(int edge, qint64 t, bool last = true);
 
+    // Zooms in on that spot. Like a drag, it can be many small moves and one step to undo.
+    bool setView(int piece, const QRectF &view, bool last = true);
+    void settle(); // ends such a series
+    static constexpr double MostZoom = 8;
+
     // The cut starts or ends here, whatever pieces that leaves out.
     bool begin(qint64 t);
     bool end(qint64 t);
@@ -66,5 +76,6 @@ private:
     Range m_footage;
     State m_now;
     std::optional<State> m_dragFrom;
+    bool m_viewing = false; // it is a zoom that is going on, not a drag
     QList<State> m_before, m_after;
 };

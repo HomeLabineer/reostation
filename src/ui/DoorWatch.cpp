@@ -1,4 +1,6 @@
 #include "DoorWatch.h"
+#include "Devices.h"
+#include "Report.h"
 #include "Talk.h"
 
 #include <QCoreApplication>
@@ -64,7 +66,9 @@ void DoorWatch::start(const bc::Endpoint &ep)
                                 self->take(xml);
                         }, Qt::QueuedConnection);
                 });
-            } catch (const std::exception &) { // nothing to tell: live video says so when the recorder is gone
+            } catch (const bc::Cancelled &) {
+            } catch (const std::exception &e) { // nothing to tell: live video says so when the recorder is gone
+                logbook::add(QStringLiteral("events"), QString::fromUtf8(e.what()));
             }
             QMutexLocker lock(&job->mutex);
             if (!job->stopped)
@@ -77,10 +81,13 @@ void DoorWatch::start(const bc::Endpoint &ep)
 
 void DoorWatch::take(const QByteArray &events)
 {
+    const int base = devices::base(m_number);
+    for (const alerts::Seen &s : alerts::parse(events))
+        emit seen({s.channel + base, s.kinds});
     const QList<int> now = talk::ringing(events);
     for (int ch : now)
         if (!m_ringing.contains(ch))
-            emit rang(ch);
+            emit rang(ch + base);
     // A message need not mention every camera; only those it does mention are known to be quiet again.
     for (int ch : QList<int>(m_ringing))
         if (!now.contains(ch) && events.contains("<channelId>" + QByteArray::number(ch) + "</channelId>"))

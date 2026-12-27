@@ -2,6 +2,7 @@
 #pragma once
 #include "Boxes.h"
 #include "ByteQueue.h"
+#include <QDateTime>
 #include <QHash>
 #include <QMutex>
 #include <QOpenGLWidget>
@@ -41,12 +42,20 @@ public:
     void panBy(const QPointF &delta);
     void resetZoom();
     void setZoomable(bool on);
+    QRectF visiblePart() const; // of the picture, in fractions; right when the widget has its shape
+    void setVisiblePart(const QRectF &r);
     // Where a point of the picture (0..1 each way) currently appears in the widget.
     QPointF pictureToWidget(const QPointF &p) const;
 
     void setTitle(const QString &t, int channel);
     static inline QHash<int, QPointF> titlePlaces; // see layouts::labelRect; call update() like for titles
     static inline bool titles = true; // call update() on what is on screen after a change
+    static inline bool clock = false; // the same, for the date and time
+    // When the picture was taken. Live pictures know that themselves.
+    void setTime(const QDateTime &t);
+    // What fits: name, date and time; at least the time without its date.
+    static QString labelText(const QString &name, const QDateTime &t, const QFontMetrics &fm, int width);
+    QString label() const; // as on screen now; empty if there is none
     bool titleShown() const; // always while there is a message, or nobody knows which camera it is about
     void setBoxes(const QList<Box> &b);
     int boxCount() const;
@@ -62,6 +71,7 @@ signals:
     void doubleClicked();
     void clicked();
     void videoSizeChanged();
+    void zoomed(bool done); // by hand; done when the mouse lets go
 
 protected:
     void initializeGL() override;
@@ -92,6 +102,8 @@ private:
     quint64 m_serial = 0;
     qint64 m_wanted = -1, m_current = -1;
     double m_position = 0;
+    QDateTime m_time;
+    bool m_live = false;
     QSize m_videoSize;
     double m_zoom = 1;
     QPointF m_pan; // of the picture's centre from the widget's, in pixels

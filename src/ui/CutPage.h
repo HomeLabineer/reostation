@@ -23,7 +23,7 @@ public:
     static constexpr int MaxMinutes = 30;
 
     // Forgets the cut before it. Returns a problem, or nothing.
-    QString open(const bc::Endpoint &ep, const QList<Camera> &cams, const QDateTime &from, const QDateTime &to);
+    QString open(const QList<Camera> &cams, const QDateTime &from, const QDateTime &to);
     bool restore(); // the last cut, from disk
     static bool hasSaved();
     bool isOpen() const { return !m_panes.isEmpty(); }
@@ -76,11 +76,13 @@ private:
     void setRate(int rate);
     void split();
     void removePiece();
+    void toggleZoom();
+    void fitBar();
+    int zoomPiece() const; // the part on screen, if it shows a single camera; or -1
     QList<QRectF> places() const;
     double frameMs() const;
     Pane *find(int channel) const;
 
-    bc::Endpoint m_ep;
     QList<Camera> m_cams;
     QString m_dir;
     Edit m_edit;
@@ -96,5 +98,9 @@ private:
     CutLanes *m_lanes;
     QLabel *m_clock, *m_length;
     QToolButton *m_play, *m_undo, *m_redo;
+    QTimer *m_zoomDone;
+    QWidget *m_bar;
+    bool m_brief = false; // no room for words
+    QPushButton *m_zoom;
     QPushButton *m_split, *m_remove, *m_originals, *m_movie;
 };

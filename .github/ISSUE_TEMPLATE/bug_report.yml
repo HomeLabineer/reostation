@@ -1,0 +1,30 @@
+name: Something doesn't work
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out passwords, addresses and pictures from your cameras: everyone can read this.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      placeholder: |
+        1. Open Recordings
+        2. Click …
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: In ReoViewer, open About and click "Report a problem…", then paste the text here. If ReoViewer doesn't start, run `reoviewer --diagnostics` in a terminal.
+      render: text
+    validations:
+      required: true

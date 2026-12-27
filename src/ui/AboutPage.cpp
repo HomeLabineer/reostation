@@ -94,6 +94,15 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
         ++row;
     }
 
+    auto *trouble = card(all, tr("Something doesn't work?"));
+    auto *help = new QHBoxLayout;
+    help->addWidget(label(tr("Make a report for GitHub. It says which system, recorders and cameras you have and what went wrong lately, without names, addresses or passwords. You see it before anyone else does."), "muted"), 1);
+    auto *report = new QPushButton(tr("Report a problem…"));
+    report->setObjectName(QStringLiteral("report"));
+    connect(report, &QPushButton::clicked, this, &AboutPage::reportRequested);
+    help->addWidget(report);
+    trouble->addLayout(help);
+
     auto *thanks = card(all, tr("Built with"));
     auto *line = new QHBoxLayout;
     line->addWidget(label(tr("Qt %1, mpv and FFmpeg. What ReoViewer knows about Reolink's own protocol comes from studying reolink_aio.").arg(QString::fromLatin1(qVersion())), "muted"), 1);

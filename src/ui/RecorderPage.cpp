@@ -61,6 +61,8 @@ void RecorderMonitor::start(const bc::Endpoint &ep)
                             emit self->updated(l);
                     }, Qt::QueuedConnection);
                 } while (rest(4000));
+            } catch (const bc::Refused &) { // it doesn't share this, and won't tomorrow
+                return;
             } catch (const std::exception &) { // busy, restarting or too old to say; try again later
             }
         } while (rest(30000));
@@ -80,6 +82,56 @@ void RecorderMonitor::stop()
     }
     m_job->thread.join();
     m_job.reset();
+}
+
+RecorderCard::RecorderCard(int number, bool small, QWidget *parent) : QPushButton(parent), m_number(number)
+{
+    setObjectName(QStringLiteral("cardButton"));
+    setCheckable(true);
+    setFocusPolicy(Qt::TabFocus);
+    setMinimumHeight(small ? 58 : 86);
+    auto *box = new QVBoxLayout(this);
+    box->setContentsMargins(12, 10, 12, 12);
+    box->setSpacing(5);
+    m_title = new QLabel;
+    m_title->setObjectName(QStringLiteral("title"));
+    m_title->setTextFormat(Qt::PlainText);
+    m_text = new QLabel;
+    m_text->setObjectName(QStringLiteral("muted"));
+    m_text->setVisible(!small);
+    m_bar = new QProgressBar;
+    m_bar->setTextVisible(false);
+    for (QWidget *w : std::initializer_list<QWidget *>{m_title, m_text, m_bar}) {
+        w->setAttribute(Qt::WA_TransparentForMouseEvents);
+        box->addWidget(w);
+    }
+    m_monitor = new RecorderMonitor(this);
+    connect(m_monitor, &RecorderMonitor::updated, this, [this](const RecorderLoad &l) {
+        if (l.cpu >= 0) {
+            m_text->setText(tr("Processor %1%").arg(l.cpu));
+            m_bar->setValue(l.cpu);
+        }
+        m_load = l;
+        emit loaded(l);
+    });
+    setName({});
+}
+
+void RecorderCard::setName(const QString &name, bool single)
+{
+    if (single) { // it doesn't say how busy it is
+        m_text->setText(tr("Camera on its own"));
+        m_bar->hide();
+    }
+    m_title->setText(name.isEmpty() ? tr("Not connected") : name);
+    setAccessibleName(name.isEmpty() ? tr("Recorder details") : tr("%1: details").arg(name));
+    setToolTip(tr("Processor, disks and cameras (Ctrl+3)"));
+}
+
+void RecorderCard::run(bool on)
+{
+    const Device d = devices::get(m_number);
+    on && d.valid() ? m_monitor->start(d.ep) : m_monitor->stop();
 }
 
 static QLabel *label(const QString &text, const char *kind = nullptr)
@@ -187,11 +239,19 @@ RecorderPage::RecorderPage(QWidget *parent) : QWidget(parent)
     box->addWidget(scroll);
 }
 
-void RecorderPage::setDevice(const bc::Endpoint &ep, const QByteArray &cert, const QList<Camera> &cams)
+void RecorderPage::setDevice(const Device &d, const QList<Camera> &cams)
 {
-    m_ep = ep;
-    m_cert = cert;
-    m_cams = cams;
+    m_number = d.number;
+    m_name = devices::all().size() > 1 || d.single ? d.name : QString();
+    m_single = d.single;
+    m_ep = d.ep;
+    m_cert = d.cert;
+    m_info = {};
+    m_cams.clear();
+    for (const Camera &c : cams)
+        if (devices::numberOf(c.channel) == d.number)
+            m_cams << c;
+    setLoad({});
     m_loaded = false;
     m_cameraInfo.clear();
     m_oldest = {};
@@ -280,15 +340,15 @@ void RecorderPage::refresh(bool all)
 
 void RecorderPage::fill()
 {
-    m_model->setText(m_info.model.isEmpty() ? tr("Recorder") : tr("Reolink %1").arg(m_info.model));
+    m_model->setText(!m_name.isEmpty() ? m_name : m_info.model.isEmpty() ? tr("Recorder") : tr("Reolink %1").arg(m_info.model));
     clear(m_disks);
     double total = 0;
     for (const Disk &d : m_info.disks) {
         total += d.totalGb;
         auto *line = new QHBoxLayout;
-        line->addWidget(label(tr("Disk %1").arg(d.number)));
+        line->addWidget(label(m_single ? tr("Memory card") : tr("Disk %1").arg(d.number)));
         line->addStretch();
-        line->addWidget(label(!d.ok ? tr("Not in use. Check it in the recorder's own menu.") : tr("%1, %2 free").arg(sizeText(d.totalGb), sizeText(d.freeGb)), "muted"));
+        line->addWidget(label(m_single && !d.ok ? tr("Not in use: it has to be erased first, in the settings") : !d.ok ? tr("Not in use. Check it in the recorder's own menu.") : tr("%1, %2 free").arg(sizeText(d.totalGb), sizeText(d.freeGb)), "muted"));
         m_disks->addLayout(line);
         auto *bar = new QProgressBar;
         bar->setTextVisible(false);
@@ -297,7 +357,7 @@ void RecorderPage::fill()
         m_disks->addWidget(bar);
         m_disks->addSpacing(6);
     }
-    auto *full = label(tr("Full disks are normal: the oldest footage makes room for new."), "muted");
+    auto *full = label(!m_single ? tr("Full disks are normal: the oldest footage makes room for new.") : m_info.disks.isEmpty() ? tr("There is no memory card in this camera, so it keeps no recordings.") : tr("A full card is normal: the oldest footage makes room for new."), "muted");
     full->setWordWrap(true);
     m_disks->addWidget(full);
     m_storage->setText(m_oldest.isValid() ? QLocale().toString(m_oldest, QStringLiteral("d MMM yyyy")) : QStringLiteral("–"));
@@ -321,7 +381,8 @@ void RecorderPage::fill()
     for (const Camera &c : m_cams)
         online += c.online;
     add(tr("Cameras"), tr("%1 of %2 online").arg(online).arg(m_cams.size()));
-    add(tr("Memory, uptime"), tr("Reolink recorders don't share these"));
+    if (!m_single)
+        add(tr("Memory, uptime"), tr("Reolink recorders don't share these"));
 
     clear(m_cameras);
     int col = 0;

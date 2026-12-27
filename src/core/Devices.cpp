@@ -1,0 +1,35 @@
+#include "Devices.h"
+
+#include <QMap>
+#include <QMutex>
+
+namespace devices {
+
+static QMutex mutex;
+static QMap<int, Device> known;
+
+void set(const Device &d)
+{
+    QMutexLocker lock(&mutex);
+    known[d.number] = d;
+}
+
+void remove(int number)
+{
+    QMutexLocker lock(&mutex);
+    known.remove(number);
+}
+
+QList<Device> all()
+{
+    QMutexLocker lock(&mutex);
+    return known.values();
+}
+
+Device get(int number)
+{
+    QMutexLocker lock(&mutex);
+    return known.value(number);
+}
+
+} // namespace devices

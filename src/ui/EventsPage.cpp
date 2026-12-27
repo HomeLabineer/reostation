@@ -1,0 +1,667 @@
+#include "EventsPage.h"
+#include "Async.h"
+#include "Devices.h"
+#include "MpvWidget.h"
+#include "RecordingFeed.h"
+#include "Theme.h"
+#include "Timeline.h"
+
+#include <QCalendarWidget>
+#include <QComboBox>
+#include <QCryptographicHash>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QMenu>
+#include <QMutex>
+#include <QPainter>
+#include <QPushButton>
+#include <QStandardPaths>
+#include <QThread>
+#include <QTimer>
+#include <QToolButton>
+#include <QWidgetAction>
+
+static constexpr int kBefore = 3, kAfter = 5; // seconds around an event
+
+// Where the player is in the event; a click goes there.
+class EventBar : public QWidget
+{
+public:
+    std::function<void(double)> clicked;
+    explicit EventBar(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setFixedHeight(18);
+        setCursor(Qt::PointingHandCursor);
+    }
+    void set(double at, double from, double to)
+    {
+        m_at = at;
+        m_from = from;
+        m_to = to;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const auto &c = theme::now();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        const QRectF line(0, height() / 2.0 - 3, width(), 6);
+        p.setBrush(c.hover);
+        p.drawRoundedRect(line, 3, 3);
+        p.setBrush(c.muted); // the event itself, within what is played
+        p.drawRoundedRect(QRectF(m_from * width(), line.y(), (m_to - m_from) * width(), 6), 3, 3);
+        p.setBrush(c.accent);
+        p.drawRoundedRect(QRectF(0, line.y(), m_at * width(), 6), 3, 3);
+        p.drawEllipse(QPointF(qBound(6.0, m_at * width(), width() - 6.0), height() / 2.0), 6, 6);
+    }
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        if (e->button() == Qt::LeftButton && clicked && width() > 0)
+            clicked(qBound(0.0, e->position().x() / width(), 1.0));
+    }
+
+private:
+    double m_at = 0, m_from = 0, m_to = 1;
+};
+
+struct EventsPage::Job {
+    QMutex mutex;
+    bc::Session *session = nullptr;
+    std::atomic<bool> cancelled{false};
+
+    // Signs in and does the work. A recorder that is busy is asked again.
+    void run(const bc::Endpoint &ep, const std::function<void(bc::Session &)> &work)
+    {
+        for (int attempt = 1;; ++attempt) {
+            try {
+                bc::Session s(ep);
+                struct Register {
+                    Job *job;
+                    Register(Job *j, bc::Session *s) : job(j)
+                    {
+                        QMutexLocker lock(&j->mutex);
+                        if (j->cancelled)
+                            throw bc::Cancelled();
+                        j->session = s;
+                    }
+                    ~Register() { QMutexLocker lock(&job->mutex); job->session = nullptr; }
+                } reg(this, &s);
+                s.login();
+                work(s);
+                return;
+            } catch (const bc::Busy &) {
+                if (attempt == 3)
+                    throw;
+            }
+            for (int i = 0; i < 7 * attempt; ++i) {
+                if (cancelled)
+                    throw bc::Cancelled();
+                QThread::msleep(100);
+            }
+        }
+    }
+};
+
+EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
+{
+    setFocusPolicy(Qt::StrongFocus);
+    const auto button = [this](const QString &icon, const QString &tip, auto fn) {
+        auto *b = new QToolButton;
+        b->setIcon(theme::icon(icon));
+        b->setIconSize({20, 20});
+        b->setToolTip(tip);
+        b->setAccessibleName(tip);
+        b->setFocusPolicy(Qt::TabFocus);
+        connect(b, &QToolButton::clicked, this, fn);
+        return b;
+    };
+
+    auto *bar = new QHBoxLayout;
+    bar->setSpacing(6);
+    bar->addWidget(button(QStringLiteral("previous"), tr("The day before"), [this] { setDay(m_day.addDays(-1)); }));
+    m_dayButton = new QToolButton;
+    m_dayButton->setToolTip(tr("Pick a day"));
+    m_dayButton->setPopupMode(QToolButton::InstantPopup);
+    m_dayButton->setFocusPolicy(Qt::TabFocus);
+    m_dayButton->setMinimumWidth(110);
+    auto *menu = new QMenu(this);
+    auto *holder = new QWidgetAction(menu);
+    m_calendar = new QCalendarWidget;
+    m_calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+    m_calendar->setHorizontalHeaderFormat(QCalendarWidget::SingleLetterDayNames);
+    m_calendar->setMinimumWidth(300);
+    holder->setDefaultWidget(m_calendar);
+    menu->addAction(holder);
+    m_dayButton->setMenu(menu);
+    connect(m_calendar, &QCalendarWidget::clicked, this, [this, menu](const QDate &d) {
+        menu->hide();
+        setDay(d);
+    });
+    bar->addWidget(m_dayButton);
+    m_later = button(QStringLiteral("next"), tr("The day after"), [this] { setDay(m_day.addDays(1)); });
+    bar->addWidget(m_later);
+    m_cameraBox = new QComboBox;
+    m_cameraBox->setAccessibleName(tr("Camera"));
+    connect(m_cameraBox, &QComboBox::activated, this, [this] { setCamera(m_cameraBox->currentData().toInt()); });
+    bar->addWidget(m_cameraBox);
+    const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")},
+                                             {Detection::Visitor, tr("Doorbell")}, {Detection::Motion, tr("Motion")}};
+    for (const auto &[kind, name] : kinds) {
+        auto *b = new QToolButton;
+        b->setIcon(Timeline::dot(Timeline::colour(kind)));
+        b->setText(name);
+        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        b->setProperty("chip", true);
+        b->setCheckable(true);
+        b->setChecked(kind != Detection::Motion);
+        b->setProperty("kind", kind);
+        b->setFocusPolicy(Qt::TabFocus);
+        if (kind == Detection::Motion)
+            b->setToolTip(tr("Movement in which the camera recognised nothing. There can be a lot of it."));
+        connect(b, &QToolButton::toggled, this, &EventsPage::fill);
+        bar->addWidget(b);
+        m_kinds << b;
+    }
+    bar->addStretch();
+    m_step = new QComboBox;
+    m_step->setAccessibleName(tr("Pictures in an open row"));
+    m_step->setToolTip(m_step->accessibleName());
+    for (int s : {1, 2, 5, 10})
+        m_step->addItem(s == 1 ? tr("Every second") : tr("Every %1 seconds").arg(s), s);
+    connect(m_step, &QComboBox::currentIndexChanged, this, [this] { m_list->setStep(m_step->currentData().toInt()); });
+    bar->addWidget(m_step);
+
+    m_count = new QLabel;
+    m_count->setObjectName(QStringLiteral("muted"));
+    m_count->setTextFormat(Qt::PlainText);
+    m_list = new EventList(&m_store);
+    connect(m_list, &EventList::picked, this, &EventsPage::play);
+    auto *left = new QVBoxLayout;
+    left->setSpacing(8);
+    left->addWidget(m_count);
+    left->addWidget(m_list, 1);
+
+    // The player
+    m_side = new QWidget;
+    m_side->setMinimumWidth(320);
+    m_side->installEventFilter(this);
+    m_video = new MpvWidget(MpvWidget::Mode::Recording);
+    m_video->setMinimumSize(0, 0);
+    m_feed = new RecordingFeed(m_video);
+    m_bar = new EventBar;
+    m_bar->clicked = [this](double part) {
+        if (!m_event)
+            return;
+        const Detection &d = m_event->what;
+        const qint64 whole = d.start.msecsTo(d.end) + (kBefore + kAfter) * 1000;
+        play(-1, int(part * double(whole) / 100) - kBefore * 10);
+    };
+    m_controls = new QWidget;
+    auto *controls = new QHBoxLayout(m_controls);
+    controls->setContentsMargins(0, 0, 0, 0);
+    controls->setSpacing(4);
+    controls->addWidget(button(QStringLiteral("previous"), tr("The event above (Up)"), [this] { m_list->select(m_list->selected() - 1, true); }));
+    m_play = button(QStringLiteral("play"), tr("Play or pause (Space)"), [this] { setPaused(!m_paused); });
+    m_play->setProperty("round", true);
+    controls->addWidget(m_play);
+    controls->addWidget(button(QStringLiteral("next"), tr("The event below (Down)"), [this] { m_list->select(m_list->selected() + 1, true); }));
+    m_sound = button(QStringLiteral("sound"), tr("Sound on or off (M)"), [this] {
+        m_muted = !m_muted;
+        m_video->setMuted(m_muted);
+        showPlayer();
+    });
+    controls->addWidget(m_sound);
+    m_clock = new QLabel;
+    m_clock->setObjectName(QStringLiteral("title"));
+    QFont clock = m_clock->font();
+    clock.setFeature("tnum", 1);
+    m_clock->setFont(clock);
+    controls->addSpacing(6);
+    controls->addWidget(m_clock);
+    controls->addStretch();
+    m_title = new QLabel;
+    m_title->setObjectName(QStringLiteral("title"));
+    m_about = new QLabel;
+    m_about->setObjectName(QStringLiteral("muted"));
+    for (auto *l : {m_title, m_about}) {
+        l->setTextFormat(Qt::PlainText);
+        l->setWordWrap(true);
+    }
+    m_open = new QPushButton(tr("Open in Recordings"));
+    m_open->setToolTip(tr("With the timeline, other cameras and cutting (R)"));
+    connect(m_open, &QPushButton::clicked, this, [this] {
+        if (m_event)
+            emit openRequested(m_event->channel, m_now.isValid() ? m_now : m_event->what.start, m_event->what.start.addSecs(-kAfter), m_event->what.end.addSecs(kAfter));
+    });
+    m_save = new QPushButton(tr("Save clip"));
+    m_save->setIcon(theme::icon(QStringLiteral("save"), QColor(0x231500)));
+    m_save->setProperty("primary", true);
+    m_save->setToolTip(tr("The whole event, and a few seconds around it (S)"));
+    connect(m_save, &QPushButton::clicked, this, [this] {
+        if (m_event)
+            emit saveRequested({m_event->channel}, m_event->what.start.addSecs(-kAfter), m_event->what.end.addSecs(kAfter));
+    });
+    auto *actions = new QHBoxLayout;
+    actions->addStretch();
+    actions->addWidget(m_open);
+    actions->addWidget(m_save);
+    auto *right = new QVBoxLayout(m_side);
+    right->setContentsMargins(0, 0, 0, 0);
+    right->setSpacing(8);
+    right->addWidget(m_video);
+    right->addWidget(m_bar);
+    right->addWidget(m_controls);
+    right->addWidget(m_title);
+    right->addWidget(m_about);
+    right->addLayout(actions);
+    right->addStretch();
+
+    connect(m_video, &MpvWidget::videoSizeChanged, this, &EventsPage::shape);
+    connect(m_video, &MpvWidget::clicked, this, [this] { setPaused(!m_paused); });
+    connect(m_video, &MpvWidget::started, this, [this] { next(); }); // pictures may go on
+    connect(m_video, &MpvWidget::ended, this, [this](const QString &) {
+        m_over = m_paused = true;
+        showPlayer();
+        next();
+    });
+    connect(m_feed, &RecordingFeed::failed, this, [this](const QString &e) {
+        m_video->stop();
+        m_over = m_paused = true;
+        m_video->setMessage(e.contains(QStringLiteral("refused the recording")) ? tr("No recording at this time") : tr("The recorder is too busy"));
+        showPlayer();
+        next();
+    });
+    connect(m_video, &MpvWidget::positionChanged, this, [this](double s) {
+        const QDateTime t = m_feed->timeAt(s);
+        if (!m_event || !t.isValid() || !m_video->hasPicture())
+            return;
+        m_now = t;
+        m_video->setTime(t);
+        m_video->setBoxes(m_boxes ? m_feed->boxesAt(s) : QList<Box>());
+        showPlayer();
+    });
+
+    auto *middle = new QHBoxLayout;
+    middle->setSpacing(14);
+    middle->addLayout(left, 3);
+    middle->addWidget(m_side, 2);
+    auto *all = new QVBoxLayout(this);
+    all->setContentsMargins(0, 0, 0, 0);
+    all->setSpacing(10);
+    all->addLayout(bar);
+    all->addLayout(middle, 1);
+
+    m_soon = new QTimer(this); // while scrolling, wait until it rests
+    m_soon->setSingleShot(true);
+    m_soon->setInterval(120);
+    connect(m_soon, &QTimer::timeout, this, &EventsPage::next);
+    connect(m_list, &EventList::viewChanged, m_soon, qOverload<>(&QTimer::start));
+    m_again = new QTimer(this); // today keeps growing
+    m_again->setInterval(60000);
+    connect(m_again, &QTimer::timeout, this, &EventsPage::next);
+    m_day = QDate::currentDate();
+    showPlayer();
+}
+
+EventsPage::~EventsPage()
+{
+    cancel();
+    m_video->disconnect(this);
+    m_feed->disconnect(this);
+}
+
+void EventsPage::setCameras(const QList<Camera> &cams)
+{
+    cancel();
+    stopPlayer();
+    m_cams = cams;
+    m_found.clear();
+    m_foundAt.clear();
+    // Other recorders have other pictures; their addresses aren't for others to read.
+    QByteArray where;
+    for (const Device &d : devices::all())
+        where += (d.number ? '\n' + QByteArray::number(d.number) + ' ' : QByteArray()) + d.ep.host.toUtf8();
+    const QString name = QString::fromLatin1(QCryptographicHash::hash(where, QCryptographicHash::Sha256).toHex().left(12));
+    const QString base = root.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/events") : root;
+    m_store.open(base + u'/' + name);
+    QThreadPool::globalInstance()->start([base] { EventStore::prune(base, 500'000'000); });
+    m_cameraBox->clear();
+    m_cameraBox->addItem(tr("All cameras"), -1);
+    for (const Camera &c : cams)
+        if (c.online)
+            m_cameraBox->addItem(c.name, c.channel);
+    m_cameraBox->setCurrentIndex(qMax(0, m_cameraBox->findData(m_camera)));
+    m_camera = m_cameraBox->currentData().toInt();
+    m_list->setItems({});
+    setDay(m_day);
+}
+
+void EventsPage::enter()
+{
+    m_active = true;
+    m_store.forgetFailures();
+    m_again->start();
+    next();
+}
+
+void EventsPage::leave()
+{
+    if (!m_active)
+        return;
+    m_active = false;
+    m_again->stop();
+    cancel();
+    stopPlayer();
+}
+
+void EventsPage::setDay(const QDate &day)
+{
+    const QDate today = QDate::currentDate(), d = qMin(day, today);
+    if (d != m_day) {
+        cancel();
+        stopPlayer();
+        m_found.clear();
+        m_foundAt.clear();
+        m_list->setItems({});
+    }
+    m_day = d;
+    m_calendar->setMaximumDate(today);
+    m_calendar->setSelectedDate(d);
+    m_dayButton->setText(d == today ? tr("Today") : d == today.addDays(-1) ? tr("Yesterday") : d.toString(QStringLiteral("ddd d MMM yyyy")));
+    m_later->setEnabled(d < today);
+    m_store.loadDay(d);
+    fill();
+    next();
+}
+
+void EventsPage::setCamera(int channel)
+{
+    const int at = m_cameraBox->findData(channel);
+    m_cameraBox->setCurrentIndex(qMax(0, at));
+    m_camera = m_cameraBox->currentData().toInt();
+    fill();
+    next(); // its events first, if they are not there yet
+    emit cameraChanged();
+}
+
+int EventsPage::kindMask() const
+{
+    int k = 0;
+    for (const auto *b : m_kinds)
+        if (b->isChecked())
+            k |= b->property("kind").toInt();
+    return k;
+}
+
+bool EventsPage::loaded() const
+{
+    for (const Camera &c : m_cams)
+        if (c.online && (m_camera < 0 || m_camera == c.channel) && !m_found.contains(c.channel))
+            return false;
+    return true;
+}
+
+void EventsPage::setRecognises(const QHash<int, int> &able)
+{
+    m_able = able;
+    fill();
+}
+
+void EventsPage::fill()
+{
+    const int mask = kindMask();
+    constexpr int known = Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Visitor;
+    QList<EventList::Item> items;
+    int unrecognised = 0;
+    for (const Camera &c : std::as_const(m_cams)) {
+        if (m_camera >= 0 && c.channel != m_camera)
+            continue;
+        for (const Detection &d : m_found.value(c.channel)) {
+            const bool motion = !(d.kinds & known);
+            if (motion ? !(mask & Detection::Motion) : !(d.kinds & mask & known)) {
+                unrecognised += motion;
+                continue;
+            }
+            items << EventList::Item{d, c.channel, c.name};
+        }
+    }
+    std::stable_sort(items.begin(), items.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; }); // latest first
+    m_list->setItems(items);
+    const bool all = loaded();
+    const QString hidden = unrecognised ? tr("%1 with only motion hidden").arg(unrecognised) : QString();
+    QStringList text{items.size() == 1 ? tr("1 event") : tr("%1 events").arg(items.size())};
+    if (!all)
+        text = {items.isEmpty() ? tr("Looking for events…") : tr("%1, still looking…").arg(text.first())};
+    if (!hidden.isEmpty())
+        text << hidden;
+    m_count->setText(text.join(QStringLiteral("  ·  ")));
+    const bool blind = m_camera >= 0 && m_able.value(m_camera, 1) == 0;
+    m_list->setEmptyText(!all ? QString() : unrecognised && blind ? tr("This camera can't tell people, vehicles or animals apart. It only notices that something moves. Turn on Motion to look at it.") : unrecognised ? tr("The cameras saw movement, but recognised nothing in it. Turn on Motion to look at it.") : tr("Nothing happened on this day."));
+}
+
+// Fetching
+
+void EventsPage::cancel()
+{
+    if (const auto job = std::exchange(m_job, nullptr)) {
+        QMutexLocker lock(&job->mutex);
+        job->cancelled = true;
+        if (job->session)
+            job->session->cancel();
+    }
+}
+
+void EventsPage::next()
+{
+    if (!m_active || m_job || !isEnabled())
+        return;
+    // The player goes first: while it starts, the recorder isn't asked for anything else.
+    if (m_event && !m_over && !m_video->hasPicture() && m_wentTo.secsTo(QDateTime::currentDateTime()) < 6) {
+        m_soon->start();
+        return;
+    }
+    const qint64 clock = QDateTime::currentMSecsSinceEpoch();
+    const auto missing = [&](const Camera &c) { return c.online && !m_found.contains(c.channel); };
+    for (const bool mine : {true, false}) // the camera on screen before the others
+        for (const Camera &c : std::as_const(m_cams))
+            if (missing(c) && (mine ? m_camera < 0 || c.channel == m_camera : true)) {
+                findEvents(c);
+                return;
+            }
+    if (const auto w = m_list->wanted()) {
+        getPictures(*w);
+        return;
+    }
+    if (m_day == QDate::currentDate())
+        for (const Camera &c : std::as_const(m_cams))
+            if (c.online && clock - m_foundAt.value(c.channel) > 110000) {
+                findEvents(c);
+                return;
+            }
+}
+
+void EventsPage::findEvents(const Camera &cam)
+{
+    const auto job = m_job = std::make_shared<Job>();
+    runAsync(this, [job, ep = devices::of(cam.channel).ep, cam, day = m_day] {
+        QList<Detection> found;
+        job->run(ep, [&](bc::Session &s) { found = recordings::detections(s, cam, QDateTime(day, QTime(0, 0)), QDateTime(day, QTime(23, 59, 59))); });
+        return found;
+    }, [=, this](const QList<Detection> &d) {
+        if (job != m_job)
+            return;
+        m_job.reset();
+        m_found[cam.channel] = d;
+        m_foundAt[cam.channel] = QDateTime::currentMSecsSinceEpoch();
+        fill();
+        next();
+    }, [=, this](const QString &e) {
+        if (job != m_job)
+            return;
+        m_job.reset();
+        if (!m_found.contains(cam.channel)) {
+            m_found[cam.channel] = {}; // carry on with the others
+            emit message(tr("%1: %2").arg(cam.name, e));
+        }
+        m_foundAt[cam.channel] = QDateTime::currentMSecsSinceEpoch();
+        fill();
+        next();
+    });
+}
+
+void EventsPage::getPictures(const EventList::Wanted &w)
+{
+    const auto job = m_job = std::make_shared<Job>();
+    const QString key = EventStore::key(w.item.channel, w.item.what), folder = m_store.folder();
+    Camera cam;
+    for (const Camera &c : std::as_const(m_cams))
+        if (c.channel == w.item.channel)
+            cam = c;
+    QPointer<EventsPage> self(this);
+    runAsync(this, [=, ep = devices::of(cam.channel).ep, seconds = w.seconds, what = w.item.what] {
+        job->run(ep, [&](bc::Session &s) {
+            const auto sink = [&](eventpictures::Shot &&shot) {
+                const QImage image = EventStore::image(shot.picture);
+                EventStore::save(folder, key, shot.role, shot.offset, image);
+                QMetaObject::invokeMethod(QCoreApplication::instance(), [=, role = shot.role, offset = shot.offset] {
+                    if (!self || self->m_job != job)
+                        return;
+                    self->m_store.add(key, role, offset, image);
+                    self->m_list->refresh();
+                }, Qt::QueuedConnection);
+                return !job->cancelled;
+            };
+            seconds ? eventpictures::seconds(s, cam, what, EventStore::Width, sink) : eventpictures::summary(s, cam, what, EventStore::Width, sink);
+        });
+        if (seconds && !job->cancelled)
+            EventStore::saveFinished(folder, key);
+        return true;
+    }, [=, this, seconds = w.seconds](bool) {
+        if (job != m_job)
+            return;
+        m_job.reset();
+        if (seconds) {
+            m_store.finish(key);
+            m_list->setStep(m_step->currentData().toInt()); // there may be a picture more or less than expected
+        }
+        next();
+    }, [=, this](const QString &) {
+        if (job != m_job)
+            return;
+        m_job.reset();
+        m_store.fail(key);
+        m_list->refresh();
+        next();
+    });
+}
+
+// The player
+
+void EventsPage::play(int index, int offset)
+{
+    if (index >= 0 && index < m_list->items().size())
+        m_event = m_list->items()[index];
+    if (!m_event)
+        return;
+    const Detection &d = m_event->what;
+    Camera cam;
+    for (const Camera &c : std::as_const(m_cams))
+        if (c.channel == m_event->channel)
+            cam = c;
+    const QDateTime end = d.end.addSecs(kAfter);
+    // The recorder counts in whole seconds and starts at the key frame before.
+    const QDateTime from = qBound(d.start.addSecs(-kBefore), d.start.addMSecs(offset * 100), end.addSecs(-2));
+    m_now = from;
+    m_wentTo = QDateTime::currentDateTime();
+    m_paused = m_over = false;
+    m_video->setTitle(cam.name, cam.channel);
+    m_video->setBoxes({});
+    m_video->resetZoom();
+    m_video->setMessage(m_video->hasPicture() ? QString() : tr("Loading…"));
+    m_video->playQueue(m_feed->start(devices::of(cam.channel).ep, cam, from, end, true));
+    m_video->setPaused(false);
+    m_video->setMuted(m_muted);
+    shape();
+    showPlayer();
+}
+
+void EventsPage::setPaused(bool on)
+{
+    if (!m_event) {
+        m_list->select(qMax(0, m_list->selected()), true);
+        return;
+    }
+    if (m_over && !on) {
+        play(-1, 0);
+        return;
+    }
+    m_paused = on;
+    m_video->setPaused(on);
+    showPlayer();
+}
+
+void EventsPage::stopPlayer()
+{
+    m_feed->stop();
+    m_video->stop();
+    m_video->setMessage({});
+    m_event.reset();
+    m_now = {};
+    m_paused = m_over = false;
+    showPlayer();
+}
+
+void EventsPage::showPlayer()
+{
+    const bool on = m_event.has_value();
+    m_play->setIcon(theme::icon(!on || m_paused ? QStringLiteral("play") : QStringLiteral("pause"), QColor(0x231500)));
+    m_sound->setIcon(theme::icon(m_muted ? QStringLiteral("muted") : QStringLiteral("sound")));
+    for (QWidget *w : {static_cast<QWidget *>(m_open), static_cast<QWidget *>(m_save), static_cast<QWidget *>(m_bar), static_cast<QWidget *>(m_clock)})
+        w->setVisible(on);
+    m_about->setVisible(on);
+    if (!on) {
+        m_title->setText(tr("Click a picture to play from there"));
+        m_list->setPlaying({});
+        return;
+    }
+    const Detection &d = m_event->what;
+    m_title->setText(QStringLiteral("%1  ·  %2").arg(m_event->camera, d.kinds & Detection::Visitor ? tr("Rang the bell") : Timeline::names(d.kinds)));
+    m_about->setText(tr("%1 to %2").arg(d.start.toString(QStringLiteral("ddd d MMM, HH:mm:ss")), d.end.toString(QStringLiteral("HH:mm:ss"))));
+    m_clock->setText(m_now.toString(QStringLiteral("HH:mm:ss")));
+    const double whole = double(d.start.msecsTo(d.end)) + (kBefore + kAfter) * 1000;
+    const double at = double(d.start.msecsTo(m_now)) + kBefore * 1000;
+    m_bar->set(m_over ? 1 : qBound(0.0, at / whole, 1.0), kBefore * 1000 / whole, 1 - kAfter * 1000 / whole);
+    m_list->setPlaying(int(d.start.msecsTo(m_now) / 100));
+}
+
+// The video is as wide as there is room, and as high as its shape asks for.
+void EventsPage::shape()
+{
+    const QSize s = m_video->videoSize();
+    const double ratio = s.isEmpty() ? 9.0 / 16 : double(s.height()) / s.width();
+    const int high = qBound(120, int(m_side->width() * ratio), qMax(120, m_side->height() - 200));
+    if (m_video->height() != high)
+        m_video->setFixedHeight(high);
+}
+
+bool EventsPage::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == m_side && e->type() == QEvent::Resize)
+        shape();
+    return QWidget::eventFilter(o, e);
+}
+
+void EventsPage::keyPressEvent(QKeyEvent *e)
+{
+    switch (e->key()) {
+    case Qt::Key_Space: setPaused(!m_paused); break;
+    case Qt::Key_M: m_sound->click(); break;
+    case Qt::Key_R: m_open->click(); break;
+    case Qt::Key_S: m_save->click(); break;
+    default: QWidget::keyPressEvent(e);
+    }
+}

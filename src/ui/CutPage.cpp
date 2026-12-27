@@ -1,5 +1,6 @@
 #include "CutPage.h"
 #include "Async.h"
+#include "Devices.h"
 #include "Layouts.h"
 #include "MpvWidget.h"
 #include "Theme.h"
@@ -86,7 +87,11 @@ CutPage::CutPage(QWidget *parent) : QWidget(parent), m_cancel(std::make_shared<s
         connect(b, &QPushButton::clicked, this, fn);
         return b;
     };
-    auto *bar = new QHBoxLayout;
+    m_bar = new QWidget;
+    m_bar->setMinimumWidth(1); // it leaves words out instead
+    m_bar->installEventFilter(this);
+    auto *bar = new QHBoxLayout(m_bar);
+    bar->setContentsMargins(0, 0, 0, 0);
     bar->setSpacing(4);
     bar->addWidget(button(QStringLiteral("previous"), tr("One picture back (,)"), [this] { setRate(0); seek(m_playhead - qint64(std::ceil(frameMs()))); }));
     m_play = button(QStringLiteral("play"), tr("Play or pause (Space)"), [this] { setPlaying(!isPlaying()); });
@@ -101,10 +106,18 @@ CutPage::CutPage(QWidget *parent) : QWidget(parent), m_cancel(std::make_shared<s
     bar->addSpacing(8);
     bar->addWidget(m_clock);
     bar->addSpacing(16);
+    // Their words can go, so they need names of their own.
     m_split = text(tr("Split"), QStringLiteral("split"), tr("Divide the part here (S)"), [this] { split(); });
     m_remove = text(tr("Remove"), QStringLiteral("trash"), tr("Leave the chosen part out (Delete)"), [this] { removePiece(); });
     bar->addWidget(m_split);
     bar->addWidget(m_remove);
+    m_zoom = text(tr("Zoom"), QStringLiteral("zoom"), tr("Show a part of the picture larger: scroll on the picture and drag it (Z). Split first to zoom only for a while"), [this] { toggleZoom(); });
+    m_zoom->setCheckable(true);
+    m_split->setAccessibleName(tr("Split"));
+    m_remove->setAccessibleName(tr("Remove"));
+    m_zoom->setAccessibleName(tr("Zoom"));
+    m_zoom->setObjectName(QStringLiteral("cutZoom"));
+    bar->addWidget(m_zoom);
     m_undo = button(QStringLiteral("undo"), tr("Undo (Ctrl+Z)"), [this] { m_edit.undo(); applied(); });
     m_redo = button(QStringLiteral("redo"), tr("Redo (Ctrl+Shift+Z)"), [this] { m_edit.redo(); applied(); });
     bar->addWidget(m_undo);
@@ -143,13 +156,20 @@ CutPage::CutPage(QWidget *parent) : QWidget(parent), m_cancel(std::make_shared<s
     box->setContentsMargins(0, 0, 0, 0);
     box->setSpacing(10);
     box->addWidget(m_stage, 1);
-    box->addLayout(bar);
+    box->addWidget(m_bar);
     box->addWidget(card);
 
     m_tick = new QTimer(this);
     m_tick->setInterval(33);
     m_tick->setTimerType(Qt::PreciseTimer);
     connect(m_tick, &QTimer::timeout, this, &CutPage::tick);
+    m_zoomDone = new QTimer(this); // turning the wheel is many small steps, but one to undo
+    m_zoomDone->setSingleShot(true);
+    m_zoomDone->setInterval(700);
+    connect(m_zoomDone, &QTimer::timeout, this, [this] {
+        m_edit.settle();
+        updateText();
+    });
     m_storeLater = new QTimer(this);
     m_storeLater->setSingleShot(true);
     m_storeLater->setInterval(400);
@@ -196,7 +216,7 @@ void CutPage::close()
     m_edit = {};
 }
 
-QString CutPage::open(const bc::Endpoint &ep, const QList<Camera> &cams, const QDateTime &from, const QDateTime &to)
+QString CutPage::open(const QList<Camera> &cams, const QDateTime &from, const QDateTime &to)
 {
     const qint64 secs = from.secsTo(to);
     if (secs < 1 || cams.isEmpty())
@@ -216,7 +236,6 @@ QString CutPage::open(const bc::Endpoint &ep, const QList<Camera> &cams, const Q
     m_dir = base + QStringLiteral("/cut-%1").arg(QDateTime::currentMSecsSinceEpoch());
     if (!QDir().mkpath(m_dir))
         return tr("Could not create %1").arg(m_dir);
-    m_ep = ep;
     m_cams = cams;
     // A little more on both sides, to be able to lengthen it.
     const qint64 a = from.toMSecsSinceEpoch(), b = to.toMSecsSinceEpoch(), now = QDateTime::currentMSecsSinceEpoch();
@@ -249,6 +268,15 @@ void CutPage::addPane(const Footage &f)
     if (m_panes.size() == 2)
         m_panes.first()->view->setTitle(m_panes.first()->footage.name, m_panes.first()->footage.channel);
     connect(p->view, &MpvWidget::clicked, this, [this] { setFocus(); setPlaying(!isPlaying()); });
+    connect(p->view, &MpvWidget::zoomed, this, [this, p](bool done) {
+        const int i = zoomPiece();
+        if (i < 0 || m_edit.pieces()[i].channel != p->footage.channel)
+            return;
+        m_edit.setView(i, p->view->visiblePart(), done);
+        done ? m_zoomDone->stop() : m_zoomDone->start();
+        m_selected = i;
+        applied();
+    });
     connect(p->view, &MpvWidget::started, this, [this, p] {
         if (p->loaded)
             return;
@@ -267,7 +295,6 @@ void CutPage::addPane(const Footage &f)
 void CutPage::fetch()
 {
     const auto cancel = m_cancel;
-    const auto ep = m_ep;
     const auto cams = m_cams;
     const auto range = m_edit.footage();
     const QString dir = m_dir;
@@ -291,7 +318,7 @@ void CutPage::fetch()
                 problem.clear();
                 try {
                     int last = -1;
-                    const auto clip = recordings::save(ep, cams[i], from, to, true, f.path, [&](double p) {
+                    const auto clip = recordings::save(devices::of(cams[i].channel).ep, cams[i], from, to, true, f.path, [&](double p) {
                         if (const int v = int(p * 100); v != last) {
                             last = v;
                             tell([ch = f.channel, p](CutPage *page) {
@@ -537,18 +564,30 @@ void CutPage::arrange()
     QList<QRectF> where = places();
     const QSizeF frame = QSizeF(16, 9).scaled(whole.size(), Qt::KeepAspectRatio);
     const QPointF corner((whole.width() - frame.width()) / 2, (whole.height() - frame.height()) / 2);
+    // A single camera is exactly as large as its picture, so what is seen is what gets saved.
+    QRect alone = m_stage->rect();
+    for (const Footage &f : have)
+        if (f.channel == on) {
+            const QSizeF s = QSizeF(f.size).scaled(whole.size(), Qt::KeepAspectRatio);
+            alone = QRectF((whole.width() - s.width()) / 2, (whole.height() - s.height()) / 2, s.width(), s.height()).toRect();
+        }
+    const int zoom = zoomPiece();
     // Every picture keeps running; those not wanted lie under the one that is.
     for (Pane *p : std::as_const(m_panes)) {
         qsizetype i = 0;
         while (i < have.size() && have[i].channel != p->footage.channel)
             ++i;
-        QRect r = m_stage->rect();
+        QRect r = alone;
         const bool usable = i < have.size();
         if (on == Edit::All && usable && have.size() > 1) {
             const QRectF q = where[i];
             r = QRectF(corner.x() + q.x() * frame.width(), corner.y() + q.y() * frame.height(), q.width() * frame.width(), q.height() * frame.height()).toAlignedRect();
         }
+        const bool zooms = zoom >= 0 && usable && on == p->footage.channel;
         p->view->setGeometry(r);
+        p->view->setZoomable(zooms);
+        if (zooms)
+            p->view->setVisiblePart(m_edit.pieces()[zoom].view);
         p->view->setVisible(usable || have.isEmpty());
         if (on == p->footage.channel)
             p->view->raise();
@@ -581,6 +620,8 @@ void CutPage::updateText()
     m_clock->setText(some ? QDateTime::fromMSecsSinceEpoch(m_playhead).toString(QStringLiteral("ddd d MMM  HH:mm:ss.z")).left(200) : QString());
     if (some) {
         const QDateTime t = QDateTime::fromMSecsSinceEpoch(m_playhead);
+        for (const auto &p : m_panes)
+            p->view->setTime(t);
         m_clock->setText(QLocale().toString(t, QStringLiteral("ddd d MMM  HH:mm:ss")) + u'.' + QString::number(t.time().msec() / 100));
     }
     const auto &p = m_edit.pieces();
@@ -589,6 +630,13 @@ void CutPage::updateText()
     m_undo->setEnabled(m_edit.canUndo());
     m_redo->setEnabled(m_edit.canRedo());
     m_split->setEnabled(m_ready);
+    m_zoom->setEnabled(m_ready);
+    const int z = zoomPiece();
+    const double by = z >= 0 ? p[z].zoom() : 1;
+    m_zoom->setChecked(by > 1);
+    m_split->setText(m_brief ? QString() : tr("Split"));
+    m_remove->setText(m_brief ? QString() : tr("Remove"));
+    m_zoom->setText(by > 1 ? tr(m_brief ? "%1×" : "Zoom %1×").arg(by, 0, 'f', 1) : m_brief ? QString() : tr("Zoom"));
     m_play->setEnabled(m_ready);
     int left = 0;
     for (const auto &q : p)
@@ -762,6 +810,42 @@ void CutPage::split()
     }
 }
 
+void CutPage::fitBar()
+{
+    // With words, the zoom button at its widest; the length of the video goes last.
+    const auto word = [this](const QString &t) { return fontMetrics().horizontalAdvance(t) + 8; };
+    const int words = word(tr("Split")) + word(tr("Remove")) + word(tr("Zoom %1×").arg(8.8)), now = m_brief ? 0 : word(m_split->text()) + word(m_remove->text()) + word(m_zoom->text());
+    const int bare = m_bar->layout()->sizeHint().width() - now - (m_length->isHidden() ? 0 : m_length->sizeHint().width());
+    const int length = m_length->fontMetrics().horizontalAdvance(tr("Video: %1 of %2").arg(QStringLiteral("00:00.0"), QStringLiteral("00:00.0"))) + 8;
+    const bool brief = bare + length + words > m_bar->width();
+    m_length->setVisible(bare + length + (brief ? word(QStringLiteral("8.8×")) : words) <= m_bar->width());
+    if (brief != m_brief) {
+        m_brief = brief;
+        updateText();
+    }
+}
+
+int CutPage::zoomPiece() const
+{
+    const int i = m_edit.pieceAt(m_playhead);
+    return i >= 0 && m_edit.pieces()[i].channel != Edit::All && !m_edit.pieces()[i].removed ? i : -1;
+}
+
+void CutPage::toggleZoom()
+{
+    const int i = zoomPiece();
+    if (i < 0) {
+        updateText(); // the button goes back up
+        emit message(m_edit.pieceAt(m_playhead) >= 0 && showing() == Edit::All ? tr("Only a single camera can be zoomed. Click its lane to choose it for this part.") : tr("Move the white line inside a part first"));
+        return;
+    }
+    const bool in = m_edit.pieces()[i].zoom() > 1;
+    if (!in)
+        emit message(tr("Scroll on the picture to zoom, and drag it to the right spot"));
+    m_edit.setView(i, in ? QRectF(0, 0, 1, 1) : QRectF(0.25, 0.25, 0.5, 0.5));
+    applied();
+}
+
 void CutPage::removePiece()
 {
     if (!m_ready)
@@ -789,6 +873,8 @@ void CutPage::leave()
 
 bool CutPage::eventFilter(QObject *o, QEvent *e)
 {
+    if (o == m_bar && e->type() == QEvent::Resize)
+        fitBar();
     if (o == m_stage && e->type() == QEvent::Resize) {
         arrange();
         updateLanes();
@@ -828,6 +914,7 @@ void CutPage::keyPressEvent(QKeyEvent *e)
         if (m_edit.end(m_playhead + qint64(frameMs()))) applied();
         break;
     case Qt::Key_S: split(); break;
+    case Qt::Key_Z: toggleZoom(); break;
     case Qt::Key_Delete:
     case Qt::Key_Backspace: removePiece(); break;
     default: QWidget::keyPressEvent(e);

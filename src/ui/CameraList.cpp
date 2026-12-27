@@ -1,11 +1,14 @@
 #include "CameraList.h"
+#include "Devices.h"
 #include "Theme.h"
 
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QPainter>
 #include <QPushButton>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 
 static QIcon light(bool online)
 {
@@ -29,13 +32,30 @@ CameraList::CameraList(QWidget *parent) : QWidget(parent)
     m_box->addStretch();
 }
 
-void CameraList::setCameras(const QList<Camera> &cams)
+void CameraList::setCameras(const QList<Camera> &given)
 {
+    auto cams = given;
+    const auto single = [](const Camera &c) { return devices::of(c.channel).single; };
+    std::stable_partition(cams.begin(), cams.end(), [&](const Camera &c) { return !single(c); });
     for (const Row &r : std::as_const(m_rows))
         r.name->parentWidget()->deleteLater();
     m_rows.clear();
+    for (QWidget *w : std::as_const(m_heads))
+        w->deleteLater();
+    m_heads.clear();
+    const auto recorders = devices::all();
+    int last = -1; // whose heading was the last; -2: those without a recorder
     m_selected.clear();
     for (const Camera &c : cams) {
+        if (const int n = single(c) ? -2 : devices::numberOf(c.channel); recorders.size() > 1 && n != last) {
+            last = n;
+            auto *head = new QLabel(n == -2 ? tr("Without a recorder") : devices::get(n).name);
+            head->setObjectName(QStringLiteral("section"));
+            head->setTextFormat(Qt::PlainText);
+            head->setContentsMargins(10, m_heads.isEmpty() ? 2 : 10, 0, 2);
+            m_box->insertWidget(m_box->count() - 1, head);
+            m_heads << head;
+        }
         auto *w = new QWidget;
         auto *line = new QHBoxLayout(w);
         line->setContentsMargins(0, 0, 0, 0);
@@ -63,7 +83,7 @@ void CameraList::setCameras(const QList<Camera> &cams)
             setSelected(QList<int>(m_selected));
             emit toggled(ch);
         });
-        m_box->insertWidget(int(m_rows.size()), w);
+        m_box->insertWidget(m_box->count() - 1, w);
         m_rows << r;
         update(r);
     }

@@ -1,13 +1,21 @@
+#include "AlertSettings.h"
 #include "CutLanes.h"
+#include "OnlyOne.h"
+#include <QCheckBox>
+#include "EventList.h"
+#include "EventStore.h"
 #include "LayoutEditor.h"
 #include "PinLock.h"
 #include <QLineEdit>
 #include <QTemporaryDir>
 #include "SaveDialog.h"
 #include "Timeline.h"
+#include "WeekEditor.h"
+#include "ZoneEditor.h"
 #include <QSignalSpy>
 #include <QWheelEvent>
 #include <QtTest>
+#include <thread>
 
 class TestUi : public QObject
 {
@@ -30,6 +38,34 @@ private slots:
         s.labels[3] = {0.25, 1};
         QVERIFY(s.save(dir.filePath("l.json")));
         QCOMPARE(layouts::State::load(dir.filePath("l.json")).labels, s.labels);
+    }
+    void layoutsCanHavePages()
+    {
+        QCOMPARE(layouts::perPage(layouts::pagesKey(4)), 4);
+        QCOMPARE(layouts::perPage("grid"), 0);
+        QCOMPARE(layouts::perPage("pages-x"), 0);
+        QCOMPARE(layouts::chunks({1, 2, 3, 4, 5}, 2), (QList<QList<int>>{{1, 2}, {3, 4}, {5}}));
+        QTemporaryDir dir;
+        layouts::State s;
+        s.turn = 20;
+        s.put({"Mine", {{1, QRectF(0, 0, 1, 1)}}, 1.5, {{{2, QRectF(0, 0, 0.5, 1)}, {3, QRectF(0.5, 0, 0.5, 1)}}, {{1, QRectF(0, 0, 0.5, 0.5)}}}});
+        s.put({"Plain", {{1, QRectF(0, 0, 1, 1)}}, 0});
+        QVERIFY(s.save(dir.filePath("l.json")));
+        const auto t = layouts::State::load(dir.filePath("l.json"));
+        QCOMPARE(t.turn, 20);
+        QCOMPARE(t.find("Mine")->pages(), s.find("Mine")->pages());
+        QCOMPARE(t.find("Mine")->pages().size(), 3);
+        QCOMPARE(t.find("Plain")->pages().size(), 1);
+    }
+    void largestPlaceGoesToOne()
+    {
+        const QList<Placement> page{{1, QRectF(0, 0, 0.3, 0.3)}, {2, QRectF(0.3, 0, 0.7, 0.7)}, {3, QRectF(0, 0.3, 0.3, 0.3)}};
+        auto now = layouts::enlarge(page, 3);
+        QCOMPARE(now, (QList<Placement>{{1, page[0].rect}, {3, page[1].rect}, {2, page[2].rect}}));
+        QCOMPARE(layouts::enlarge(page, 2), page);
+        now = layouts::enlarge(page, 9); // isn't in this layout
+        QCOMPARE(now, (QList<Placement>{{1, page[0].rect}, {9, page[1].rect}, {3, page[2].rect}}));
+        QVERIFY(layouts::enlarge({}, 1).isEmpty());
     }
     void labelsCanBeDragged()
     {
@@ -251,6 +287,230 @@ private slots:
         QCOMPARE(e.tiles().size(), 1);
         e.add(2);
         QCOMPARE(e.tiles().size(), 2);
+    }
+    void eventsOpenAndRemember()
+    {
+        QTemporaryDir dir;
+        const auto image = [](QRgb c) { QImage i(480, 270, QImage::Format_RGB32); i.fill(c); return i; };
+        QList<EventList::Item> items;
+        for (int i = 0; i < 2000; ++i) {
+            const QDateTime t(day, QTime(23, 0).addSecs(-i * 30));
+            items << EventList::Item{{t, t.addSecs(20), i % 2 ? Detection::Person : Detection::Animal}, i % 3, QStringLiteral("Porch")};
+        }
+        EventStore store(dir.path());
+        EventList list(&store);
+        list.resize(800, 600);
+        list.show();
+        list.setItems(items);
+        const QString first = EventStore::key(0, items[0].what);
+        // What is on screen is asked for, from the top, and no more of it once it failed.
+        auto w = list.wanted();
+        QVERIFY(w && !w->seconds && w->item.what.start == items[0].what.start);
+        for (int k = 0; k < 3; ++k)
+            store.add(first, EventStore::Role(k), k * 100, image(qRgb(200, 60 * k, 0)));
+        w = list.wanted();
+        QVERIFY(w && w->item.what.start == items[1].what.start);
+        store.fail(EventStore::key(1, items[1].what));
+        w = list.wanted();
+        QVERIFY(w && w->item.what.start == items[2].what.start);
+        // A click on a picture plays from its moment, one on the arrow opens the row.
+        QSignalSpy picked(&list, &EventList::picked);
+        const auto click = [&](const QRect &r) { QTest::mouseClick(list.viewport(), Qt::LeftButton, {}, r.center()); };
+        click(list.pictureRect(0, 1));
+        QCOMPARE(picked.takeFirst(), QVariantList({0, 100}));
+        QCOMPARE(list.selected(), 0);
+        const int below = list.pictureRect(1, 0).y();
+        click(list.arrowRect(0));
+        QVERIFY(list.isOpen(0) && picked.isEmpty() && list.pictureRect(1, 0).y() > below);
+        w = list.wanted();
+        QVERIFY(w && w->seconds);
+        QCOMPARE(list.secondCount(0), 21); // expected, before there are any
+        for (int s = 0; s <= 20; ++s)
+            store.add(first, EventStore::Role::Second, s * 10 + s % 3 - 1, image(qRgb(0, 10 * s, 90)));
+        store.finish(first);
+        QCOMPARE(list.secondCount(0), 21);
+        list.setStep(5);
+        QCOMPARE(list.secondCount(0), 5);
+        QVERIFY(list.viewport()->rect().contains(list.secondRect(0, 2)));
+        click(list.secondRect(0, 2));
+        QCOMPARE(picked.takeFirst(), QVariantList({0, 100}));
+        list.setPlaying(104);
+        const QImage seen = list.grab().toImage();
+        const QPoint at = list.secondRect(0, 2).center();
+        QVERIFY(qBlue(seen.pixel(at * seen.devicePixelRatio())) > 60 && qRed(seen.pixel(at * seen.devicePixelRatio())) < 30);
+        // New events at the top don't move what someone is looking at.
+        list.select(900, false);
+        const int y = list.pictureRect(900, 0).y();
+        const QDateTime t(day, QTime(23, 30));
+        auto more = items;
+        more.prepend({{t, t.addSecs(9), Detection::Person}, 0, QStringLiteral("Porch")});
+        list.setItems(more);
+        QCOMPARE(list.selected(), 901);
+        QCOMPARE(list.pictureRect(901, 0).y(), y);
+        QVERIFY(list.isOpen(1));
+        QTest::keyClick(&list, Qt::Key_Down);
+        QCOMPARE(picked.takeFirst(), QVariantList({902, 0}));
+    }
+    void eventPicturesAreKept()
+    {
+        QTemporaryDir dir;
+        const QString folder = dir.filePath("events");
+        const Detection d{QDateTime(day, QTime(1, 2, 3)), QDateTime(day, QTime(1, 2, 33)), Detection::Person};
+        const QString key = EventStore::key(4, d);
+        EventStore store(folder);
+        QImage i(480, 270, QImage::Format_RGB32);
+        i.fill(Qt::red);
+        for (int k = 0; k < 3; ++k)
+            EventStore::save(folder, key, EventStore::Role(k), k * 50 - 7, i);
+        for (int s : {100, -5, 10, 95})
+            EventStore::save(folder, key, EventStore::Role::Second, s, i);
+        QFile other(folder + "/20250312-notes.jpg"); // not one of ours
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        store.loadDay(day);
+        QVERIFY(store.entry(key).ready() && !store.entry(key).all);
+        QCOMPARE(store.entry(key).main[0], -7);
+        QCOMPARE(store.entry(key).seconds, QList<int>({-5, 10, 95, 100}));
+        QCOMPARE(store.picture(key, EventStore::Role::Second, -5).size(), QSize(480, 270));
+        QVERIFY(store.picture(key, EventStore::Role::Second, 7).isNull());
+        EventStore::saveFinished(folder, key);
+        EventStore again(folder);
+        again.loadDay(day.addDays(1));
+        QVERIFY(!again.entry(key).ready());
+        again.loadDay(day);
+        QVERIFY(again.entry(key).all);
+        EventStore::prune(folder, 1);
+        QCOMPARE(QDir(folder).entryList(QDir::Files), QStringList("20250312-notes.jpg")); // empty, so it takes no room
+    }
+    void alertsAreChosenPerCamera()
+    {
+        AlertSettings s({});
+        QSignalSpy changed(&s, &AlertSettings::changed);
+        s.setCameras({{0, "Porch", {}, true}, {1, "Drive", {}, true}, {2, "Shed", {}, false}}, {{0, Detection::Person | Detection::Animal}, {1, 0}});
+        QVERIFY(s.box(0, Detection::Person)->isChecked() && !s.box(0, Detection::Motion)->isChecked());
+        QVERIFY(!s.box(0, Detection::Vehicle) && !s.box(1, Detection::Person) && s.box(1, Detection::Motion) && !s.box(2, Detection::Motion));
+        QVERIFY(!s.box(1, Detection::Motion)->isEnabled()); // all of it is off
+        alerts::Rules r;
+        r.on = true;
+        s.setRules(r);
+        QVERIFY(changed.isEmpty());
+        s.box(1, Detection::Motion)->click();
+        s.box(0, Detection::Animal)->click();
+        s.box(0, Detection::Person)->click();
+        QCOMPARE(changed.size(), 3);
+        QCOMPARE(s.rules().wanted(0), int(Detection::Animal));
+        QVERIFY(s.rules().wanted(1) & Detection::Motion);
+    }
+    void secondStartWakesTheFirst()
+    {
+        QTemporaryDir dir;
+        const QString name = dir.filePath("one");
+        QVERIFY(!OnlyOne::wake(name, {}));
+        QByteArray got = "nothing";
+        for (int round = 0; round < 2; ++round) { // the second over a socket left behind
+            auto *one = new OnlyOne;
+            QVERIFY(one->claim(name, [&](const QByteArray &t) { got = t; }));
+            bool woke = false;
+            std::thread other([&] { woke = OnlyOne::wake(name, "token"); });
+            QTRY_COMPARE(got, QByteArray("token"));
+            QTest::qWait(100);
+            other.join();
+            QVERIFY(woke);
+            got.clear();
+            delete one;
+            QFile left(name); // as after a crash
+            QVERIFY(left.open(QIODevice::WriteOnly));
+        }
+    }
+    void weeksArePainted()
+    {
+        for (int first : {1, 7}) { // the table begins with Monday, or with Sunday
+            WeekGrid g(first);
+            g.resize(760, 300);
+            int saturday = 0;
+            for (int row = 0; row < 7; ++row)
+                if ((int(QLocale().firstDayOfWeek()) - 1 + row) % 7 + 1 == 6)
+                    saturday = row;
+            QTest::mouseClick(&g, Qt::LeftButton, {}, g.dayName(saturday).center().toPoint());
+            QCOMPARE(g.table(), QString((first == 1 ? 5 : 6) * 24, '0') + QString(24, '1') + QString((first == 1 ? 1 : 0) * 24, '0'));
+            QTest::mouseClick(&g, Qt::LeftButton, {}, g.dayName(saturday).center().toPoint());
+            QVERIFY(!g.table().contains('1'));
+            const auto drag = [&](QPoint a, QPoint b) {
+                QTest::mousePress(&g, Qt::LeftButton, {}, a);
+                QMouseEvent move(QEvent::MouseMove, QPointF(b), g.mapToGlobal(QPointF(b)), Qt::NoButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(&g, &move);
+                QTest::mouseRelease(&g, Qt::LeftButton, {}, b);
+            };
+            drag(g.cell(1, 8).center().toPoint(), g.cell(3, 16).center().toPoint());
+            QCOMPARE(g.table().count('1'), 27);
+            QCOMPARE(g.table()[g.dayOf(2) * 24 + 12], QChar('1'));
+            QTest::mouseClick(&g, Qt::LeftButton, {}, QPoint(int(g.cell(0, 12).center().x()), 8)); // that hour, every day
+            QCOMPARE(g.table().count('1'), 31);
+        }
+    }
+    void zonesAreDrawn()
+    {
+        ZoneCanvas c;
+        c.resize(960, 540);
+        QImage p(1600, 900, QImage::Format_RGB32);
+        p.fill(QColor(120, 160, 120));
+        c.setPicture(p);
+        c.setGrid(80, 60, {});
+        QCOMPARE(c.cells().count('1'), 4800);
+        const auto drag = [&](QPointF a, QPointF b) {
+            const QRectF r = c.area();
+            const auto at = [&](QPointF f) { return QPoint(qRound(r.x() + f.x() * r.width()), qRound(r.y() + f.y() * r.height())); };
+            QTest::mousePress(&c, Qt::LeftButton, {}, at(a));
+            QMouseEvent move(QEvent::MouseMove, QPointF(at(b)), c.mapToGlobal(QPointF(at(b))), Qt::NoButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(&c, &move);
+            QTest::mouseRelease(&c, Qt::LeftButton, {}, at(b));
+        };
+        drag({0.501, 0.001}, {0.999, 0.499}); // ignore the upper right quarter
+        const QString quarter = c.cells();
+        QCOMPARE(quarter.count('0'), 1200);
+        QVERIFY(quarter[79] == '0' && quarter[39] == '1' && quarter[40] == '0' && quarter[29 * 80 + 40] == '0' && quarter[30 * 80 + 40] == '1');
+        const QImage seen = c.grab().toImage();
+        const double dpr = seen.devicePixelRatio();
+        QVERIFY(qGray(seen.pixel(QPoint(int(700 * dpr), int(100 * dpr)))) < 110 && qGray(seen.pixel(QPoint(int(200 * dpr), int(100 * dpr)))) > 130);
+        c.setWatching(true);
+        c.setBrush(true);
+        drag({0.6, 0.25}, {0.9, 0.25}); // one quick stroke, without holes
+        for (int x = 49; x < 72; ++x)
+            QCOMPARE(c.cells()[15 * 80 + x], QChar('1'));
+        c.undo();
+        QCOMPARE(c.cells(), quarter);
+        QTest::mouseClick(&c, Qt::LeftButton, {}, QPoint(3000, 3000));
+        c.setBrush(false);
+        drag({0.2, 0.2}, {0.2, 0.2}); // only a click
+        QCOMPARE(c.cells(), quarter);
+        QVERIFY(c.canUndo());
+        c.undo();
+        QVERIFY(!c.canUndo() && !c.cells().contains('0'));
+
+        c.setMost(2);
+        c.setBoxes({});
+        drag({0.1, 0.1}, {0.3, 0.4});
+        QCOMPARE(c.boxes().size(), 1);
+        QVERIFY(qAbs(c.boxes()[0].width() - 0.2) < 0.01 && c.selected() == 0);
+        drag({0.2, 0.2}, {-3, 0.2}); // moved, and stops at the edge
+        QVERIFY(qAbs(c.boxes()[0].left()) < 1e-9 && qAbs(c.boxes()[0].width() - 0.2) < 0.01);
+        drag({c.boxes()[0].right(), c.boxes()[0].bottom()}, {0.5, 0.8});
+        QVERIFY(qAbs(c.boxes()[0].right() - 0.5) < 0.01 && qAbs(c.boxes()[0].bottom() - 0.8) < 0.01);
+        drag({0.7, 0.7}, {0.9, 0.9});
+        QCOMPARE(c.boxes().size(), 2);
+        QSignalSpy refused(&c, &ZoneCanvas::refused);
+        drag({0.6, 0.1}, {0.8, 0.2});
+        QCOMPARE(refused.size(), 1);
+        QCOMPARE(c.boxes().size(), 2);
+        drag({0.8, 0.8}, {0.8, 0.8});
+        QTest::keyClick(&c, Qt::Key_Delete);
+        QCOMPARE(c.boxes().size(), 1);
+        c.undo();
+        QCOMPARE(c.boxes().size(), 2);
+        device::Field f;
+        f.kind = device::Field::Zone;
+        QCOMPARE(ZoneEditor::summary(f, QString(4800, '1')), QString("The whole picture"));
+        QCOMPARE(ZoneEditor::summary(f, quarter), QString("75% of the picture"));
+        QCOMPARE(ZoneEditor::summary(f, QString(4799, '1') + '0'), QString("99% of the picture"));
     }
     void namesStayInsideTheFolder()
     {

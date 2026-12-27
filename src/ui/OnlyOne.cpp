@@ -1,0 +1,46 @@
+#include "OnlyOne.h"
+
+#include <QCryptographicHash>
+#include <QLocalSocket>
+#include <QStandardPaths>
+
+QString OnlyOne::name()
+{
+    const QByteArray settings = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation).toUtf8();
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/reoviewer-")
+        + QString::fromLatin1(QCryptographicHash::hash(settings, QCryptographicHash::Sha256).toHex().left(10));
+}
+
+bool OnlyOne::wake(const QString &name, const QByteArray &token)
+{
+    QLocalSocket s;
+    s.connectToServer(name);
+    if (!s.waitForConnected(500))
+        return false;
+    s.write("show " + token + '\n');
+    s.waitForBytesWritten(1000);
+    return s.waitForReadyRead(2000); // no answer: it hangs, so open a window after all
+}
+
+bool OnlyOne::claim(const QString &name, const std::function<void(const QByteArray &)> &woken)
+{
+    setSocketOptions(UserAccessOption);
+    connect(this, &QLocalServer::newConnection, this, [this, woken] {
+        while (QLocalSocket *s = nextPendingConnection()) {
+            connect(s, &QLocalSocket::disconnected, s, &QObject::deleteLater);
+            const auto read = [s, woken] {
+                if (!s->canReadLine())
+                    return;
+                const QByteArray line = s->readLine(4096).trimmed();
+                s->write("ok\n");
+                s->flush();
+                if (line.startsWith("show"))
+                    woken(line.mid(5));
+            };
+            connect(s, &QLocalSocket::readyRead, s, read);
+            read();
+        }
+    });
+    removeServer(name); // left behind by a crash; a living one would have answered
+    return listen(name);
+}

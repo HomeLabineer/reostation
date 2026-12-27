@@ -1,4 +1,5 @@
 #include "MpvWidget.h"
+#include "Report.h"
 #include "Layouts.h"
 #include "Timeline.h"
 
@@ -61,8 +62,8 @@ protected:
             p.setPen(Qt::white);
             p.drawText(r, Qt::AlignCenter, t);
         };
-        if (video->titleShown())
-            label(title, false);
+        if (const QString t = video->label(); !t.isEmpty())
+            label(t, false);
         if (!message.isEmpty())
             label(message, true);
         if (!zoom.isEmpty()) {
@@ -141,6 +142,7 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     set("keep-open", "yes");
     set("rtsp-transport", "tcp");
     set("network-timeout", "10");
+    m_live = mode == Mode::Live;
     if (mode == Mode::Live) {
         set("profile", "low-latency");
         set("aid", "no");
@@ -165,6 +167,7 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
         throw std::runtime_error("Could not start the video player");
     }
     mpv_stream_cb_add_ro(m_mpv, "reoviewer", this, &MpvCallbacks::open);
+    mpv_request_log_messages(m_mpv, "error");
     mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, 0, "eof-reached", MPV_FORMAT_FLAG);
     mpv_set_wakeup_callback(m_mpv, &MpvCallbacks::wake, this);
@@ -204,6 +207,33 @@ void MpvWidget::setBoxes(const QList<Box> &b)
     m_overlay->update();
 }
 
+void MpvWidget::setTime(const QDateTime &t)
+{
+    const bool same = m_time.isValid() == t.isValid() && m_time.toSecsSinceEpoch() == t.toSecsSinceEpoch();
+    m_time = t;
+    if (clock && !same)
+        m_overlay->update();
+}
+
+QString MpvWidget::labelText(const QString &name, const QDateTime &t, const QFontMetrics &fm, int width)
+{
+    if (!t.isValid())
+        return name;
+    const QString gap = name.isEmpty() ? QString() : QStringLiteral("   "), hour = t.toString(QStringLiteral("HH:mm:ss"));
+    const QString all = name + gap + t.toString(QStringLiteral("ddd d MMM yyyy  ")) + hour;
+    if (fm.horizontalAdvance(all) <= width)
+        return all;
+    const QString less = name + gap + hour;
+    return name.isEmpty() || fm.horizontalAdvance(less) <= width ? less : fm.elidedText(name, Qt::ElideRight, qMax(0, width - fm.horizontalAdvance(gap + hour))) + gap + hour;
+}
+
+QString MpvWidget::label() const
+{
+    const auto *o = static_cast<const Overlay *>(m_overlay);
+    // With a message there is no picture, or an old one: its time would mislead.
+    return labelText(titleShown() ? o->title : QString(), clock && o->message.isEmpty() ? m_time : QDateTime(), o->fontMetrics(), o->width() - 32);
+}
+
 bool MpvWidget::titleShown() const
 {
     const auto *o = static_cast<const Overlay *>(m_overlay);
@@ -236,6 +266,7 @@ void MpvWidget::resizeEvent(QResizeEvent *e)
 void MpvWidget::load(const QByteArray &url)
 {
     m_wanted = -1;
+    m_time = {};
     if (!m_render) { // the player would drop the picture for good and only play the sound
         m_early = url;
         return;
@@ -281,6 +312,7 @@ void MpvWidget::stop()
         m_queue.reset();
     }
     m_picture = false;
+    m_time = {};
     m_early.clear();
     m_wanted = -1;
     ++m_serial;
@@ -385,6 +417,25 @@ void MpvWidget::panBy(const QPointF &d)
     applyZoom();
 }
 
+QRectF MpvWidget::visiblePart() const
+{
+    const QSizeF s = shownSize();
+    if (m_zoom <= 1 || s.isEmpty())
+        return {0, 0, 1, 1};
+    const double w = 1 / m_zoom;
+    return {qBound(0.0, 0.5 - (width() / 2.0 + m_pan.x()) / s.width(), 1 - w), qBound(0.0, 0.5 - (height() / 2.0 + m_pan.y()) / s.height(), 1 - w), w, w};
+}
+
+void MpvWidget::setVisiblePart(const QRectF &r)
+{
+    const double zoom = r.width() > 0 ? qBound(1.0, 1 / r.width(), 16.0) : 1;
+    m_zoom = zoom;
+    const QSizeF s = shownSize();
+    m_pan = {(0.5 - r.center().x()) * s.width(), (0.5 - r.center().y()) * s.height()};
+    m_aimAt = {-100, -100};
+    applyZoom();
+}
+
 void MpvWidget::setZoomable(bool on)
 {
     m_zoomable = on;
@@ -401,8 +452,10 @@ void MpvWidget::resetZoom()
 
 void MpvWidget::wheelEvent(QWheelEvent *e)
 {
-    if (m_zoomable && m_picture && e->angleDelta().y())
+    if (m_zoomable && m_picture && e->angleDelta().y()) {
         zoomAt(e->position(), std::pow(1.25, e->angleDelta().y() / 120.0));
+        emit zoomed(false);
+    }
     e->accept();
 }
 
@@ -425,6 +478,7 @@ void MpvWidget::mouseMoveEvent(QMouseEvent *e)
     setCursor(Qt::ClosedHandCursor);
     panBy(e->position() - m_last);
     m_last = e->position();
+    emit zoomed(false);
 }
 
 void MpvWidget::mouseReleaseEvent(QMouseEvent *e)
@@ -433,8 +487,10 @@ void MpvWidget::mouseReleaseEvent(QMouseEvent *e)
         return;
     m_down = false;
     const bool click = !m_dragging && (e->position() - m_pressed).manhattanLength() < 6;
-    m_dragging = false;
+    const bool dragged = std::exchange(m_dragging, false);
     applyZoom();
+    if (dragged)
+        emit zoomed(true);
     if (click)
         emit clicked();
 }
@@ -472,6 +528,11 @@ void MpvWidget::handleEvents()
         const mpv_event *e = mpv_wait_event(m_mpv, 0);
         if (e->event_id == MPV_EVENT_NONE)
             return;
+        if (e->event_id == MPV_EVENT_LOG_MESSAGE) {
+            const auto *l = static_cast<const mpv_event_log_message *>(e->data);
+            logbook::add(QStringLiteral("player"), QStringLiteral("%1: %2").arg(QString::fromUtf8(l->prefix), QString::fromUtf8(l->text)));
+            continue;
+        }
         if (e->event_id == MPV_EVENT_COMMAND_REPLY) {
             if (!e->reply_userdata || e->reply_userdata != m_serial || e->error < 0)
                 continue;
@@ -512,6 +573,8 @@ void MpvWidget::handleEvents()
             const auto *p = static_cast<const mpv_event_property *>(e->data);
             if (p->format == MPV_FORMAT_DOUBLE) {
                 m_position = *static_cast<double *>(p->data);
+                if (m_live && m_picture) // only while pictures come in, so the clock stops when they do
+                    setTime(QDateTime::currentDateTime());
                 emit positionChanged(m_position);
             } else if (p->format == MPV_FORMAT_FLAG && *static_cast<int *>(p->data)) {
                 emit ended({});

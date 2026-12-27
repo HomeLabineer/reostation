@@ -1,4 +1,5 @@
 #include "BcSession.h"
+#include "Devices.h"
 #include "BcCodec.h"
 
 #include <QDeadlineTimer>
@@ -22,7 +23,7 @@ Session::~Session() { m_socket.abort(); }
 quint32 Session::nextId(int channel)
 {
     m_counter = (m_counter + 1) & 0xffffff;
-    return (m_counter << 8) | quint32(channel < 0 ? 250 : channel + 1);
+    return (m_counter << 8) | quint32(channel < 0 ? 250 : devices::wire(channel) + 1);
 }
 
 void Session::write(const QByteArray &data, int timeoutMs)
@@ -41,7 +42,7 @@ void Session::send(quint32 command, quint32 id, int channel, const QByteArray &b
     QByteArray ext;
     if (channel >= 0)
         ext = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<Extension version=\"1.1\">\n<channelId>"
-            + QByteArray::number(channel) + "</channelId>\n</Extension>\n";
+            + QByteArray::number(devices::wire(channel)) + "</channelId>\n</Extension>\n";
     const auto enc = [&](const QByteArray &d) { return aes ? aesCrypt(d, m_aesKey, true) : xorCrypt(d, quint8(id & 0xff)); };
     write(frame(command, id, enc(ext), enc(body)), timeoutMs);
 }
@@ -167,7 +168,7 @@ QByteArray Session::request(quint32 command, int channel, const QByteArray &body
 void Session::sendBinary(quint32 command, int channel, const QByteArray &data)
 {
     const QByteArray ext = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<Extension version=\"1.1\">\n<binaryData>1</binaryData>\n<channelId>"
-        + QByteArray::number(channel) + "</channelId>\n</Extension>\n";
+        + QByteArray::number(devices::wire(channel)) + "</channelId>\n</Extension>\n";
     write(frame(command, nextId(channel), aesCrypt(ext, m_aesKey, true), data));
     // Take in the answers that are here already, without waiting for more.
     m_socket.waitForReadyRead(0);

@@ -8,13 +8,17 @@
 namespace device {
 
 struct Field {
-    enum Kind { Switch, Choice, Number, Text, Secret, Hours, Info };
+    enum Kind { Switch, Choice, Number, Text, Secret, Hours, Zone, Masks, Address, Info };
     QString path; // inside the reply, parts separated by dots
     QString label, hint;
     Kind kind = Info;
     QJsonValue value;
     QList<std::pair<QJsonValue, QString>> choices;
     int min = 0, max = 0, maxLength = 0;
+    // Zone: the grid; the value has a "1" for each cell that is watched, row by row.
+    // Masks: the size their places are given in; the value is a list of [x, y, width, height] in
+    // fractions of the picture, `max` of them at most.
+    int columns = 0, rows = 0;
     QString risk; // what to say before changing it
     bool riskOnlyOff = false; // only switching it off needs saying
 };
@@ -43,7 +47,9 @@ struct Page {
 };
 
 // camera < 0: the recorder itself, with `any` a camera that is online.
-Page load(NvrHttp &http, int camera, int any);
+// single: it is a camera without a recorder, and gets called one.
+Page load(NvrHttp &http, int camera, int any, bool single = false);
+QString called(QString text, bool single); // "the recorder" or "the camera" in a sentence
 // Reads the group again, changes only what is asked, writes it and looks whether the device kept it.
 // Returns the labels of settings it did not keep.
 QStringList save(NvrHttp &http, const Group &g, const Changes &changes);
@@ -53,8 +59,12 @@ Group describe(const Group &wanted, const QJsonObject &value, const QJsonObject 
 QJsonObject request(const Group &g, const QJsonObject &now, const Changes &changes, const QJsonObject &range = {});
 QJsonValue at(const QJsonValue &root, const QString &path);
 
-// Hours that are the same every day: "" never, "0-24" always, "18-6" over midnight. "days" when days differ.
+// Hours that are the same every day: "" never, "0-24" always, "18-6" over midnight. "days" when days differ;
+// a field then holds the table itself, and tableOf() takes either.
 QString hoursOf(const QString &table);
 QString tableOf(const QString &hours);
+// The day such a table begins with, 1 for Monday to 7 for Sunday. Not documented; found out on an RLN36
+// by leaving one hour out of a recording schedule and seeing on which day it stopped.
+constexpr int firstDay = 7;
 
 } // namespace device

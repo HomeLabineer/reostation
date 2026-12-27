@@ -8,6 +8,9 @@ class AboutPage : public QWidget
 public:
     explicit AboutPage(QWidget *parent = nullptr);
 
+signals:
+    void reportRequested();
+
 private:
     void showLicences();
 };

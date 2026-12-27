@@ -1,3 +1,9 @@
+#include "Alerts.h"
+#include "Care.h"
+#include "Devices.h"
+#include "Report.h"
+#include "EventPictures.h"
+#include "Follow.h"
 #include "DeviceSettings.h"
 #include "StreamClock.h"
 #include "Movie.h"
@@ -120,6 +126,15 @@ private slots:
                 return ok({{"PtzPreset", QJsonArray{QJsonObject{{"id", 1}, {"enable", 1}, {"name", "Gate"}}, QJsonObject{{"id", 2}, {"enable", 0}, {"name", ""}}}}});
             if (c == "GetPtzPatrol")
                 return ok({{"PtzPatrol", QJsonArray{QJsonObject{{"id", 0}, {"enable", 1}}}}});
+            if (c == "GetZoomFocus")
+                return {{"code", 0}, {"value", QJsonObject{{"ZoomFocus", QJsonObject{{"focus", QJsonObject{{"pos", 60}}}}}}},
+                        {"range", QJsonObject{{"ZoomFocus", QJsonObject{{"focus", QJsonObject{{"pos", QJsonObject{{"min", 0}, {"max", 223}}}}}}}}}};
+            if (c == "GetAutoFocus")
+                return ok({{"AutoFocus", QJsonObject{{"disable", 0}}}});
+            if (c == "GetPtzGuard")
+                return ok({{"PtzGuard", QJsonObject{{"benable", 1}, {"bexistPos", 1}, {"timeout", 60}}}});
+            if (c == "GetAiCfg")
+                return ok({{"aiTrack", 2}, {"bSmartTrack", 0}});
             sent << std::pair(c, p);
             return ok({});
         };
@@ -140,6 +155,13 @@ private slots:
         QCOMPARE(ptz::direction(-1, 1), QString("LeftUp"));
         QCOMPARE(ptz::direction(0, -1), QString("Down"));
         QCOMPARE(ptz::direction(1, 0), QString("Right"));
+        QVERIFY(a.focus && a.focusMax == 223 && a.focusAt == 60);
+        QVERIFY(a.autoFocus && *a.autoFocus && !a.tracks); // it doesn't claim to track
+        QVERIFY(a.guard && a.guard->set && a.guard->on && a.guard->seconds == 60);
+        can["aiTrack"] = ver(1);
+        const auto tracks = ptz::read(h, 1).tracks;
+        QVERIFY(tracks && !*tracks); // aiTrack only says how, once there is a switch
+        sent.clear();
         ptz::move(h, 1, "Left", 25);
         ptz::move(h, 1, "Left", 0);
         ptz::stop(h, 1);
@@ -151,6 +173,24 @@ private slots:
         QCOMPARE(sent[3].second, (QJsonObject{{"channel", 1}, {"op", "ToPos"}, {"id", 1}}));
         QCOMPARE(sent[4].first, QString("SetPtzPreset"));
         QCOMPARE(sent[4].second["PtzPreset"].toObject(), (QJsonObject{{"channel", 1}, {"enable", 1}, {"id", 2}, {"name", "Shed"}}));
+        sent.clear();
+        ptz::setTracking(h, 1, true);
+        ptz::focusAt(h, 1, 90);
+        ptz::setAutoFocus(h, 1, false);
+        ptz::setGuardHere(h, 1);
+        ptz::goToGuard(h, 1);
+        ptz::savePatrol(h, 1, 2, "Round", {{1, "Gate"}, {2, "Shed"}}, 99);
+        QCOMPARE(sent[0].second, (QJsonObject{{"channel", 1}, {"bSmartTrack", 1}}));
+        QCOMPARE(sent[1].second["ZoomFocus"].toObject(), (QJsonObject{{"channel", 1}, {"op", "FocusPos"}, {"pos", 90}}));
+        QCOMPARE(sent[2].second["AutoFocus"].toObject(), (QJsonObject{{"channel", 1}, {"disable", 1}}));
+        QCOMPARE(sent[3].second["PtzGuard"].toObject(), (QJsonObject{{"channel", 1}, {"cmdStr", "setPos"}, {"bSaveCurrentPos", 1}, {"benable", 1}}));
+        QCOMPARE(sent[4].second["PtzGuard"].toObject(), (QJsonObject{{"channel", 1}, {"cmdStr", "toPos"}}));
+        const auto round = sent[5].second["PtzPatrol"].toObject();
+        QCOMPARE(round["preset"].toArray().size(), 2);
+        QCOMPARE(round["preset"].toArray()[0].toObject()["dwellTime"].toInt(), 30);
+        QCOMPARE(devices::wire(1503), 3);
+        QCOMPARE(devices::firstLens(1503), 1003);
+        QVERIFY(devices::secondLens(503) && !devices::secondLens(1003) && devices::numberOf(1503) == 1);
         NvrHttp::readOnly = true;
         const auto back = qScopeGuard([] { NvrHttp::readOnly = false; });
         QVERIFY_THROWS_EXCEPTION(bc::Error, ptz::move(h, 1, "Left", 0));
@@ -304,6 +344,240 @@ private slots:
         NvrHttp::readOnly = false;
         QCOMPARE(nvr.sent.size(), sent);
     }
+    void daysThatDiffer()
+    {
+        const QString always = device::tableOf("0-24");
+        QString t = always;
+        for (int h = 0; h < 24; ++h)
+            t[24 + h] = '0';
+        QCOMPARE(device::hoursOf(t), "days");
+        QCOMPARE(device::tableOf(t), t); // passes through as it is
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const device::Group *g = nullptr;
+        const auto page = device::load(http, 7, 0);
+        for (const auto &x : page.groups)
+            if (x.command == "PushV20")
+                g = &x;
+        QVERIFY(g);
+        QCOMPARE(device::save(http, *g, {{"schedule.table.MD", t}}), QStringList());
+        QCOMPARE(nvr.sent.last().second["Push"].toObject()["schedule"].toObject()["table"].toObject()["MD"].toString(), t);
+        const auto again = device::load(http, 7, 0);
+        for (const auto &x : again.groups)
+            if (x.command == "PushV20")
+                for (const auto &f : x.fields)
+                    if (f.path == "schedule.table.MD")
+                        QCOMPARE(f.value.toString(), t);
+    }
+    void doorbellAnswersByItself()
+    {
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        auto page = device::load(http, 7, 0);
+        const device::Group *g = nullptr;
+        const auto *f = find(page, "fileId", &g);
+        QVERIFY(f && f->kind == device::Field::Choice);
+        QCOMPARE(f->value.toInt(), -1);
+        QCOMPARE(f->choices.size(), 3);
+        QCOMPARE(device::save(http, *g, {{"fileId", 1}, {"timeout", 15}}), QStringList());
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"AutoReply", QJsonObject{{"channel", 7}, {"enable", 1}, {"fileId", 1}, {"timeout", 15}}}}));
+        page = device::load(http, 7, 0);
+        f = find(page, "fileId", &g);
+        QCOMPARE(f->value.toInt(), 1);
+        QCOMPARE(device::save(http, *g, {{"fileId", -1}}), QStringList());
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"AutoReply", QJsonObject{{"channel", 7}, {"enable", 0}}}}));
+        nvr.replies["GetAudioFileList-7"] = QJsonObject{{"value", QJsonObject{{"AudioFileList", QJsonValue::Null}}}};
+        page = device::load(http, 7, 0);
+        QVERIFY(find(page, "fileId")->kind == device::Field::Info && !find(page, "timeout"));
+        QVERIFY(!find(device::load(http, 4, 0), "fileId")); // not a doorbell
+    }
+    void addressIsSentWhole()
+    {
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const auto page = device::load(http, -1, 4);
+        const device::Group *g = nullptr;
+        QVERIFY(find(page, "static.ip", &g)->kind == device::Field::Address);
+        QCOMPARE(device::save(http, *g, {{"type", "Static"}, {"static.ip", "192.0.2.30"}}), QStringList());
+        const auto sent = nvr.sent.last();
+        QCOMPARE(sent.first, "SetLocalLink");
+        QCOMPARE(sent.second, (QJsonObject{{"LocalLink", QJsonObject{{"type", "Static"}, {"static", QJsonObject{{"ip", "192.0.2.30"}, {"mask", "255.255.255.0"}, {"gateway", "192.0.2.1"}}},
+                                                                     {"dns", QJsonObject{{"auto", 1}, {"dns1", "192.0.2.1"}, {"dns2", ""}}}}}}));
+        QVERIFY(find(page, "weekDay", &g));
+        QCOMPARE(device::save(http, *g, {{"weekDay", "Everyday"}, {"hour", 4}}), QStringList());
+        QVERIFY(nvr.bare.contains("GetAutoMaint") && nvr.bare.contains("GetLocalLink")); // these are about the recorder, not a camera
+    }
+    void lookingAfterTheRecorder()
+    {
+        QList<std::pair<QString, QJsonObject>> sent;
+        QJsonValue news = 0;
+        NvrHttp::standIn = [&](const QString &c, const QJsonObject &p) -> QJsonObject {
+            sent << std::pair(c, p);
+            QJsonObject v{{"rspCode", 200}};
+            if (c == "Login")
+                v = {{"Token", QJsonObject{{"name", "t"}}}};
+            else if (c == "GetUser")
+                v = {{"User", QJsonArray{QJsonObject{{"userName", "admin"}, {"level", "admin"}}, QJsonObject{{"userName", "watcher"}, {"level", "guest"}}}}};
+            else if (c == "CheckFirmware")
+                v = {{"newFirmware", news}};
+            else if (c == "UpgradeStatus")
+                v = {{"Status", QJsonObject{{"Persent", 40}}}};
+            return {{"code", 0}, {"value", v}};
+        };
+        const auto undo = qScopeGuard([] { NvrHttp::standIn = {}; NvrHttp::readOnly = false; });
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const auto users = care::users(http, "admin");
+        QCOMPARE(users.size(), 2);
+        QVERIFY(users[0].self && users[0].admin && !users[1].admin && !users[1].self);
+        QVERIFY(care::nameProblem("cam.viewer-2", users).isEmpty());
+        for (const char *bad : {"", "Watcher", "a b", "x\"y", "abcdefghijklmnopqrstuvwxyz1234567"})
+            QVERIFY(!care::nameProblem(bad, users).isEmpty());
+        QVERIFY(!care::passwordProblem("12345").isEmpty() && care::passwordProblem("123456").isEmpty() && !care::passwordProblem(QString(32, 'x')).isEmpty());
+        care::addUser(http, "new", "secret1", false);
+        QCOMPARE(sent.last(), (std::pair<QString, QJsonObject>("AddUser", {{"User", QJsonObject{{"userName", "new"}, {"password", "secret1"}, {"level", "guest"}}}})));
+        care::removeUser(http, "new");
+        QCOMPARE(sent.last(), (std::pair<QString, QJsonObject>("DelUser", {{"User", QJsonObject{{"userName", "new"}}}})));
+        care::eraseDisk(http, 2); // the second disk is number 1 to the recorder
+        QCOMPARE(sent.last(), (std::pair<QString, QJsonObject>("Format", {{"HddInfo", QJsonObject{{"id", QJsonArray{1}}}}})));
+        QVERIFY(!care::findUpdate(http).there);
+        news = 1;
+        QVERIFY(care::findUpdate(http).there);
+        news = QJsonObject{{"firmVer", "v9"}};
+        QCOMPARE(care::findUpdate(http).version, "v9");
+        QCOMPARE(care::updateProgress(http), 40);
+        NvrHttp::readOnly = true;
+        const auto before = sent.size();
+        QVERIFY_THROWS_EXCEPTION(bc::Error, care::restart(http));
+        QVERIFY_THROWS_EXCEPTION(bc::Error, care::eraseDisk(http, 1));
+        QVERIFY_THROWS_EXCEPTION(bc::Error, care::startUpdate(http));
+        QCOMPARE(sent.size(), before);
+    }
+    void reportsKeepSecrets()
+    {
+        Scrubber s;
+        s.secret("Hunter2!");
+        s.hide("192.0.2.20", "<address 1>");
+        s.hide("nvr.example.org", "<address 2>");
+        s.hide("Front Door", "<camera 1>");
+        s.hide("Front Door Left", "<camera 2>");
+        s.hide("Yard", "<camera 3>");
+        const std::pair<const char *, const char *> all[] = {
+            {"live: rtsp://admin:Hunter2!@192.0.2.20:554/Preview_01_sub", "live: rtsp://<address 1>:554/Preview_01_sub"},
+            {"rtsp://u:p%40ss@198.51.100.7/x", "rtsp://<address>/x"},
+            {"cmd=Search&token=8f3a9c&user=x", "cmd=Search&token=<secret>&user=x"},
+            {"password=abc def", "password=<secret> def"},
+            {"xHunter2!x", "x<secret>x"},
+            {"Front Door Left, front door, Yard, Yardstick", "<camera 2>, <camera 1>, <camera 3>, Yardstick"},
+            {"Could not reach nvr.example.org: refused", "Could not reach <address 2>: refused"},
+            {"write to someone@example.com", "write to <email>"},
+            {"ec:71:db:00:53:01 and 00-00-5E-00-53-01", "<mac> and <mac>"},
+            {"fe80::1ff:fe23:4567:890a", "<address>"},
+            {"uid ABCD0000EFGH1234", "uid <id>"},
+            {"session 0123456789abcdef", "session <id>"},
+            {"/home/somebody/Videos/x.mp4", "~/Videos/x.mp4"},
+            // And what a report is for has to stay.
+            {"firmware v3.0.0.136_20121112, v3.6.5.597_26082822", "firmware v3.0.0.136_20121112, v3.6.5.597_26082822"},
+            {"at 12:34:56, Qt 6.9.1, mpv v0.41.0", "at 12:34:56, Qt 6.9.1, mpv v0.41.0"},
+            {"Reolink Duo 2 PoE, RLN36, N5MB01, 4608 x 1728", "Reolink Duo 2 PoE, RLN36, N5MB01, 4608 x 1728"},
+        };
+        for (const auto &[in, out] : all)
+            QCOMPARE(s.clean(in), QString(out));
+        QCOMPARE(s.clean("Yard at 192.0.2.9", false), "Yard at <address>"); // without the names
+        logbook::clear();
+        for (int i = 0; i < 700; ++i)
+            logbook::add("test", QString("line %1").arg(i));
+        logbook::add("test", "same");
+        logbook::add("test", "same");
+        logbook::add("test", "rtsp://admin:secret@host/x");
+        const auto last = logbook::last(3);
+        QCOMPARE(last.size(), 3);
+        QVERIFY(last[1].contains("same  (2 times)") && last[2].endsWith("rtsp://host/x"));
+        QCOMPARE(logbook::last(10000).size(), 500);
+        logbook::clear();
+    }
+    void camerasOfAnotherRecorder()
+    {
+        QCOMPARE(devices::wire(2007), 7);
+        QCOMPARE(devices::wire(-1), -1);
+        QCOMPARE(devices::numberOf(2007), 2);
+        QVERIFY(!devices::of(3000).valid());
+        bc::Endpoint ep;
+        ep.host = "cabin";
+        devices::set({3, ep, {}, "Cabin"});
+        QCOMPARE(devices::of(3004).ep.host, "cabin");
+        devices::remove(3);
+        QVERIFY(devices::all().isEmpty());
+        // Whatever is sent has the recorder's own numbers, however deep they sit.
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const auto page = device::load(http, 1007, 1000);
+        const device::Group *g = nullptr;
+        QVERIFY(find(page, "scope.area", &g, "people"));
+        QCOMPARE(g->channel, 1007);
+        QCOMPARE(device::save(http, *g, {{"scope.area", QString(4800, '1')}}), QStringList());
+        QCOMPARE(nvr.sent.last().second["AiAlarm"].toObject()["channel"].toInt(), 7);
+        for (const auto &x : page.groups)
+            if (x.command == "PushV20")
+                g = &x;
+        QCOMPARE(device::save(http, *g, {{"schedule.table.MD", "8-20"}}), QStringList());
+        QCOMPARE(nvr.sent.last().second["Push"].toObject()["schedule"].toObject()["channel"].toInt(), 7);
+        QVERIFY(talk::startMessage(1002, {}).contains("<channelId>2</channelId>"));
+    }
+    void zonesAndMasks()
+    {
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const auto page = device::load(http, 7, 0);
+        const device::Group *g = nullptr;
+        const device::Field *f = find(page, "scope.table", &g);
+        QVERIFY(f && f->kind == device::Field::Zone);
+        QCOMPARE(QSize(f->columns, f->rows), QSize(80, 60));
+        QCOMPARE(f->value.toString().count('1'), 4489); // as the device has it
+        QString v = f->value.toString();
+        v[5] = v[5] == '1' ? '0' : '1';
+        QCOMPARE(device::save(http, *g, {{"scope.table", v}}), QStringList());
+        QCOMPARE(nvr.sent.last().first, "SetMdAlarm");
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"MdAlarm", QJsonObject{{"channel", 7}, {"scope", QJsonObject{{"cols", 80}, {"rows", 60}, {"table", v}}}}}}));
+        f = find(page, "scope.area", &g, "vehicle");
+        QVERIFY(f);
+        QCOMPARE(device::save(http, *g, {{"scope.area", v}}), QStringList());
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"AiAlarm", QJsonObject{{"channel", 7}, {"ai_type", "vehicle"}, {"scope", QJsonObject{{"cols", 80}, {"rows", 60}, {"area", v}}}}}}));
+        // Nothing said means everything is watched; nonsense isn't offered.
+        const auto wide = device::load(http, 4, 0);
+        f = find(wide, "scope.table");
+        QCOMPARE(f->value.toString(), QString(144 * 54, '1'));
+        auto broken = nvr.replies["GetMdAlarm-4"].toObject();
+        auto value = broken["value"].toObject(), md = value["MdAlarm"].toObject(), scope = md["scope"].toObject();
+        scope["table"] = "0101";
+        md["scope"] = scope;
+        value["MdAlarm"] = md;
+        broken["value"] = value;
+        nvr.replies["GetMdAlarm-4"] = broken;
+        QVERIFY(!find(device::load(http, 4, 0), "scope.table"));
+
+        f = find(page, "area", &g);
+        QVERIFY(f && f->kind == device::Field::Masks && f->max == 4 && f->value.toArray().isEmpty());
+        QVERIFY(f->columns > 100 && f->rows > 100); // the size of the Clear picture
+        const int w = f->columns, h = f->rows;
+        const QJsonArray two{QJsonArray{0.25, 0.5, 0.1, 0.2}, QJsonArray{0.9, 0.9, 0.5, 0.5}}; // the second hangs over the edge
+        QCOMPARE(device::save(http, *g, {{"area", QJsonArray{two[0]}}, {"enable", 1}}), QStringList());
+        const auto sent = nvr.sent.last().second["Mask"].toObject();
+        QCOMPARE(sent["channel"].toInt(), 7);
+        QCOMPARE(sent["enable"].toInt(), 1);
+        QCOMPARE(sent["area"].toArray(), (QJsonArray{QJsonObject{{"screen", QJsonObject{{"width", w}, {"height", h}}},
+                 {"block", QJsonObject{{"x", qRound(w * 0.25)}, {"y", qRound(h * 0.5)}, {"width", qRound(w * 0.1)}, {"height", qRound(h * 0.2)}}}}}));
+        const auto again = device::load(http, 7, 0);
+        f = find(again, "area", &g);
+        QCOMPARE(f->value.toArray().size(), 1);
+        QVERIFY(qAbs(f->value.toArray()[0].toArray()[2].toDouble() - 0.1) < 0.002);
+        device::save(http, *g, {{"area", two}});
+        const auto over = nvr.sent.last().second["Mask"].toObject()["area"].toArray()[1].toObject()["block"].toObject();
+        QCOMPARE(over["x"].toInt() + over["width"].toInt(), w);
+        QCOMPARE(over["y"].toInt() + over["height"].toInt(), h);
+        QCOMPARE(device::save(http, *g, {{"area", QJsonArray()}, {"enable", 0}}), QStringList());
+        nvr.deaf = true;
+        QCOMPARE(device::save(http, *g, {{"area", QJsonArray{two[0]}}}), QStringList{"Hidden"});
+    }
     void anotherSizeBringsItsRates()
     {
         const auto e = [](const char *size, int w, int fast) {
@@ -401,6 +675,42 @@ private slots:
         bad["to"] = 20000;
         QVERIFY(!Edit::fromJson(bad));
     }
+    void zoomingIsOneStepBack()
+    {
+        Edit e({0, 60000}, {0, 60000}, 3);
+        QVERIFY(e.split(20000));
+        for (double w : {0.9, 0.7, 0.5})
+            e.setView(1, QRectF(0.4, 0.45, w, w), false);
+        QCOMPARE(e.pieces()[1].view, QRectF(0.4, 0.45, 0.5, 0.5));
+        QCOMPARE(e.pieces()[1].zoom(), 2.0);
+        QCOMPARE(e.pieces()[0].zoom(), 1.0);
+        e.undo();
+        QCOMPARE(e.pieces()[1].zoom(), 1.0);
+        QCOMPARE(e.pieces().size(), 2);
+        e.redo();
+        QCOMPARE(e.pieces()[1].zoom(), 2.0);
+        e.setView(1, QRectF(0.9, -2, 0.01, 0.01)); // too far
+        QVERIFY(qAbs(e.pieces()[1].zoom() - Edit::MostZoom) < 1e-9 && QRectF(0, 0, 1, 1).contains(e.pieces()[1].view));
+        const auto copy = Edit::fromJson(e.toJson());
+        QVERIFY(copy && copy->pieces() == e.pieces());
+        QVERIFY(e.setView(0, QRectF(0.1, 0.1, 0.5, 0.5), false) && e.split(10000)); // another step ends it
+        QCOMPARE(e.pieces()[1].zoom(), 2.0); // both halves keep it
+        e.undo();
+        QCOMPARE(e.pieces().size(), 2);
+        QCOMPARE(e.pieces()[0].zoom(), 2.0);
+        e.undo();
+        QCOMPARE(e.pieces()[0].zoom(), 1.0);
+        QVERIFY(e.show(1, 5));
+        QCOMPARE(e.pieces()[1].zoom(), 1.0);
+        QVERIFY(e.show(1, Edit::All) && !e.setView(1, QRectF(0, 0, 0.5, 0.5)));
+        auto bad = e.toJson();
+        auto pieces = bad["pieces"].toArray();
+        auto one = pieces[0].toObject();
+        one["view"] = QJsonArray{0.8, 0.8, 0.5};
+        pieces[0] = one;
+        bad["pieces"] = pieces;
+        QCOMPARE(Edit::fromJson(bad)->pieces()[0].zoom(), 1.0);
+    }
     void moviesAreCutExactly()
     {
         // Two cameras of ten seconds, 20 pictures a second; brightness tells the time, and the
@@ -471,6 +781,32 @@ private slots:
         const AVFrame *a = both.at(0);
         QVERIFY(a);
         QVERIFY(qAbs(middle(a, 80) - 20) <= 1 && qAbs(middle(a, 240) - 130) <= 1 && qAbs(middle(a, 80, 10) - 16) <= 1);
+        // Zoomed in on the right half of a picture that is dark on the left and bright on the right.
+        {
+            Footage f = cams[0];
+            f.path = dir.filePath("halves.mp4");
+            MovieWriter w(f.path, f.size, 20, false);
+            for (int i = 0; i < 40; ++i) {
+                AVFrame *half = w.canvas();
+                fill(half, 40);
+                for (int y = 0; y < 180; ++y)
+                    memset(half->data[0] + y * half->linesize[0] + 160, 200, 160);
+                w.picture();
+            }
+            w.finish();
+            f.seconds = 2;
+            p.cameras = {f};
+            p.edit = Edit({1'000'000, 1'002'000}, {1'000'000, 1'002'000}, 0);
+            QVERIFY(p.edit.split(1'001'000) && p.edit.setView(1, QRectF(0.5, 0.25, 0.5, 0.5)));
+            movie::render(p, dir.filePath("zoom.mp4"), quiet);
+            VideoSource z(dir.filePath("zoom.mp4"));
+            const AVFrame *b = z.at(500'000);
+            QVERIFY(qAbs(middle(b, 80) - 40) <= 2 && qAbs(middle(b, 240) - 200) <= 2);
+            b = z.at(1'500'000);
+            for (int x : {6, 80, 240, 314})
+                for (int y : {6, 90, 174})
+                    QVERIFY2(qAbs(middle(b, x, y) - 200) <= 3, qPrintable(QString("%1,%2: %3").arg(x).arg(y).arg(middle(b, x, y))));
+        }
         // An original starts on the key frame before and is not re-encoded.
         const double secs = movie::copyPart(cams[1].path, dir.filePath("part.mp4"), 5'000'000, 7'000'000, quiet);
         QVERIFY2(secs > 1.94 && secs < 4.06, qPrintable(QString::number(secs)));
@@ -534,6 +870,122 @@ private slots:
             for (const Box &x : boxes::parse(bad, i % 3 == 0).boxes)
                 QVERIFY(QRectF(0, 0, 1, 1).contains(x.rect));
         }
+    }
+    void eventPicturesAreAboutTheRightThing()
+    {
+        using namespace eventpictures;
+        const QList<Box> all{{Detection::Vehicle, QRectF(0.1, 0.1, 0.6, 0.6), 99}, {Detection::Person, QRectF(0.8, 0.4, 0.05, 0.2), 60}, {Detection::Person, QRectF(0.5, 0.4, 0.1, 0.4), 60}};
+        QCOMPARE(subject(all, Detection::Person | Detection::Vehicle), &all[2]); // the nearer person, not the parked car
+        QCOMPARE(subject(all, Detection::Vehicle), &all[0]);
+        QCOMPARE(subject(all, Detection::Visitor), &all[2]);
+        QCOMPARE(subject(all, Detection::Animal), nullptr);
+        QCOMPARE(subject({}, Detection::Person), nullptr);
+        for (const QSize &size : {QSize(3840, 2160), QSize(2560, 1920), QSize(600, 800)})
+            for (const QRectF &box : {QRectF(0, 0, 0.02, 0.03), QRectF(0.95, 0.9, 0.05, 0.1), QRectF(0.4, 0.3, 0.2, 0.4), QRectF(0, 0, 1, 1)}) {
+                const QRectF r = around(box, size);
+                QVERIFY(QRectF(-1e-9, -1e-9, 1 + 2e-9, 1 + 2e-9).contains(r));
+                QVERIFY(qAbs(r.width() * size.width() / (r.height() * size.height()) - 16.0 / 9) < 1e-6);
+                QVERIFY(r.height() >= 0.299 || qAbs(r.width() - 1) < 1e-9);
+                QVERIFY(r.adjusted(-1e-9, -1e-9, 1e-9, 1e-9).contains(QPointF(qBound(0.0, box.center().x(), 1.0), box.top())));
+            }
+    }
+    void alertsAreNews()
+    {
+        using namespace alerts;
+        // As a recorder sends it: either field can be the one that knows.
+        const auto all = parse("<?xml version=\"1.0\"?> <body> <AlarmEventList version=\"1.1\"> <AlarmEvent version=\"1.1\"> <channelId>0</channelId> <status>none</status> <AItype>dog_cat</AItype> <recording>0</recording> <timeStamp>0</timeStamp> </AlarmEvent> "
+                               "<AlarmEvent version=\"1.1\"> <channelId>1</channelId> <status>MD</status> <AItype>none</AItype> </AlarmEvent> <AlarmEvent version=\"1.1\"> <channelId>2</channelId> <status>none</status> <AItype>none</AItype> </AlarmEvent> "
+                               "<AlarmEvent version=\"1.1\"> <channelId>7</channelId> <status>MD,visitor</status> <AItype>people,vehicle</AItype> </AlarmEvent> </AlarmEventList> </body>");
+        QCOMPARE(all.size(), 4);
+        QCOMPARE(all[0].kinds, int(Detection::Animal));
+        QCOMPARE(all[1].kinds, int(Detection::Motion));
+        QCOMPARE(all[2].kinds, 0);
+        QCOMPARE(all[3].kinds, Detection::Motion | Detection::Visitor | Detection::Person | Detection::Vehicle);
+        QVERIFY(parse("<body><AlarmEvent><channelId>1").isEmpty() && parse("").isEmpty());
+
+        Rules r;
+        Judge j;
+        const QDateTime t(QDate(2025, 3, 12), QTime(12, 0));
+        QCOMPARE(j.due({1, Detection::Person}, r, t), 0); // off
+        r.on = true;
+        r.kinds[2] = Detection::Vehicle | Detection::Animal;
+        j.reset();
+        QCOMPARE(j.due({1, Detection::Motion}, r, t), 0);
+        QCOMPARE(j.due({1, Detection::Motion | Detection::Person}, r, t), int(Detection::Person));
+        QCOMPARE(j.due({1, Detection::Person}, r, t.addSecs(500)), 0); // still there
+        QCOMPARE(j.due({1, 0}, r, t.addSecs(501)), 0);
+        QCOMPARE(j.due({1, Detection::Person}, r, t.addSecs(502)), int(Detection::Person));
+        j.due({1, 0}, r, t.addSecs(503));
+        QCOMPARE(j.due({1, Detection::Person}, r, t.addSecs(561)), 0); // too soon
+        QCOMPARE(j.due({2, Detection::Vehicle}, r, t), int(Detection::Vehicle));
+        QCOMPARE(j.due({2, Detection::Vehicle | Detection::Animal | Detection::Person}, r, t.addSecs(5)), int(Detection::Animal)); // something else
+        r.quiet = true;
+        for (const auto &[h, quiet] : {std::pair(21, false), {22, true}, {23, true}, {3, true}, {7, false}, {12, false}})
+            QCOMPARE(r.isQuiet(QTime(h, 0)), quiet);
+        QCOMPARE(j.due({3, Detection::Person}, r, QDateTime(t.date(), QTime(23, 0))), 0);
+        r.from = QTime(9, 0);
+        r.to = QTime(17, 0);
+        QVERIFY(r.isQuiet(QTime(12, 0)) && !r.isQuiet(QTime(17, 0)) && !r.isQuiet(QTime(8, 59)));
+        QCOMPARE(Rules::readKinds(r.kindsText()), r.kinds);
+        QCOMPARE(Rules::readKinds("1:2 x 3: :4 5:0"), (QHash<int, int>{{1, 2}, {5, 0}}));
+    }
+    void followsWhatMattersMost()
+    {
+        constexpr int person = Detection::Person, animal = Detection::Animal, motion = Detection::Motion, vehicle = Detection::Vehicle;
+        Follow f;
+        QCOMPARE(f.at(0), -1);
+        f.see({1, motion}, 1000);
+        QCOMPARE(f.at(1000), 1);
+        f.see({2, animal | motion}, 2000);
+        QCOMPARE(f.at(2000), 1); // not yet
+        QCOMPARE(f.at(5000), 2);
+        f.see({3, animal}, 6000);
+        QCOMPARE(f.at(12000), 2); // no better than what is there
+        f.see({1, person}, 12500);
+        QCOMPARE(f.at(12500), 1);
+        f.see({4, vehicle}, 13000);
+        QCOMPARE(f.at(20000), 1);
+        f.see({1, 0}, 21000); // recognition comes and goes
+        QCOMPARE(f.at(24000), 1);
+        f.see({1, person}, 25000);
+        QCOMPARE(f.at(30000), 1);
+        f.see({1, 0}, 31000);
+        QCOMPARE(f.at(36000), 1);
+        QCOMPARE(f.at(37500), 4); // the vehicle is still there
+        f.see({2, 0}, 38000);
+        f.see({3, 0}, 38000);
+        f.see({4, 0}, 38000);
+        QCOMPARE(f.at(43900), 4);
+        QCOMPARE(f.at(60000), 4); // lingers
+        QCOMPARE(f.at(64000), -1);
+        // Whoever rings comes at once, and beats a choice made by hand; nothing else does.
+        f.pin(2, 70000);
+        f.see({1, person}, 71000);
+        QCOMPARE(f.at(75000), 2);
+        f.see({5, Detection::Visitor | person}, 75500);
+        QCOMPARE(f.at(75500), 5);
+        // An end that never came doesn't hold the picture for good.
+        f.reset();
+        f.see({1, person}, 100000);
+        QCOMPARE(f.at(100000), 1);
+        QCOMPARE(f.at(270000), 1);
+        f.at(281000);
+        QCOMPARE(f.at(302000), -1);
+        f.setMotion(false);
+        f.see({2, motion}, 310000);
+        QCOMPARE(f.at(310000), -1);
+        f.see({2, motion | animal}, 311000);
+        QCOMPARE(f.at(311000), 2);
+    }
+    void camerasSayWhatTheyRecognise()
+    {
+        const auto undo = qScopeGuard([] { NvrHttp::standIn = {}; });
+        NvrHttp::standIn = [](const QString &, const QJsonObject &) -> QJsonObject {
+            const QJsonObject yes{{"permit", 6}, {"ver", 1}}, no{{"permit", 0}, {"ver", 0}};
+            const QJsonArray all{QJsonObject{{"supportAiPeople", yes}, {"supportAiDogCat", yes}, {"supportAiVehicle", no}}, QJsonObject{{"supportAi", no}, {"supportAiPeople", no}}, QJsonObject()};
+            return {{"code", 0}, {"value", QJsonObject{{"Ability", QJsonObject{{"abilityChn", all}}}}}};
+        };
+        QCOMPARE(NvrHttp({}, {}).recognises(), (QHash<int, int>{{0, Detection::Person | Detection::Animal}, {1, 0}}));
     }
     void headerRejectsHostileLengths()
     {

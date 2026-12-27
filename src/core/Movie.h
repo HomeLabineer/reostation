@@ -78,6 +78,8 @@ struct Picture {
     QByteArray rgb; // 3 bytes each, no padding
 };
 Picture thumbnail(VideoSource &v, qint64 us, int height);
+// Part of a picture (a fraction of it, 0..1), at most `width` wide.
+Picture scaled(const AVFrame *f, const QRectF &part, int width);
 
 // Part of a file without re-encoding. It can only begin at a key frame, so up to a second or so
 // earlier. Returns how many seconds were written.

@@ -1,8 +1,11 @@
 #include "CutPage.h"
+#include "Diagnostics.h"
+#include "EventsPage.h"
 #include "LiveView.h"
 #include "MainWindow.h"
 #include "MpvWidget.h"
 #include "NvrHttp.h"
+#include "OnlyOne.h"
 #include "SelfTest.h"
 #include "Settings.h"
 #include "Talker.h"
@@ -18,12 +21,14 @@
 #include <QIcon>
 #include <QThreadPool>
 #include <clocale>
+#include <cstdio>
 
 int main(int argc, char **argv)
 {
     // Wayland first; X11 where there is no Wayland. An explicit choice still wins.
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "wayland;xcb");
+    const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN"); // Qt takes it away
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("reoviewer"));
     QApplication::setApplicationDisplayName(QStringLiteral("ReoViewer"));
@@ -41,21 +46,50 @@ int main(int argc, char **argv)
     args.addVersionOption();
     QCommandLineOption self(QStringLiteral("self-test"), QStringLiteral("Check the app against the configured recorder; pictures go to <dir>."), QStringLiteral("dir"));
     args.addOption(self);
-    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, recordings, split, cut, look or save."), QStringLiteral("[time [part]]"));
+    QCommandLineOption report(QStringLiteral("diagnostics"), QStringLiteral("Print what a bug report should say about this computer, and exit."));
+    args.addOption(report);
+    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, pages, recordings, events, follow, alerts, fold, split, cut, look or save."), QStringLiteral("[time [part]]"));
     args.process(app);
 
+    if (args.isSet(report)) {
+        diagnostics::State s;
+        s.settings = Settings::load();
+        const QString t = diagnostics::system() + QStringLiteral("\nDevices\n%1 set up, not asked\n\nSettings\n").arg(s.settings.recorders.size()) + diagnostics::settings(s);
+        std::fputs(t.toUtf8().constData(), stdout);
+        return 0;
+    }
+    OnlyOne one;
+    if (!args.isSet(self) && OnlyOne::wake(OnlyOne::name(), token))
+        return 0;
+
+    diagnostics::listen();
+    if (!args.isSet(self))
+        diagnostics::begin();
     MpvWidget::silent = args.isSet(self);
     if (args.isSet(self)) // leave the person's own layouts alone
         LiveView::statePath = args.value(self) + QStringLiteral("/layouts.json");
     if (args.isSet(self))
         CutPage::root = args.value(self) + QStringLiteral("/cut");
-    Settings::readOnly = NvrHttp::readOnly = Talker::dry = args.isSet(self); // a test never changes a device or makes it speak
+    if (args.isSet(self))
+        EventsPage::root = args.value(self) + QStringLiteral("/events");
+    Settings::readOnly = Talker::dry = args.isSet(self);
+    // A test never changes a device or makes it speak. Only the pretend recorder on this computer may be changed.
+    NvrHttp::readOnly = args.isSet(self) && !(qEnvironmentVariableIsSet("REOVIEWER_DEMO_PASSWORD") && [] {
+        const auto all = Settings::load().recorders;
+        return !all.isEmpty() && std::all_of(all.begin(), all.end(), [](const auto &r) { return r.host == u"127.0.0.1"; });
+    }());
     theme::setMode(theme::fromName(Settings::load().theme));
     int result = 0;
     {
         MainWindow w;
         w.show();
         w.start();
+        if (!args.isSet(self))
+            one.claim(OnlyOne::name(), [&w](const QByteArray &t) {
+                if (!t.isEmpty())
+                    qputenv("XDG_ACTIVATION_TOKEN", t);
+                w.toFront();
+            });
         // Told to stop by the system: still say goodbye to the recorder.
         static int wake[2] = {-1, -1};
         std::unique_ptr<QSocketNotifier> ending;
@@ -76,5 +110,7 @@ int main(int argc, char **argv)
     NvrHttp::closing = true;
     QThreadPool::globalInstance()->waitForDone(5000);
     NvrHttp::signOut();
+    if (!args.isSet(self))
+        diagnostics::end();
     return result;
 }

@@ -22,7 +22,7 @@ class PlaybackView : public QWidget
 public:
     explicit PlaybackView(QWidget *parent = nullptr);
     ~PlaybackView() override;
-    void setDevice(const bc::Endpoint &ep, const QList<Camera> &cams);
+    void setCameras(const QList<Camera> &cams);
     void showCameras(const QList<int> &channels); // in this order; at least one
     QList<int> channels() const { return m_shown; }
     void enlarge(int channel); // one of several fills the page; -1 goes back
@@ -83,6 +83,7 @@ private:
     void applySound();
     void applySpeed();
     void updateControls();
+    void foldControls();
     void updateBar(Pane *p);
     void moved(Pane *p, double seconds);
     void loadDay(const QDate &day);
@@ -99,8 +100,6 @@ private:
     int kindMask() const;
     QString nameOf(int channel) const;
 
-    bc::Endpoint m_ep;
-    QByteArray m_cert;
     QList<Camera> m_cams;
     QList<int> m_shown;
     int m_single = -1;
@@ -118,6 +117,8 @@ private:
     bool m_paused = false, m_muted = false, m_clear = false, m_boxes = false;
 
     QWidget *m_canvas, *m_controls, *m_side, *m_quality, *m_timelineCard;
+    QWidget *m_transport, *m_options, *m_actions; // its parts
+    bool m_folded = false;
     Timeline *m_timeline;
     QTimer *m_sync;
     QCalendarWidget *m_calendar;

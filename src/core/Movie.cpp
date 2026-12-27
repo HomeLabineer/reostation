@@ -393,14 +393,11 @@ static void setColours(SwsContext *s, const AVFrame *f, bool rgb)
 }
 static AVPixelFormat plain(int f) { return f == AV_PIX_FMT_YUVJ420P ? AV_PIX_FMT_YUV420P : AVPixelFormat(f); }
 
-Picture thumbnail(VideoSource &v, qint64 us, int height)
+static Picture toRgb(const AVFrame *f, int width, int height)
 {
-    const AVFrame *f = v.at(us);
     Picture out;
-    if (!f || !f->height)
-        return out;
+    out.width = width;
     out.height = height;
-    out.width = std::max(8, f->width * height / f->height / 8 * 8);
     const int stride = FFALIGN(out.width * 3, 32) + 32;
     std::unique_ptr<SwsContext, SwsFree> s(need(sws_getContext(f->width, f->height, plain(f->format), out.width, out.height, AV_PIX_FMT_RGB24, SWS_AREA, nullptr, nullptr, nullptr)));
     setColours(s.get(), f, true);
@@ -412,6 +409,40 @@ Picture thumbnail(VideoSource &v, qint64 us, int height)
     for (int y = 0; y < height; ++y)
         memcpy(out.rgb.data() + qsizetype(y) * out.width * 3, buffer.data() + size_t(y) * size_t(stride), size_t(out.width) * 3);
     return out;
+}
+
+Picture thumbnail(VideoSource &v, qint64 us, int height)
+{
+    const AVFrame *f = v.at(us);
+    if (!f || !f->height)
+        return {};
+    return toRgb(f, std::max(8, f->width * height / f->height / 8 * 8), height);
+}
+
+// The same picture, seen through a smaller window; nothing is copied. Null if too little is left.
+static Frame cropped(const AVFrame *f, const QRectF &part)
+{
+    const QRectF r = part.intersected(QRectF(0, 0, 1, 1));
+    Frame cut{need(av_frame_clone(f))};
+    cut->crop_left = size_t(r.left() * f->width) / 2 * 2;
+    cut->crop_top = size_t(r.top() * f->height) / 2 * 2;
+    cut->crop_right = size_t((1 - r.right()) * f->width) / 2 * 2;
+    cut->crop_bottom = size_t((1 - r.bottom()) * f->height) / 2 * 2;
+    if (int(cut->crop_left + cut->crop_right) > f->width - 16 || int(cut->crop_top + cut->crop_bottom) > f->height - 16)
+        return {};
+    need(av_frame_apply_cropping(cut.get(), AV_FRAME_CROP_UNALIGNED), "Could not read the picture");
+    return cut;
+}
+
+Picture scaled(const AVFrame *f, const QRectF &part, int width)
+{
+    if (!f || f->width < 16 || f->height < 16)
+        return {};
+    const Frame cut = cropped(f, part);
+    if (!cut)
+        return {};
+    const int w = std::max(16, std::min(width, cut->width) / 8 * 8);
+    return toRgb(cut.get(), w, std::max(8, int(std::lround(double(cut->height) * w / cut->width))));
 }
 
 double copyPart(const QString &from, const QString &to, qint64 fromUs, qint64 toUs, const Progress &progress)
@@ -527,6 +558,7 @@ struct Input1 {
     qint64 pts = -1;
     int format = -1;
     QSize source;
+    QRectF view;
 };
 }
 
@@ -588,9 +620,16 @@ double render(const Plan &plan, const QString &path, const Progress &progress)
                 const QRectF area(part.x() * plan.size.width(), part.y() * plan.size.height(), part.width() * plan.size.width(), part.height() * plan.size.height());
                 const QSizeF fit = QSizeF(f->width, f->height).scaled(area.size(), Qt::KeepAspectRatio);
                 const QSize place(std::max(2, even(fit.width() + 0.01)), std::max(2, even(fit.height() + 0.01)));
-                const QSize source(f->width, f->height);
+                // Zoomed in, a part of the picture fills the same place.
+                const Frame window = piece.zoom() > 1 ? cropped(f, piece.view) : Frame();
+                const AVFrame *from = window ? window.get() : f;
+                const QSize source(from->width, from->height);
+                if (piece.view != i.view) {
+                    i.view = piece.view;
+                    i.pts = -1;
+                }
                 if (place != i.place || source != i.source || f->format != i.format) {
-                    i.sws.reset(need(sws_getContext(f->width, f->height, plain(f->format), place.width(), place.height(), AV_PIX_FMT_YUV420P, SWS_BICUBIC, nullptr, nullptr, nullptr)));
+                    i.sws.reset(need(sws_getContext(from->width, from->height, plain(f->format), place.width(), place.height(), AV_PIX_FMT_YUV420P, SWS_BICUBIC, nullptr, nullptr, nullptr)));
                     setColours(i.sws.get(), f, false);
                     i.scaled.reset(need(av_frame_alloc()));
                     i.scaled->format = AV_PIX_FMT_YUV420P;
@@ -603,7 +642,7 @@ double render(const Plan &plan, const QString &path, const Progress &progress)
                     i.pts = -1;
                 }
                 if (i.pts != f->best_effort_timestamp) {
-                    sws_scale(i.sws.get(), f->data, f->linesize, 0, f->height, i.scaled->data, i.scaled->linesize);
+                    sws_scale(i.sws.get(), from->data, from->linesize, 0, from->height, i.scaled->data, i.scaled->linesize);
                     i.pts = f->best_effort_timestamp;
                 }
                 paste(i.scaled.get(), canvas, even(area.x() + (area.width() - place.width()) / 2), even(area.y() + (area.height() - place.height()) / 2));

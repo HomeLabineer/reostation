@@ -1,9 +1,11 @@
 #pragma once
+#include "Follow.h"
 #include "Layouts.h"
 #include "NvrHttp.h"
 #include <QWidget>
 
 class LayoutEditor;
+class Pager;
 class MpvWidget;
 class PtzPad;
 class QCheckBox;
@@ -25,15 +27,26 @@ public:
     ~LiveView() override;
     static inline QString statePath; // empty uses the settings folder
 
-    void setCameras(const bc::Endpoint &ep, const QList<Camera> &cams, const QByteArray &certificate = {});
-    void setActive(bool on); // streams only run while the page is on screen
+    void setCameras(const QList<Camera> &cams);
+    void setActive(bool on);
+    void updateLabels(); // names, or the time with them, were turned on or off // streams only run while the page is on screen
     void maximise(int channel); // -1 returns to the layout
     int maximised() const { return m_single; }
     int playing() const;
+    QString describe() const; // for bug reports, without names
     int shown() const; // online cameras that should have a picture now
     void setBarVisible(bool on);
     bool escape(); // steps back out of editing, zoom, then a single camera
 
+    void setFollow(bool on); // the large picture shows whichever camera sees something
+    bool following() const { return m_state.follow; }
+    int followed() const { return m_state.follow ? m_focus : -1; } // -1: nothing is going on
+    void see(const alerts::Seen &what);
+    int largest() const; // the camera in the largest place
+    int pageCount() const;
+    int pageAt() const { return m_page; }
+    void setPage(int page); // goes round
+    void setTurn(int seconds); // the next page by itself; 0 for never
     void setLayoutKey(const QString &key);
     QString layoutKey() const { return m_state.current; }
     void setClear(bool on); // for a single camera; layouts always use the lighter streams
@@ -58,6 +71,7 @@ signals:
     void boxesChanged(bool on);
     void fullScreenRequested();
     void message(const QString &text);
+    void followChanged(bool on);
     void labelsMoved(); // MpvWidget::titlePlaces is different now
 
 protected:
@@ -68,7 +82,13 @@ private:
     enum class Stream { None, Fluent, Clear };
     Tile *tile(int channel) const;
     QString freeName() const; // for a layout nobody named
-    QList<Placement> placements() const;
+    QList<QList<Placement>> pages() const;
+    QList<Placement> placements() const; // of the page on screen
+    bool keepsAll() const; // the cameras of other pages run on, so turning is instant
+    void showPager();
+    void editPage(int page);
+    void addEditPage();
+    void removeEditPage();
     QRect page() const; // the part of the canvas the layout uses
     void clearTiles();
     void sync();   // starts and stops streams to match what should be on screen
@@ -82,14 +102,24 @@ private:
     void updatePad();
     void showLabels(const QHash<int, QPointF> &places);
     void makeLarge(int channel);
+    void lookAgain(); // whom to follow now
+    void tellFocus();
+    qint64 clock() const;
     void save();
 
-    bc::Endpoint m_ep;
     QList<Tile *> m_tiles;
     layouts::State m_state;
-    int m_single = -1, m_sound = -1;
+    int m_single = -1, m_sound = -1, m_focus = -1;
+    Follow m_follow;
+    QTimer *m_followTimer;
+    QToolButton *m_followButton;
+    QLabel *m_followText;
     double m_editShape = 0;
-    QList<Placement> m_editFrom; // as it was before editing
+    QList<QList<Placement>> m_editFrom, m_editPages; // as it was before editing, and now
+    int m_editAt = 0, m_page = 0;
+    QTimer *m_turnTimer;
+    Pager *m_pager, *m_pagerOver, *m_editPager;
+    QToolButton *m_addPage, *m_removePage;
     QString m_editName;
     bool m_active = false, m_filling = false, m_boxes = false;
 

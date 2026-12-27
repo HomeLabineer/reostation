@@ -272,6 +272,17 @@ void CutLanes::paintEvent(QPaintEvent *)
                 p.setBrush(Qt::NoBrush);
                 p.setPen(QPen(c.accent, 2));
                 p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 6, 6);
+                if (const double zoom = pieces[q.piece].zoom(); zoom > 1) {
+                    const QString t = QStringLiteral("%1×").arg(zoom, 0, 'f', 1);
+                    const QRectF tag(box.left() + 5, box.bottom() - 21, QFontMetrics(small).horizontalAdvance(t) + 12, 17);
+                    if (tag.right() < box.right()) {
+                        p.setPen(Qt::NoPen);
+                        p.setBrush(c.accent);
+                        p.drawRoundedRect(tag, 4, 4);
+                        p.setPen(c.onAccent);
+                        p.drawText(tag, Qt::AlignCenter, t);
+                    }
+                }
             }
         }
         if (l && !l->note.isEmpty()) {

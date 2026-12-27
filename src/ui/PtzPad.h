@@ -14,13 +14,16 @@ class PtzPad : public QWidget
 public:
     explicit PtzPad(QWidget *parent = nullptr);
     ~PtzPad() override;
-    void setDevice(const bc::Endpoint &ep, const QByteArray &certificate);
+    void reset(); // stops what still turns, and forgets the cameras
     void setChannel(int channel); // -1: none
     bool usable() const;
     bool moving() const;
     void hold(const QString &op); // until halt()
     void halt();
     bool key(int key, bool down); // true if it is one of ours
+
+    const ptz::Able able() const { return m_able.value(m_channel); }
+    QMenu *menu() const { return m_menu; }
 
 signals:
     void changed(); // whether there is anything to control
@@ -33,10 +36,10 @@ private:
     void once(const std::function<void(NvrHttp &, int)> &what, bool reread = false);
     void refresh();
     void fillMenu();
+    void fillExtras(const ptz::Able &a);
+    void makePatrol(const ptz::Able &a);
     int speed() const;
 
-    bc::Endpoint m_ep;
-    QByteArray m_cert;
     int m_channel = -1, m_pace = 1;
     int m_x = 0, m_y = 0, m_z = 0; // keys held down
     QHash<int, ptz::Able> m_able;

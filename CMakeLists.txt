@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(reoviewer VERSION 0.8.0 LANGUAGES CXX)
+project(reoviewer VERSION 0.19.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,13 +29,18 @@ add_library(reoviewer_core STATIC
   src/core/BcCodec.cpp src/core/BcSession.cpp src/core/MediaParser.cpp
   src/core/Remuxer.cpp src/core/NvrHttp.cpp src/core/Secrets.cpp
   src/core/ByteQueue.cpp src/core/Recordings.cpp src/core/Boxes.cpp
-  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp src/core/Talk.cpp src/core/Ptz.cpp)
+  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp src/core/Talk.cpp src/core/Ptz.cpp src/core/EventPictures.cpp src/core/Alerts.cpp src/core/Follow.cpp src/core/Care.cpp src/core/Devices.cpp src/core/Report.cpp)
 target_include_directories(reoviewer_core PUBLIC src/core)
 target_link_libraries(reoviewer_core PUBLIC Qt6::Core Qt6::Network
   PRIVATE OpenSSL::Crypto PkgConfig::AV PkgConfig::SECRET)
 
 add_executable(reoviewer-cli tools/cli.cpp)
 target_link_libraries(reoviewer-cli PRIVATE reoviewer_core)
+
+# Plays the made-up footage of tools/demo-set as if it were a recorder. For demos and tests; not installed.
+add_executable(pretend-recorder tools/pretend-recorder/main.cpp tools/pretend-recorder/Footage.cpp tools/pretend-recorder/Footage.h
+  tools/pretend-recorder/Stamp.cpp tools/pretend-recorder/Stamp.h)
+target_link_libraries(pretend-recorder PRIVATE reoviewer_core Qt6::Gui PkgConfig::AV)
 
 file(GLOB UI_SOURCES CONFIGURE_DEPENDS src/ui/*.cpp src/ui/*.h)
 if(UI_SOURCES)
@@ -61,7 +66,7 @@ target_link_libraries(test_core PRIVATE reoviewer_core Qt6::Test PkgConfig::AV)
 add_test(NAME core COMMAND test_core)
 
 add_executable(test_ui tests/test_ui.cpp src/ui/Layouts.cpp src/ui/PinLock.cpp src/ui/PinLock.h src/ui/LayoutEditor.cpp src/ui/LayoutEditor.h src/ui/Timeline.cpp src/ui/Timeline.h src/ui/SaveDialog.cpp src/ui/SaveDialog.h
-  src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h)
+  src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h src/ui/EventList.cpp src/ui/EventList.h src/ui/EventStore.cpp src/ui/EventStore.h src/ui/AlertSettings.cpp src/ui/AlertSettings.h src/ui/OnlyOne.cpp src/ui/OnlyOne.h src/ui/ZoneEditor.cpp src/ui/ZoneEditor.h src/ui/WeekEditor.cpp src/ui/WeekEditor.h)
 target_include_directories(test_ui PRIVATE src/ui)
 target_link_libraries(test_ui PRIVATE reoviewer_core Qt6::Widgets Qt6::Test)
 add_test(NAME ui COMMAND test_ui)

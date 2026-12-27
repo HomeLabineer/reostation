@@ -1,6 +1,7 @@
 // Settings of the program, the recorder and each camera. Nothing reaches a device before Save.
 #pragma once
 #include "DeviceSettings.h"
+#include "Devices.h"
 #include <QWidget>
 
 class QLabel;
@@ -10,17 +11,20 @@ class QPushButton;
 class QScrollArea;
 class QTimer;
 class QVBoxLayout;
+class CarePanel;
 
 class SettingsPage : public QWidget
 {
     Q_OBJECT
 public:
     explicit SettingsPage(QWidget *program, QWidget *parent = nullptr);
-    void setDevice(const bc::Endpoint &ep, const QByteArray &cert, const QList<Camera> &cams);
+    void setCameras(const QList<Camera> &cams); // of all recorders, see Devices
     void open(int what); // a camera, or one of these
-    enum { Program = -2, Recorder = -1 };
+    enum { Program = -2, Recorder = -1 }; // for the first one
+    static constexpr int recorder(int number) { return number ? -10 - number : int(Recorder); }
     bool ready() const { return !m_loading; }
     int changes() const;
+    CarePanel *care() const; // while the recorder's page is open
     void setPin(const QString &sealed); // empty: no lock
     void lock();
     bool locked() const;
@@ -29,6 +33,7 @@ public:
 signals:
     void message(const QString &text);
     void renamed(int channel, const QString &name);
+    void labelsChanged(); // what the cameras write into their pictures
     void picturesChanged(); // sizes or rates are different now
 
 protected:
@@ -41,10 +46,11 @@ private:
     void updateBar();
     void say(const QString &text);
     QWidget *editor(int group, const device::Field &f);
+    void draw(int group, const device::Field &f); // on the camera's picture
     void change(int group, const device::Field &f, const QJsonValue &v);
 
-    bc::Endpoint m_ep;
-    QByteArray m_cert;
+    Device device() const; // the one that m_what is or is on
+    static bool isRecorder(int what) { return what == Recorder || what <= -10; }
     QList<Camera> m_cams;
     device::Page m_page;
     QHash<int, device::Changes> m_changes; // by group

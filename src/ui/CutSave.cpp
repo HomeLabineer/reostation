@@ -24,6 +24,9 @@ CutSave::CutSave(const movie::Plan &plan, bool asMovie, const QString &folder, Q
     const int parts = int(plan.edit.kept().size() * plan.cameras.size());
     auto *what = new QLabel(asMovie ? tr("One video of %1 seconds, %2 × %3, cut to the exact picture.").arg(qRound(double(plan.edit.length()) / 1000)).arg(plan.size.width()).arg(plan.size.height())
                                     : tr("%n file(s), exactly as recorded. Each begins up to a few seconds early, because untouched video can't start just anywhere.", nullptr, parts));
+    const auto &all = plan.edit.pieces();
+    if (!asMovie && std::any_of(all.begin(), all.end(), [](const Edit::Piece &p) { return !p.removed && p.zoom() > 1; }))
+        what->setText(what->text() + u' ' + tr("They show the whole picture, without your zoom."));
     what->setObjectName(QStringLiteral("muted"));
     what->setWordWrap(true);
     m_status = new QLabel;
@@ -48,7 +51,7 @@ CutSave::CutSave(const movie::Plan &plan, bool asMovie, const QString &folder, Q
     box->addWidget(m_progress);
     box->addWidget(buttons);
     for (QLabel *l : {what, m_status}) // room for wrapped text, which windows forget to make
-        l->setMinimumHeight(l->fontMetrics().lineSpacing() * (l == what && !asMovie ? 3 : 2) + 2);
+        l->setMinimumHeight(l->fontMetrics().lineSpacing() * (l == what && !asMovie ? 4 : 2) + 2);
     m_status->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     what->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     check();

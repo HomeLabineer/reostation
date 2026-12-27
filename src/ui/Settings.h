@@ -1,19 +1,35 @@
 #pragma once
-#include "BcSession.h"
+#include "Alerts.h"
 #include "Secrets.h"
 
 // Everything but the password, which stays in the keyring.
 struct Settings {
-    QString host, user = QStringLiteral("admin"), clipFolder;
-    QByteArray certificate;
+    struct Recorder {
+        int number = 0; // stays with it, see Devices
+        QString name; // empty: called after its model
+        QString host, user = QStringLiteral("admin");
+        QByteArray certificate;
+        quint16 port = 9000, webPort = 443, rtspPort = 554; // only in the file: hardly anyone changes them on the recorder
+        QString keyring; // "name=value,name=value" to use an entry another program made
+        secrets::Attributes keyringEntry() const;
+        bc::Endpoint endpoint(const QString &password) const { return {host, port, user, password, webPort, rtspPort}; }
+    };
+    QList<Recorder> recorders; // by number
+    const Recorder *recorder(int number) const;
+    void put(const Recorder &r);
+    void remove(int number);
+    int freeNumber() const { return next; } // never one that was in use before: layouts may still know its cameras
+    int next = 0;
+    QString clipFolder;
     QString theme = QStringLiteral("system");
     bool boxes = false; // draw what the cameras recognise
-    bool names = true; // the camera's name on its picture
+    bool names = true, clock = false; // the camera's name, and date and time, on its picture
+    bool sidebar = true, sidebarFull = false; // shown in a window, and in full screen
     bool doorbell = true; // say when someone rings
+    alerts::Rules alerts;
+    bool tray = false, trayTold = false; // keep running when the window is closed; and whether that was explained
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
-    QString keyring; // "name=value,name=value" to use an entry another program made
     static Settings load();
     void save() const;
-    secrets::Attributes keyringEntry() const;
 };

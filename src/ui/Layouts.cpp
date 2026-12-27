@@ -21,6 +21,17 @@ QString key(Preset p)
     }
 }
 
+QString pagesKey(int n) { return QStringLiteral("pages-%1").arg(n); }
+int perPage(const QString &key) { return key.startsWith(u"pages-") ? qMax(0, key.mid(6).toInt()) : 0; }
+
+QList<QList<int>> chunks(const QList<int> &channels, int perPage)
+{
+    QList<QList<int>> out;
+    for (qsizetype i = 0; i < channels.size(); i += qMax(1, perPage))
+        out << channels.mid(i, qMax(1, perPage));
+    return out;
+}
+
 struct Pack {
     QList<QRectF> rects;
     double covered = 0;
@@ -141,6 +152,24 @@ QList<Placement> arrange(Preset preset, const QList<int> &channels, const QHash<
     return out;
 }
 
+QList<Placement> enlarge(QList<Placement> tiles, int channel)
+{
+    if (tiles.isEmpty())
+        return tiles;
+    qsizetype big = 0, own = -1;
+    for (qsizetype i = 0; i < tiles.size(); ++i) {
+        const auto size = [&](qsizetype k) { return tiles[k].rect.width() * tiles[k].rect.height(); };
+        if (size(i) > size(big) * 1.001)
+            big = i;
+        if (tiles[i].channel == channel)
+            own = i;
+    }
+    if (own >= 0)
+        tiles[own].channel = tiles[big].channel;
+    tiles[big].channel = channel;
+    return tiles;
+}
+
 static constexpr int kLabelGap = 8;
 
 QRect labelRect(const QSize &picture, const QSize &label, const QPointF &place)
@@ -182,6 +211,9 @@ State State::load(const QString &path)
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
     s.current = o.value("current").toString(s.current);
     s.singleClear = o.value("singleClear").toBool(true);
+    s.follow = o.value("follow").toBool();
+    s.turn = qBound(0, o.value("turn").toInt(), 3600);
+    s.followMotion = o.value("followMotion").toBool(true);
     for (const auto &v : o.value("order").toArray())
         s.order << v.toInt();
     const QJsonObject shapes = o.value("shapes").toObject();
@@ -194,13 +226,21 @@ State State::load(const QString &path)
         Layout l{v.toObject().value("name").toString(), {}, v.toObject().value("shape").toDouble()};
         if (l.shape < 0.1 || l.shape > 10)
             l.shape = 0;
-        for (const auto &t : v.toObject().value("tiles").toArray()) {
-            const QJsonObject p = t.toObject();
-            const QRectF r = QRectF(p.value("x").toDouble(), p.value("y").toDouble(), p.value("w").toDouble(), p.value("h").toDouble())
-                                 .intersected(QRectF(0, 0, 1, 1));
-            if (r.width() > 0.01 && r.height() > 0.01)
-                l.tiles.append({p.value("channel").toInt(), r});
-        }
+        const auto read = [](const QJsonArray &tiles) {
+            QList<Placement> out;
+            for (const auto &t : tiles) {
+                const QJsonObject p = t.toObject();
+                const QRectF r = QRectF(p.value("x").toDouble(), p.value("y").toDouble(), p.value("w").toDouble(), p.value("h").toDouble())
+                                     .intersected(QRectF(0, 0, 1, 1));
+                if (r.width() > 0.01 && r.height() > 0.01)
+                    out.append({p.value("channel").toInt(), r});
+            }
+            return out;
+        };
+        l.tiles = read(v.toObject().value("tiles").toArray());
+        for (const auto &page : v.toObject().value("more").toArray())
+            if (const auto tiles = read(page.toArray()); !tiles.isEmpty())
+                l.more << tiles;
         if (!l.name.isEmpty() && !l.tiles.isEmpty())
             s.put(l);
     }
@@ -218,15 +258,24 @@ bool State::save(const QString &path) const
     for (auto it = shapes.begin(); it != shapes.end(); ++it)
         shapesJson[QString::number(it.key())] = it.value();
     for (const Layout &l : custom) {
-        QJsonArray tiles;
-        for (const Placement &p : l.tiles)
-            tiles << QJsonObject{{"channel", p.channel}, {"x", p.rect.x()}, {"y", p.rect.y()}, {"w", p.rect.width()}, {"h", p.rect.height()}};
-        customJson << QJsonObject{{"name", l.name}, {"shape", l.shape}, {"tiles", tiles}};
+        const auto write = [](const QList<Placement> &page) {
+            QJsonArray tiles;
+            for (const Placement &p : page)
+                tiles << QJsonObject{{"channel", p.channel}, {"x", p.rect.x()}, {"y", p.rect.y()}, {"w", p.rect.width()}, {"h", p.rect.height()}};
+            return tiles;
+        };
+        QJsonObject one{{"name", l.name}, {"shape", l.shape}, {"tiles", write(l.tiles)}};
+        QJsonArray more;
+        for (const auto &page : l.more)
+            more << QJsonValue(write(page));
+        if (!more.isEmpty())
+            one["more"] = more;
+        customJson << one;
     }
     QDir().mkpath(QFileInfo(path).path());
     QSaveFile f(path);
     return f.open(QIODevice::WriteOnly)
-        && f.write(QJsonDocument(QJsonObject{{"current", current}, {"singleClear", singleClear}, {"order", orderJson},
+        && f.write(QJsonDocument(QJsonObject{{"current", current}, {"singleClear", singleClear}, {"follow", follow}, {"turn", turn}, {"followMotion", followMotion}, {"order", orderJson},
                                              {"shapes", shapesJson}, {"labels", labelsJson}, {"custom", customJson}}).toJson()) > 0
         && f.commit();
 }

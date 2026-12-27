@@ -1,12 +1,14 @@
 // How the recorder is doing: a small card for the side bar and a full page.
 #pragma once
+#include "Devices.h"
 #include "NvrHttp.h"
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
 #include <QWidget>
 #include <memory>
 
 class QGridLayout;
-class QLabel;
-class QProgressBar;
 class QVBoxLayout;
 
 struct RecorderLoad {
@@ -32,12 +34,36 @@ private:
     std::shared_ptr<Job> m_job;
 };
 
+// A recorder in the side bar: how busy it is, always in view; a click opens the details.
+class RecorderCard : public QPushButton
+{
+    Q_OBJECT
+public:
+    RecorderCard(int number, bool small, QWidget *parent = nullptr);
+    int number() const { return m_number; }
+    void setName(const QString &name, bool single = false);
+    QString loadText() const { return m_text->text(); }
+    const RecorderLoad &load() const { return m_load; } // the last one
+    void run(bool on); // asks the recorder only while someone can see it
+
+signals:
+    void loaded(const RecorderLoad &load);
+
+private:
+    int m_number;
+    RecorderLoad m_load;
+    QLabel *m_title, *m_text;
+    QProgressBar *m_bar;
+    RecorderMonitor *m_monitor;
+};
+
 class RecorderPage : public QWidget
 {
     Q_OBJECT
 public:
     explicit RecorderPage(QWidget *parent = nullptr);
-    void setDevice(const bc::Endpoint &ep, const QByteArray &cert, const QList<Camera> &cams);
+    void setDevice(const Device &d, const QList<Camera> &cams);
+    int number() const { return m_number; } // of the recorder
     void setLoad(const RecorderLoad &load);
     void refresh(bool all = true); // all: also how far back footage goes, which is slow // disks, clock and cameras; they change slowly
     bool loaded() const { return m_loaded; }
@@ -49,6 +75,9 @@ signals:
 
 private:
     void fill();
+    int m_number = -1;
+    QString m_name;
+    bool m_single = false;
     bc::Endpoint m_ep;
     QByteArray m_cert;
     QList<Camera> m_cams;

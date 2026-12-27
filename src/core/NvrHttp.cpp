@@ -1,4 +1,7 @@
 #include "NvrHttp.h"
+#include "Devices.h"
+#include "Recordings.h"
+#include "Report.h"
 
 #include <QCryptographicHash>
 #include <QEventLoop>
@@ -36,7 +39,7 @@ static QHash<QString, SignIn> signIns;
 
 NvrHttp::NvrHttp(const bc::Endpoint &ep, const QByteArray &pinned) : m_ep(ep), m_cert(pinned) {}
 
-QString NvrHttp::key() const { return m_ep.user + QLatin1Char('@') + m_ep.host; }
+QString NvrHttp::key() const { return QStringLiteral("%1@%2:%3").arg(m_ep.user, m_ep.host).arg(m_ep.webPort); }
 
 void NvrHttp::signOut()
 {
@@ -61,6 +64,8 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
     QUrl url;
     url.setScheme(QStringLiteral("https"));
     url.setHost(m_ep.host);
+    if (m_ep.webPort != 443)
+        url.setPort(m_ep.webPort);
     url.setPath(QStringLiteral("/cgi-bin/api.cgi"));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("cmd"), command);
@@ -150,13 +155,54 @@ void NvrHttp::write(const QString &command, const QJsonObject &param)
 QJsonObject NvrHttp::abilities(int channel)
 {
     const auto a = call(QStringLiteral("GetAbility"), {{"User", QJsonObject{{"userName", m_ep.user}}}});
-    return get(a, {"Ability", "abilityChn"}).toArray().at(channel).toObject();
+    return get(a, {"Ability", "abilityChn"}).toArray().at(devices::wire(channel)).toObject();
 }
 
-QJsonObject NvrHttp::ask(const QString &command, const QJsonObject &param, int action)
+QHash<int, int> NvrHttp::recognises()
 {
+    const auto a = call(QStringLiteral("GetAbility"), {{"User", QJsonObject{{"userName", m_ep.user}}}});
+    const QJsonArray all = get(a, {"Ability", "abilityChn"}).toArray();
+    QHash<int, int> out;
+    for (int ch = 0; ch < all.size(); ++ch) {
+        const QJsonObject c = all.at(ch).toObject();
+        const auto can = [&](const char *name) { return c[QLatin1StringView(name)].toObject()["permit"].toInt() > 0; };
+        if (c.isEmpty())
+            continue;
+        out[ch] = (can("supportAiPeople") ? int(Detection::Person) : 0) | (can("supportAiVehicle") ? int(Detection::Vehicle) : 0)
+            | (can("supportAiDogCat") || can("supportAiAnimal") ? int(Detection::Animal) : 0);
+    }
+    return out;
+}
+
+// The camera numbers in it as this recorder counts them.
+static QJsonObject wired(QJsonObject o)
+{
+    for (auto i = o.begin(); i != o.end(); ++i)
+        if (i.key() == u"channel" && i->isDouble())
+            *i = devices::wire(i->toInt());
+        else if (i->isObject())
+            *i = wired(i->toObject());
+    return o;
+}
+
+QJsonObject NvrHttp::ask(const QString &command, const QJsonObject &given, int action)
+{
+    const QJsonObject param = wired(given);
     if (closing)
         throw bc::Cancelled();
+    try {
+        return answer(command, param, action);
+    } catch (const bc::Cancelled &) {
+        throw;
+    } catch (const Error &e) {
+        const QString t = QString::fromUtf8(e.what());
+        logbook::add(QStringLiteral("web"), t.startsWith(command) ? t : QStringLiteral("%1: %2").arg(command, t));
+        throw;
+    }
+}
+
+QJsonObject NvrHttp::answer(const QString &command, const QJsonObject &param, int action)
+{
     if (m_token.isEmpty())
         login();
     QJsonObject r = post(command, param, action);
@@ -169,7 +215,24 @@ QJsonObject NvrHttp::ask(const QString &command, const QJsonObject &param, int a
     return r;
 }
 
-QString NvrHttp::model() { return get(call(QStringLiteral("GetDevInfo"), {}), {"DevInfo", "model"}).toString(); }
+NvrHttp::About NvrHttp::about()
+{
+    const auto d = get(call(QStringLiteral("GetDevInfo"), {}), {"DevInfo"});
+    About a{get(d, {"model"}).toString(), get(d, {"name"}).toString(), true, qMax(1, get(d, {"channelNum"}).toInt())};
+    for (const char *k : {"type", "exactType"})
+        if (const QString t = get(d, {k}).toString(); t.contains(u"NVR") || t.contains(u"HUB"))
+            a.single = false;
+    return a;
+}
+
+void NvrHttp::openWeb(const bc::Endpoint &ep)
+{
+    if (readOnly)
+        throw Error(QStringLiteral("Changing settings is switched off"));
+    bc::Session s(ep);
+    s.login();
+    s.request(36, -1, "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<HttpsPort version=\"1.1\">\n<enable>1</enable>\n</HttpsPort>\n</body>");
+}
 
 RecorderInfo NvrHttp::recorder()
 {
@@ -181,7 +244,11 @@ RecorderInfo NvrHttp::recorder()
     const auto t = get(call(QStringLiteral("GetTime"), {}), {"Time"});
     r.clock = QDateTime(QDate(get(t, {"year"}).toInt(), get(t, {"mon"}).toInt(), get(t, {"day"}).toInt()),
                         QTime(get(t, {"hour"}).toInt(), get(t, {"min"}).toInt(), get(t, {"sec"}).toInt()));
-    const auto disks = get(call(QStringLiteral("GetHddInfo"), {}), {"HddInfo"}).toArray();
+    QJsonArray disks;
+    try {
+        disks = get(call(QStringLiteral("GetHddInfo"), {}), {"HddInfo"}).toArray();
+    } catch (const Refused &) { // no place for a memory card
+    }
     for (const auto &v : disks) // sizes come in MiB
         r.disks << Disk{get(v, {"number"}).toInt() + 1, get(v, {"capacity"}).toDouble() * 1.048576e-3, get(v, {"size"}).toDouble() * 1.048576e-3,
                         get(v, {"mount"}).toInt() == 1 && get(v, {"format"}).toInt() == 1};
@@ -193,9 +260,15 @@ CameraInfo NvrHttp::camera(int channel)
     CameraInfo c;
     c.channel = channel;
     const QJsonObject which{{"channel", channel}};
-    const auto type = call(QStringLiteral("GetChnTypeInfo"), which);
-    c.model = get(type, {"typeInfo"}).toString();
-    c.firmware = get(type, {"firmVer"}).toString();
+    try {
+        const auto type = call(QStringLiteral("GetChnTypeInfo"), which);
+        c.model = get(type, {"typeInfo"}).toString();
+        c.firmware = get(type, {"firmVer"}).toString();
+    } catch (const Refused &) { // a camera on its own has nobody to tell apart
+        const auto d = get(call(QStringLiteral("GetDevInfo"), {}), {"DevInfo"});
+        c.model = get(d, {"model"}).toString();
+        c.firmware = get(d, {"firmVer"}).toString();
+    }
     const auto e = get(call(QStringLiteral("GetEnc"), which), {"Enc", "mainStream"});
     c.codec = get(e, {"vType"}).toString().toUpper();
     c.size = QSize(get(e, {"width"}).toInt(), get(e, {"height"}).toInt());
@@ -204,9 +277,46 @@ CameraInfo NvrHttp::camera(int channel)
     return c;
 }
 
+QList<Camera> firstLenses(const QList<Camera> &all)
+{
+    QList<Camera> out;
+    for (const Camera &c : all)
+        if (!devices::secondLens(c.channel))
+            out << c;
+    return out;
+}
+
 QList<Camera> NvrHttp::cameras()
 {
     QList<Camera> out;
+    QJsonArray can;
+    const auto first = bodies();
+    try {
+        can = get(call(QStringLiteral("GetAbility"), {{"User", QJsonObject{{"userName", m_ep.user}}}}), {"Ability", "abilityChn"}).toArray();
+    } catch (const Refused &) {
+    }
+    for (const Camera &c : first) {
+        out << c;
+        if (c.online && get(can.at(c.channel), {"supportAutoTrackStream", "ver"}).toInt() > 0)
+            out << Camera{c.channel + devices::Lens, QStringLiteral("%1 zoom").arg(c.name), c.uid, true};
+    }
+    return out;
+}
+
+QList<Camera> NvrHttp::bodies()
+{
+    QList<Camera> out;
+    if (const About a = about(); a.single) {
+        // It has no list to ask for: it is the camera.
+        QString uid;
+        try {
+            uid = get(call(QStringLiteral("GetP2p"), {}), {"P2p", "uid"}).toString();
+        } catch (const Refused &) {
+        }
+        for (int i = 0; i < a.channels; ++i)
+            out << Camera{i, a.name.isEmpty() ? a.model : a.channels > 1 ? QStringLiteral("%1 %2").arg(a.name).arg(i + 1) : a.name, uid, true};
+        return out;
+    }
     const auto list = get(call(QStringLiteral("GetChannelstatus"), {}), {"status"}).toArray();
     for (const auto &v : list) {
         Camera c{get(v, {"channel"}).toInt(), get(v, {"name"}).toString(), get(v, {"uid"}).toString(), get(v, {"online"}).toInt() == 1};

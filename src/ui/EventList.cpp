@@ -1,0 +1,442 @@
+#include "EventList.h"
+#include "EventStore.h"
+#include "Theme.h"
+#include "Timeline.h"
+
+#include <QHelpEvent>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QScrollBar>
+#include <QToolTip>
+
+using Shot = eventpictures::Shot;
+
+static constexpr int kPad = 10, kGap = 8, kArrow = 26, kText = 150;
+
+EventList::EventList(EventStore *store, QWidget *parent) : QAbstractScrollArea(parent), m_store(store)
+{
+    setFrameShape(QFrame::NoFrame);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // with events it is always there, or the rows would change width as they open
+    setFocusPolicy(Qt::StrongFocus);
+    setAccessibleName(tr("Events"));
+    setMinimumWidth(kPad * 2 + kArrow + kText + 3 * 90 + 40);
+    viewport()->setMouseTracking(true);
+    viewport()->setAutoFillBackground(false);
+    verticalScrollBar()->setSingleStep(40);
+    m_tops = {0};
+}
+
+void EventList::setItems(const QList<Item> &items)
+{
+    // Remember what is at the top of the view, unless that is the very beginning: then new ones may show.
+    const int y = verticalScrollBar()->value();
+    const int first = y > 0 && !m_items.isEmpty() ? rowAt(y) : -1;
+    const QString anchor = m_keys.value(first);
+    const int into = first >= 0 ? y - m_tops[first] : 0;
+    m_items = items;
+    m_keys.clear();
+    for (const Item &i : items)
+        m_keys << EventStore::key(i.channel, i.what);
+    m_hover = {};
+    setVerticalScrollBarPolicy(items.isEmpty() ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAlwaysOn);
+    measure();
+    if (const auto at = m_keys.indexOf(anchor); first >= 0 && at >= 0)
+        verticalScrollBar()->setValue(m_tops[at] + into);
+    viewport()->update();
+    emit viewChanged();
+}
+
+void EventList::setEmptyText(const QString &t)
+{
+    m_empty = t;
+    viewport()->update();
+}
+
+void EventList::setStep(int seconds)
+{
+    m_step = qMax(1, seconds);
+    measure();
+    viewport()->update();
+    emit viewChanged();
+}
+
+void EventList::setOpen(int index, bool on)
+{
+    if (index < 0 || index >= m_items.size() || isOpen(index) == on)
+        return;
+    on ? void(m_open.insert(m_keys[index])) : void(m_open.remove(m_keys[index]));
+    measure();
+    if (on) { // as much of it in view as fits
+        const int below = m_tops[index + 1] - verticalScrollBar()->value() - viewport()->height();
+        if (below > 0)
+            verticalScrollBar()->setValue(qMin(m_tops[index], verticalScrollBar()->value() + below));
+    }
+    viewport()->update();
+    emit viewChanged();
+}
+
+void EventList::select(int index, bool play)
+{
+    if (index < 0 || index >= m_items.size())
+        return;
+    if (m_selected != m_keys[index])
+        m_playing.reset();
+    m_selected = m_keys[index];
+    const int y = verticalScrollBar()->value(), closed = m_tops[index] + mainSize().height() + 2 * kPad;
+    if (m_tops[index] < y)
+        verticalScrollBar()->setValue(m_tops[index]);
+    else if (closed > y + viewport()->height())
+        verticalScrollBar()->setValue(closed - viewport()->height());
+    viewport()->update();
+    if (play)
+        emit picked(index, 0);
+}
+
+void EventList::setPlaying(std::optional<int> offset)
+{
+    if (offset == m_playing)
+        return;
+    m_playing = offset;
+    viewport()->update();
+}
+
+// Measures
+
+QSize EventList::mainSize() const
+{
+    const int w = qBound(90, (viewport()->width() - 2 * kPad - kArrow - kText - 2 * kGap) / 3, 240);
+    return {w, qMax(w * 9 / 16, 82)};
+}
+
+int EventList::columns() const { return qMax(1, (viewport()->width() - 2 * kPad + kGap) / (132 + kGap)); }
+
+QSize EventList::secondSize() const
+{
+    const int c = columns(), w = (viewport()->width() - 2 * kPad - (c - 1) * kGap) / c;
+    return {w, w * 9 / 16};
+}
+
+QList<int> EventList::shown(int index) const
+{
+    QList<int> out;
+    int next = INT_MIN;
+    for (int at : m_store->entry(m_keys.value(index)).seconds)
+        if (at >= next) {
+            out << at;
+            next = at + m_step * 10 - 5; // they are not exactly a second apart
+        }
+    return out;
+}
+
+int EventList::secondCount(int index) const
+{
+    const int have = int(shown(index).size());
+    if (index < 0 || index >= m_items.size() || m_store->entry(m_keys[index]).all)
+        return have;
+    const Detection &d = m_items[index].what;
+    const int length = int(qMin<qint64>(d.start.secsTo(d.end), eventpictures::kLongest));
+    return qMax(have, length / m_step + 1);
+}
+
+void EventList::measure()
+{
+    m_tops.clear();
+    int y = 0;
+    const int closed = mainSize().height() + 2 * kPad, line = secondSize().height() + kGap, c = columns();
+    for (int i = 0; i < m_items.size(); ++i) {
+        m_tops << y;
+        y += closed + kGap;
+        if (isOpen(i))
+            y += (secondCount(i) + c - 1) / c * line;
+    }
+    m_tops << y;
+    verticalScrollBar()->setPageStep(viewport()->height());
+    verticalScrollBar()->setRange(0, qMax(0, y - kGap - viewport()->height()));
+}
+
+int EventList::rowAt(int y) const
+{
+    const auto it = std::upper_bound(m_tops.begin(), m_tops.end(), y);
+    return qBound(0, int(it - m_tops.begin()) - 1, qMax(0, int(m_items.size()) - 1));
+}
+
+QRect EventList::rowRect(int i) const
+{
+    return {0, m_tops[i] - verticalScrollBar()->value(), viewport()->width(), m_tops[i + 1] - m_tops[i] - kGap};
+}
+
+QRect EventList::arrowRect(int i) const
+{
+    const QRect r = rowRect(i);
+    return {r.x() + 4, r.y() + kPad, kArrow + 2, mainSize().height()};
+}
+
+QRect EventList::pictureRect(int i, int which) const
+{
+    const QSize s = mainSize();
+    return {QPoint(kPad + kArrow + kText + which * (s.width() + kGap), rowRect(i).y() + kPad), s};
+}
+
+QRect EventList::secondRect(int i, int which) const
+{
+    const QSize s = secondSize();
+    const int c = columns();
+    return {QPoint(kPad + which % c * (s.width() + kGap), rowRect(i).y() + kPad + mainSize().height() + kGap + which / c * (s.height() + kGap)), s};
+}
+
+EventList::Spot EventList::spotAt(const QPoint &p) const
+{
+    if (m_items.isEmpty())
+        return {};
+    const int i = rowAt(p.y() + verticalScrollBar()->value());
+    if (!rowRect(i).contains(p))
+        return {};
+    if (arrowRect(i).contains(p))
+        return {i, Spot::Arrow, 0};
+    for (int k = 0; k < 3; ++k)
+        if (pictureRect(i, k).contains(p))
+            return {i, Spot::Main, k};
+    if (isOpen(i))
+        for (int k = 0, n = secondCount(i); k < n; ++k)
+            if (secondRect(i, k).contains(p))
+                return {i, Spot::Second, k};
+    return {i, Spot::Row, 0};
+}
+
+std::optional<int> EventList::offsetAt(const Spot &s) const
+{
+    if (s.what == Spot::Main) {
+        const auto &main = m_store->entry(m_keys[s.index]).main;
+        return main.contains(s.which) ? std::optional(main[s.which]) : std::nullopt;
+    }
+    if (s.what == Spot::Second) {
+        const auto all = shown(s.index);
+        return s.which < all.size() ? all[s.which] : s.which * m_step * 10; // that is where it is going to be
+    }
+    return {};
+}
+
+std::optional<EventList::Wanted> EventList::wanted() const
+{
+    if (m_items.isEmpty() || viewport()->height() <= 0)
+        return {};
+    const int top = verticalScrollBar()->value();
+    const int first = rowAt(top), last = rowAt(top + viewport()->height());
+    // Someone opened a row to see it, so that comes before the rest.
+    for (int i = first; i <= last; ++i)
+        if (const auto &e = m_store->entry(m_keys[i]); isOpen(i) && !e.all && !e.failed)
+            return Wanted{m_items[i], true};
+    for (int i = first; i <= qMin(last + 3, int(m_items.size()) - 1); ++i) // and a few below, for scrolling
+        if (const auto &e = m_store->entry(m_keys[i]); !e.ready() && !e.failed)
+            return Wanted{m_items[i], false};
+    return {};
+}
+
+// Painting
+
+void EventList::paintPicture(QPainter &p, const QRect &r, const QPixmap &pic, const QString &label, bool lit, bool playing) const
+{
+    const auto &c = theme::now();
+    QPainterPath shape;
+    shape.addRoundedRect(r, 7, 7);
+    p.save();
+    p.setClipPath(shape);
+    p.fillRect(r, pic.isNull() ? c.raised : QColor(c.stage));
+    if (!pic.isNull()) {
+        QSizeF s = pic.size();
+        s.scale(r.size(), Qt::KeepAspectRatio);
+        if (s.width() > r.width() * 0.94 || pic.height() > pic.width()) // spare a sliver at the edges; upright ones would be tiny
+            s = QSizeF(pic.size()).scaled(r.size(), Qt::KeepAspectRatioByExpanding);
+        p.drawPixmap(QRectF(QRectF(r).center() - QPointF(s.width() / 2, s.height() / 2), s), pic, pic.rect());
+    }
+    if (!label.isEmpty()) {
+        QFont f = font();
+        f.setPointSizeF(f.pointSizeF() * 0.85);
+        p.setFont(f);
+        const QRect text = QFontMetrics(f).boundingRect(label).adjusted(-5, -2, 5, 2);
+        const QRect box(QPoint(r.x() + 5, r.bottom() - text.height() - 4), text.size());
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 165));
+        p.drawRoundedRect(box, 4, 4);
+        p.setPen(Qt::white);
+        p.drawText(box, Qt::AlignCenter, label);
+    }
+    p.restore();
+    if (lit || playing) {
+        p.setPen(QPen(playing ? c.accent : c.muted, 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 7, 7);
+    }
+}
+
+void EventList::paintRow(QPainter &p, int i) const
+{
+    const auto &c = theme::now();
+    const Item &item = m_items[i];
+    const auto &e = m_store->entry(m_keys[i]);
+    const bool open = isOpen(i), chosen = m_keys[i] == m_selected;
+    const QRect r = rowRect(i);
+    p.setPen(chosen ? QPen(c.accent, 1.5) : QPen(c.border, 1));
+    p.setBrush(c.surface);
+    p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 10, 10);
+
+    const QPointF a = QRectF(arrowRect(i)).center();
+    p.setPen(QPen(m_hover == Spot{i, Spot::Arrow, 0} ? c.accentText : c.muted, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    if (open)
+        p.drawPolyline(QPolygonF{a + QPointF(-5, -2.5), a + QPointF(0, 2.5), a + QPointF(5, -2.5)});
+    else
+        p.drawPolyline(QPolygonF{a + QPointF(-2.5, -5), a + QPointF(2.5, 0), a + QPointF(-2.5, 5)});
+
+    const int x = kPad + kArrow, wide = kText - 12;
+    QFont bold = font();
+    bold.setWeight(QFont::DemiBold);
+    bold.setFeature("tnum", 1);
+    const QFontMetrics fm(font());
+    const int line = fm.height() + 2;
+    const bool rang = item.what.kinds & Detection::Visitor;
+    int y = r.y() + kPad + qMax(0, (mainSize().height() - line * 4) / 2);
+    const auto write = [&](const QString &t, const QColor &colour, int indent = 0) {
+        p.setPen(colour);
+        p.drawText(QRect(x + indent, y, wide - indent, line), Qt::AlignVCenter | Qt::AlignLeft, p.fontMetrics().elidedText(t, Qt::ElideRight, wide - indent));
+        y += line;
+    };
+    p.setFont(bold);
+    write(item.what.start.toString(QStringLiteral("HH:mm:ss")), c.text);
+    p.setFont(font());
+    p.setPen(Qt::NoPen);
+    p.setBrush(Timeline::colour(Timeline::mainKind(item.what.kinds)));
+    p.drawEllipse(QPointF(x + 5, y + line / 2.0), 4.5, 4.5);
+    write(rang ? tr("Rang the bell") : Timeline::names(item.what.kinds), c.text, 16);
+    write(item.camera, c.muted);
+    const int length = int(item.what.start.secsTo(item.what.end));
+    write(e.failed && !e.ready() ? tr("No pictures") : length < 60 ? tr("%1 s").arg(length) : tr("%1 min %2 s").arg(length / 60).arg(length % 60), c.muted);
+
+    // The picture playing now is the last one taken before it, looking at the open ones first.
+    const auto playing = [&](const QList<int> &at) {
+        int found = -1;
+        for (int k = 0; chosen && m_playing && k < at.size(); ++k)
+            if (at[k] <= *m_playing + 3)
+                found = k;
+        return found;
+    };
+    const QString names[] = {tr("Start"), tr("Best view"), tr("End")};
+    for (int k = 0; k < 3; ++k)
+        paintPicture(p, pictureRect(i, k), e.main.contains(k) ? m_store->picture(m_keys[i], Shot::Role(k), e.main[k]) : QPixmap(),
+                     names[k], m_hover == Spot{i, Spot::Main, k}, false);
+    if (!open)
+        return;
+    const auto all = shown(i);
+    const int lit = playing(all);
+    for (int k = 0, n = secondCount(i); k < n; ++k) {
+        const QRect at = secondRect(i, k);
+        if (at.bottom() < 0 || at.y() > viewport()->height())
+            continue;
+        const bool have = k < all.size();
+        paintPicture(p, at, have ? m_store->picture(m_keys[i], Shot::Second, all[k]) : QPixmap(),
+                     have ? tr("+%1 s").arg(qMax(0, (all[k] + 2) / 10)) : QString(), m_hover == Spot{i, Spot::Second, k}, k == lit);
+    }
+}
+
+void EventList::paintEvent(QPaintEvent *)
+{
+    QPainter p(viewport());
+    p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    if (m_items.isEmpty()) {
+        p.setPen(theme::now().muted);
+        p.drawText(viewport()->rect().adjusted(30, 30, -30, -30), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, m_empty);
+        return;
+    }
+    const int top = verticalScrollBar()->value();
+    for (int i = rowAt(top), last = rowAt(top + viewport()->height()); i <= last; ++i)
+        paintRow(p, i);
+}
+
+// Mouse and keyboard
+
+void EventList::resizeEvent(QResizeEvent *e)
+{
+    QAbstractScrollArea::resizeEvent(e);
+    const int first = rowAt(verticalScrollBar()->value());
+    measure();
+    if (e->oldSize().width() != e->size().width() && verticalScrollBar()->value() > 0 && !m_items.isEmpty())
+        verticalScrollBar()->setValue(m_tops[first]);
+    emit viewChanged();
+}
+
+void EventList::scrollContentsBy(int, int)
+{
+    viewport()->update();
+    emit viewChanged();
+}
+
+void EventList::mousePressEvent(QMouseEvent *e)
+{
+    const Spot s = spotAt(e->position().toPoint());
+    if (e->button() != Qt::LeftButton || s.what == Spot::Nothing)
+        return;
+    if (s.what == Spot::Arrow) {
+        setOpen(s.index, !isOpen(s.index));
+        return;
+    }
+    const int offset = offsetAt(s).value_or(0);
+    select(s.index, false);
+    emit picked(s.index, offset);
+}
+
+void EventList::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    const Spot s = spotAt(e->position().toPoint());
+    if (e->button() == Qt::LeftButton && (s.what == Spot::Arrow || s.what == Spot::Row))
+        setOpen(s.index, !isOpen(s.index));
+}
+
+void EventList::mouseMoveEvent(QMouseEvent *e)
+{
+    const Spot s = spotAt(e->position().toPoint());
+    if (s == m_hover)
+        return;
+    m_hover = s;
+    viewport()->setCursor(s.what == Spot::Nothing ? Qt::ArrowCursor : Qt::PointingHandCursor);
+    viewport()->update();
+}
+
+bool EventList::viewportEvent(QEvent *e)
+{
+    if (e->type() == QEvent::Leave) {
+        m_hover = {};
+        viewport()->update();
+    } else if (e->type() == QEvent::ToolTip) {
+        const auto *h = static_cast<QHelpEvent *>(e);
+        const Spot s = spotAt(h->pos());
+        QString t;
+        if (s.what == Spot::Arrow)
+            t = isOpen(s.index) ? tr("Close (Left)") : tr("More pictures (Right)");
+        else if (const auto at = offsetAt(s))
+            t = tr("Play from %1").arg(m_items[s.index].what.start.addMSecs(*at * 100).toString(QStringLiteral("HH:mm:ss")));
+        t.isEmpty() ? QToolTip::hideText() : QToolTip::showText(h->globalPos(), t, viewport());
+        return true;
+    }
+    return QAbstractScrollArea::viewportEvent(e);
+}
+
+void EventList::keyPressEvent(QKeyEvent *e)
+{
+    const int at = selected();
+    switch (e->key()) {
+    case Qt::Key_Down: select(at < 0 ? 0 : at + 1, true); break;
+    case Qt::Key_Up: select(at < 0 ? 0 : at - 1, true); break;
+    case Qt::Key_Right: setOpen(at, true); break;
+    case Qt::Key_Left: setOpen(at, false); break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter: select(at, true); break;
+    default: e->ignore(); // the page has some of its own; scrolling keys come back from there
+        if (e->key() == Qt::Key_PageDown || e->key() == Qt::Key_PageUp || e->key() == Qt::Key_Home || e->key() == Qt::Key_End) {
+            QScrollBar *b = verticalScrollBar();
+            b->setValue(e->key() == Qt::Key_Home ? 0 : e->key() == Qt::Key_End ? b->maximum() : b->value() + (e->key() == Qt::Key_PageDown ? 1 : -1) * b->pageStep());
+            e->accept();
+        }
+    }
+}

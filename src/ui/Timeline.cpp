@@ -18,6 +18,37 @@ QColor Timeline::colour(int kind)
     }
 }
 
+int Timeline::mainKind(int kinds)
+{
+    for (int k : {Detection::Visitor, Detection::Person, Detection::Vehicle, Detection::Animal})
+        if (kinds & k)
+            return k;
+    return Detection::Motion;
+}
+
+QString Timeline::names(int k)
+{
+    QStringList out;
+    if (k & Detection::Visitor) out << tr("Doorbell");
+    if (k & Detection::Person) out << tr("Person");
+    if (k & Detection::Vehicle) out << tr("Vehicle");
+    if (k & Detection::Animal) out << tr("Animal");
+    if (out.isEmpty()) out << (k & Detection::Motion ? tr("Motion") : tr("Other"));
+    return out.join(QStringLiteral(", "));
+}
+
+QIcon Timeline::dot(const QColor &c)
+{
+    QPixmap p(24, 24);
+    p.fill(Qt::transparent);
+    QPainter g(&p);
+    g.setRenderHint(QPainter::Antialiasing);
+    g.setBrush(c);
+    g.setPen(Qt::NoPen);
+    g.drawEllipse(6, 6, 12, 12);
+    return p;
+}
+
 Timeline::Timeline(QWidget *parent) : QWidget(parent)
 {
     setMouseTracking(true);

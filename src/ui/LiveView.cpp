@@ -1,17 +1,22 @@
 #include "LiveView.h"
+#include "Devices.h"
 #include "LayoutEditor.h"
 #include "MpvWidget.h"
 #include "RecordingFeed.h"
+#include "Report.h"
 #include "PtzPad.h"
 #include "Talker.h"
 #include "Theme.h"
+#include "Timeline.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QKeyEvent>
 #include <QProgressBar>
 #include <QStyle>
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QElapsedTimer>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QEvent>
@@ -29,6 +34,39 @@ using layouts::Preset;
 
 static const QString kCustom = QStringLiteral("custom:");
 
+// "‹ 2 of 3 ›"
+class Pager : public QWidget
+{
+public:
+    QToolButton *back = new QToolButton, *next = new QToolButton;
+    QToolButton *text = new QToolButton; // can carry a menu
+    explicit Pager(bool onPicture, QWidget *parent = nullptr) : QWidget(parent)
+    {
+        auto *row = new QHBoxLayout(this);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(0);
+        back->setIcon(theme::icon(QStringLiteral("left"), onPicture ? QColor(Qt::white) : QColor()));
+        next->setIcon(theme::icon(QStringLiteral("right"), onPicture ? QColor(Qt::white) : QColor()));
+        back->setToolTip(LiveView::tr("The page before (Page Up)"));
+        next->setToolTip(LiveView::tr("The next page (Page Down)"));
+        text->setPopupMode(QToolButton::InstantPopup);
+        for (QToolButton *b : {back, text, next}) {
+            b->setMinimumHeight(30);
+            if (b != text)
+                b->setAccessibleName(b->toolTip());
+            row->addWidget(b);
+        }
+        if (onPicture) {
+            setObjectName(QStringLiteral("pagerOver"));
+            setAttribute(Qt::WA_StyledBackground);
+            setStyleSheet(QStringLiteral("#pagerOver{background:rgba(0,0,0,165);border-radius:10px}"
+                                         "QToolButton{color:white;background:transparent;border:1px solid transparent;border-radius:8px;padding:5px 9px}"
+                                         "QToolButton:hover{background:rgba(255,255,255,45)}QToolButton:focus{border-color:#f2a83b}"));
+        }
+    }
+    void set(int page, int count) { text->setText(LiveView::tr("Page %1 of %2").arg(page + 1).arg(count)); }
+};
+
 struct LiveView::Tile {
     Camera cam;
     MpvWidget *view = nullptr;
@@ -37,6 +75,7 @@ struct LiveView::Tile {
     QToolButton *speaker = nullptr, *large = nullptr;
     QTimer *retry = nullptr;
     int failures = 0;
+    bool noRtsp = false; // it is switched off there, so Fluent comes the other way
     Stream stream = Stream::None;
 };
 
@@ -89,6 +128,61 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
         setLayoutKey(layouts::key(Preset::Fitted));
     });
     bar->addWidget(m_delete);
+    m_followButton = button(tr("Follow"), tr("The large picture shows whichever camera sees something: someone at the door first, then people, vehicles, animals and motion (A)"));
+    m_followButton->setIcon(theme::icon(QStringLiteral("follow")));
+    m_followButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_followButton->setCheckable(true);
+    m_followButton->setShortcut(QKeySequence(Qt::Key_A));
+    m_followButton->setObjectName(QStringLiteral("follow"));
+    connect(m_followButton, &QToolButton::clicked, this, &LiveView::setFollow);
+    auto *more = new QMenu(m_followButton);
+    auto *motion = more->addAction(tr("Follow plain motion, too"));
+    motion->setToolTip(tr("Without it, only what the cameras recognise counts"));
+    motion->setCheckable(true);
+    motion->setChecked(m_state.followMotion);
+    m_follow.setMotion(m_state.followMotion);
+    connect(motion, &QAction::toggled, this, [this](bool on) {
+        m_state.followMotion = on;
+        m_follow.setMotion(on);
+        save();
+        lookAgain();
+    });
+    m_followButton->setMenu(more);
+    m_followButton->setPopupMode(QToolButton::MenuButtonPopup);
+    bar->addWidget(m_followButton);
+    m_followText = new QLabel;
+    m_followText->setObjectName(QStringLiteral("followText"));
+    m_followText->setTextFormat(Qt::PlainText);
+    m_followText->setContentsMargins(6, 0, 0, 0);
+    m_followText->setMinimumWidth(1); // the first to give way in a narrow window
+    bar->addWidget(m_followText);
+    m_pager = new Pager(false);
+    m_pager->text->setToolTip(tr("Turn the pages by themselves"));
+    auto *turns = new QMenu(m_pager);
+    auto *turnGroup = new QActionGroup(turns);
+    for (int s : {0, 10, 20, 30, 60}) {
+        auto *a = turns->addAction(s ? tr("Next page every %1 seconds").arg(s) : tr("Turn pages by hand"), this, [this, s] { setTurn(s); });
+        a->setCheckable(true);
+        a->setChecked(s == m_state.turn);
+        turnGroup->addAction(a);
+    }
+    m_pager->text->setMenu(turns);
+    m_turnTimer = new QTimer(this);
+    connect(m_turnTimer, &QTimer::timeout, this, [this] {
+        // Not away from what someone looks at, or from what is going on.
+        if (m_single < 0 && m_editor->isHidden() && m_focus < 0 && m_active)
+            setPage(m_page + 1);
+    });
+    bar->addWidget(m_pager);
+    for (const auto &[key, step] : {std::pair(Qt::Key_PageUp, -1), {Qt::Key_PageDown, 1}}) {
+        auto *a = new QAction(this);
+        a->setShortcut(key);
+        connect(a, &QAction::triggered, this, [this, step] { setPage(m_page + step); });
+        addAction(a);
+    }
+    m_followTimer = new QTimer(this);
+    m_followTimer->setInterval(400);
+    connect(m_followTimer, &QTimer::timeout, this, &LiveView::lookAgain);
     bar->addStretch();
     m_quiet = button(tr("Sound off"), tr("Stop listening"));
     connect(m_quiet, &QToolButton::clicked, this, [this] { setSound(-1); });
@@ -183,7 +277,23 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
     row2->addStretch();
     m_hint = new QLabel(tr("Drag cameras, their edges or their labels. Alt turns snapping off."));
     row2->addWidget(m_hint);
+    auto *row0 = new QHBoxLayout;
+    m_editPager = new Pager(false);
+    m_editPager->text->setEnabled(false);
+    m_editPager->text->setStyleSheet(QStringLiteral("QToolButton:disabled{color:palette(text)}"));
+    connect(m_editPager->back, &QToolButton::clicked, this, [this] { editPage(m_editAt - 1); });
+    connect(m_editPager->next, &QToolButton::clicked, this, [this] { editPage(m_editAt + 1); });
+    row0->addWidget(m_editPager);
+    m_addPage = button(tr("Add page"), tr("Spread the cameras over several pages"));
+    m_addPage->setObjectName(QStringLiteral("addPage"));
+    connect(m_addPage, &QToolButton::clicked, this, &LiveView::addEditPage);
+    row0->addWidget(m_addPage);
+    m_removePage = button(tr("Remove page"), tr("Take this page out of the layout"));
+    connect(m_removePage, &QToolButton::clicked, this, &LiveView::removeEditPage);
+    row0->addWidget(m_removePage);
+    row0->addStretch();
     panel->addLayout(row1);
+    panel->addLayout(row0);
     panel->addLayout(row2);
     m_editPanel->hide();
 
@@ -202,6 +312,12 @@ LiveView::LiveView(QWidget *parent) : QWidget(parent)
         sync();
         updateEditPanel();
     });
+    m_pagerOver = new Pager(true, m_canvas);
+    m_pagerOver->hide();
+    for (Pager *p : {m_pager, m_pagerOver}) {
+        connect(p->back, &QToolButton::clicked, this, [this] { setPage(m_page - 1); });
+        connect(p->next, &QToolButton::clicked, this, [this] { setPage(m_page + 1); });
+    }
     // Talking happens only while the button or the key is held, so nobody is on the air by accident.
     m_talker = new Talker(this);
     m_talkBar = new QWidget(m_canvas);
@@ -296,13 +412,14 @@ void LiveView::setTalking(bool on)
         return;
     if (m_sound != m_single)
         setSound(m_single); // to hear the answer
-    m_talker->start(m_ep, m_single);
+    m_talker->start(devices::of(m_single).ep, m_single);
 }
 
 void LiveView::setResting(bool on)
 {
     m_resting = on;
     updateTalk();
+    showPager();
 }
 
 void LiveView::updatePad()
@@ -351,17 +468,15 @@ MpvWidget *LiveView::view(int channel) const
     return t ? t->view : nullptr;
 }
 
-void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams, const QByteArray &certificate)
+void LiveView::setCameras(const QList<Camera> &cams)
 {
     cancelEdit();
     m_talker->close();
-    m_pad->setDevice(ep, certificate);
+    m_pad->reset();
     clearTiles();
-    m_ep = ep;
-    m_single = m_sound = -1;
-    QHash<int, QString> names;
+    m_single = m_sound = m_focus = -1;
+    m_follow.reset();
     for (const Camera &c : cams) {
-        names[c.channel] = c.name;
         if (!m_state.order.contains(c.channel))
             m_state.order << c.channel;
         auto *t = new Tile;
@@ -406,9 +521,16 @@ void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams, con
         connect(t->view, &MpvWidget::positionChanged, this, [this, t](double s) {
             t->view->setBoxes(m_boxes && t->stream == Stream::Clear ? t->feed->boxesAt(s) : QList<Box>());
         });
-        connect(t->view, &MpvWidget::ended, this, [this, t] {
+        connect(t->view, &MpvWidget::ended, this, [this, t](const QString &why) {
             if (t->stream == Stream::None)
                 return;
+            logbook::add(QStringLiteral("live"), QStringLiteral("channel %1, %2%3: %4").arg(t->cam.channel + 1).arg(t->stream == Stream::Clear ? QStringLiteral("Clear") : QStringLiteral("Fluent"), t->noRtsp ? QStringLiteral(" without RTSP") : QString(), why.isEmpty() ? QStringLiteral("ended") : why));
+            if (t->stream == Stream::Fluent && t->failures % 2 == 0) { // the other way at once, then take turns
+                t->noRtsp = !t->noRtsp;
+                ++t->failures;
+                play(*t);
+                return;
+            }
             t->view->setMessage(tr("No picture. Trying again…"));
             t->retry->start(qMin(30, 2 << qMin(t->failures++, 4)) * 1000);
         });
@@ -425,7 +547,7 @@ void LiveView::setCameras(const bc::Endpoint &ep, const QList<Camera> &cams, con
         connect(t->view, &MpvWidget::doubleClicked, this, [this, ch] { maximise(m_single < 0 ? ch : -1); });
         m_tiles << t;
     }
-    m_editor->setNames(names);
+    updateLabels();
     m_editor->setShapes(m_state.shapes);
     fillLayouts();
     sync();
@@ -436,19 +558,26 @@ void LiveView::play(Tile &t)
     t.retry->stop();
     t.feed->stop();
     t.view->setBoxes({});
+    const bc::Endpoint ep = devices::of(t.cam.channel).ep;
     if (t.stream == Stream::Clear) {
         t.view->setMessage(t.view->hasPicture() ? QString() : tr("Connecting…"));
         t.view->setAudioTrack(t.cam.channel == m_sound);
-        t.view->playQueue(t.feed->startLive(m_ep, t.cam, true));
+        t.view->playQueue(t.feed->startLive(ep, t.cam, true));
+        return;
+    }
+    if (t.noRtsp) {
+        t.view->setMessage(tr("Connecting…"));
+        t.view->setAudioTrack(t.cam.channel == m_sound);
+        t.view->playQueue(t.feed->startLive(ep, t.cam, false));
         return;
     }
     QUrl url;
     url.setScheme(QStringLiteral("rtsp"));
-    url.setHost(m_ep.host);
-    url.setPort(554);
-    url.setUserName(m_ep.user, QUrl::DecodedMode);
-    url.setPassword(m_ep.password, QUrl::DecodedMode);
-    url.setPath(QStringLiteral("/Preview_%1_%2").arg(t.cam.channel + 1, 2, 10, QLatin1Char('0')).arg(t.stream == Stream::Clear ? u"main" : u"sub"));
+    url.setHost(ep.host);
+    url.setPort(ep.rtspPort);
+    url.setUserName(ep.user, QUrl::DecodedMode);
+    url.setPassword(ep.password, QUrl::DecodedMode);
+    url.setPath(QStringLiteral("/Preview_%1_%2").arg(devices::wire(t.cam.channel) + 1, 2, 10, QLatin1Char('0')).arg(devices::secondLens(t.cam.channel) ? u"autotrack" : t.stream == Stream::Clear ? u"main" : u"sub"));
     t.view->setMessage(tr("Connecting…"));
     t.view->setAudioTrack(t.cam.channel == m_sound);
     t.view->playUrl(url.toString(QUrl::FullyEncoded));
@@ -461,26 +590,47 @@ void LiveView::setActive(bool on)
     m_active = on;
     if (!on)
         cancelEdit();
+    lookAgain();
     sync();
 }
 
 QList<Placement> LiveView::placements() const
 {
+    const auto all = pages();
+    QList<Placement> out = all.value(qBound(0, m_page, qMax(0, int(all.size()) - 1)));
+    if (m_state.follow && m_focus >= 0 && m_single < 0 && m_editor->isHidden() && tile(m_focus) && m_state.current.startsWith(kCustom))
+        out = layouts::enlarge(out, m_focus);
+    return out;
+}
+
+int LiveView::pageCount() const { return int(pages().size()); }
+
+QList<QList<Placement>> LiveView::pages() const
+{
     if (m_single >= 0)
-        return {{m_single, QRectF(0, 0, 1, 1)}};
+        return {{{m_single, QRectF(0, 0, 1, 1)}}};
     if (!m_editor->isHidden())
-        return m_editor->tiles();
+        return {m_editor->tiles()};
+    const bool focus = m_state.follow && m_focus >= 0 && tile(m_focus);
     if (m_state.current.startsWith(kCustom))
         if (const Layout *l = m_state.find(m_state.current.mid(kCustom.size())))
-            return l->tiles;
+            return l->pages();
     QList<int> channels;
     for (int c : m_state.order)
         if (tile(c))
             channels << c;
+    if (const int n = layouts::perPage(m_state.current)) {
+        QList<QList<Placement>> out;
+        for (const auto &some : layouts::chunks(channels, n))
+            out << layouts::arrange(Preset::Fitted, some, m_state.shapes, m_canvas->size());
+        return out.isEmpty() ? QList<QList<Placement>>{{}} : out;
+    }
+    if (focus) // only the two of them change places
+        channels.swapItemsAt(0, channels.indexOf(m_focus));
     for (Preset p : {Preset::Grid, Preset::OneLarge, Preset::TwoLarge})
         if (m_state.current == layouts::key(p))
-            return layouts::arrange(p, channels, m_state.shapes, m_canvas->size());
-    return layouts::arrange(Preset::Fitted, channels, m_state.shapes, m_canvas->size());
+            return {layouts::arrange(p, channels, m_state.shapes, m_canvas->size())};
+    return {layouts::arrange(Preset::Fitted, channels, m_state.shapes, m_canvas->size())};
 }
 
 QRect LiveView::page() const
@@ -501,7 +651,11 @@ QRect LiveView::page() const
 
 void LiveView::sync()
 {
-    const auto places = placements();
+    m_page = qBound(0, m_page, qMax(0, pageCount() - 1));
+    QList<Placement> places = placements();
+    if (keepsAll())
+        for (const auto &page : pages())
+            places += page;
     for (Tile *t : m_tiles) {
         bool wanted = false;
         for (const Placement &p : places)
@@ -538,7 +692,14 @@ void LiveView::arrange()
         bool found = false;
         for (const Placement &p : places)
             found |= p.channel == t->cam.channel;
-        t->view->setVisible(found);
+        // Those of other pages play on out of sight. A hidden picture would pile up its video, so it
+        // shrinks to a dot under the others instead.
+        const bool dot = !found && t->stream != Stream::None;
+        if (dot) {
+            t->view->setGeometry(0, 0, 2, 2);
+            t->view->lower();
+        }
+        t->view->setVisible(found || dot);
     }
     for (const Placement &p : places) { // later ones lie on top
         Tile *t = tile(p.channel);
@@ -592,7 +753,7 @@ void LiveView::updateTileBar(Tile &t)
     t.speaker->setEnabled(hasSound);
     t.speaker->setToolTip(!hasSound ? tr("This camera sends no sound") : on ? tr("Stop listening") : tr("Listen to this camera"));
     const bool big = m_single < 0 && (m_state.current == layouts::key(Preset::OneLarge) || m_state.current == layouts::key(Preset::TwoLarge));
-    t.large->setVisible(big && m_state.order.value(0) != ch);
+    t.large->setVisible(big && largest() != ch);
     t.bar->setVisible((t.bar->property("hover").toBool() || on) && t.stream != Stream::None && m_editor->isHidden());
     t.bar->adjustSize();
     t.bar->move(qMax(0, t.view->width() - t.bar->width() - 6), 6);
@@ -608,6 +769,11 @@ void LiveView::updateBar()
     m_back->setVisible(single);
     m_layouts->setVisible(!single);
     m_edit->setVisible(!single);
+    m_followButton->setVisible(!single);
+    m_followButton->setChecked(m_state.follow);
+    showPager();
+    m_followButton->setEnabled(m_editor->isHidden() && m_tiles.size() > 1);
+    tellFocus();
     (m_state.singleClear ? m_clear : m_fluent)->setChecked(true);
     const bool editing = !m_editor->isHidden();
     m_layouts->setEnabled(m_single < 0 && !editing);
@@ -631,7 +797,11 @@ void LiveView::addTool(QAction *a)
     bar->insertWidget(bar->indexOf(m_full), b);
 }
 
-void LiveView::setBarVisible(bool on) { m_bar->setVisible(on); }
+void LiveView::setBarVisible(bool on)
+{
+    m_bar->setVisible(on);
+    showPager();
+}
 
 bool LiveView::escape()
 {
@@ -665,11 +835,28 @@ void LiveView::maximise(int channel)
     emit maximisedChanged(channel);
 }
 
+QString LiveView::describe() const
+{
+    int shown = 0, noRtsp = 0;
+    QString decoder;
+    for (const Tile *t : m_tiles) {
+        shown += t->view->hasPicture();
+        noRtsp += t->noRtsp;
+        if (t->view->hasPicture() && decoder.isEmpty())
+            decoder = t->view->hwdec();
+    }
+    const QString layout = m_state.current.startsWith(kCustom) ? QStringLiteral("their own") : m_state.current;
+    return QStringLiteral("Live: layout %1, %2 page(s), follow %3, %4 of %5 playing, decoder %6%7")
+        .arg(layout).arg(pageCount()).arg(m_state.follow ? QStringLiteral("on") : QStringLiteral("off")).arg(shown).arg(m_tiles.size())
+        .arg(decoder.isEmpty() ? QStringLiteral("unknown") : decoder, noRtsp ? QStringLiteral(", %1 without RTSP").arg(noRtsp) : QString());
+}
+
 int LiveView::playing() const
 {
     int n = 0;
+    const auto places = placements();
     for (const Tile *t : m_tiles)
-        n += t->view->hasPicture();
+        n += t->view->hasPicture() && std::any_of(places.begin(), places.end(), [&](const Placement &p) { return p.channel == t->cam.channel; });
     return n;
 }
 
@@ -721,8 +908,169 @@ void LiveView::makeLarge(int channel)
 {
     m_state.order.removeAll(channel);
     m_state.order.prepend(channel);
+    if (m_state.follow) { // someone's own choice stays for a while
+        m_follow.pin(channel, clock());
+        m_focus = channel;
+    }
     save();
     sync();
+}
+
+// Pages
+
+bool LiveView::keepsAll() const
+{
+    if (m_single >= 0 || !m_editor->isHidden())
+        return false;
+    QSet<int> all;
+    for (const auto &page : pages())
+        for (const Placement &p : page)
+            all << p.channel;
+    return all.size() <= 9; // no more than one page could well have; beyond that, pages are there to save work
+}
+
+void LiveView::setPage(int page)
+{
+    const int n = pageCount();
+    if (n < 2 || !m_editor->isHidden() || m_single >= 0)
+        return;
+    m_page = (page % n + n) % n;
+    sync();
+}
+
+void LiveView::setTurn(int seconds)
+{
+    m_state.turn = seconds;
+    save();
+    showPager();
+}
+
+void LiveView::showPager()
+{
+    const int n = m_single < 0 && m_editor->isHidden() ? pageCount() : 1;
+    m_pager->setVisible(n > 1);
+    // With the bar gone, as in full screen, it lies on the picture while the mouse moves.
+    m_pagerOver->setVisible(n > 1 && m_bar->isHidden() && !m_resting);
+    for (Pager *p : {m_pager, m_pagerOver})
+        p->set(m_page, n);
+    m_pagerOver->adjustSize();
+    m_pagerOver->move((m_canvas->width() - m_pagerOver->width()) / 2, m_canvas->height() - m_pagerOver->height() - 18);
+    m_pagerOver->raise();
+    const int wait = n > 1 && m_active ? m_state.turn * 1000 : 0;
+    if (!wait)
+        m_turnTimer->stop();
+    else // a page turned by hand gets its full time, too
+        m_turnTimer->start(wait);
+}
+
+void LiveView::editPage(int page)
+{
+    if (page < 0 || page >= m_editPages.size())
+        return;
+    if (m_editAt >= 0 && m_editAt < m_editPages.size())
+        m_editPages[m_editAt] = m_editor->tiles();
+    m_editAt = page;
+    m_editor->setTiles(m_editPages[page]);
+    sync();
+    updateEditPanel();
+}
+
+void LiveView::addEditPage()
+{
+    m_editPages[m_editAt] = m_editor->tiles();
+    // It begins with the cameras that have no place yet, or else with a single one.
+    QList<int> left;
+    for (int c : m_state.order)
+        if (tile(c) && std::none_of(m_editPages.begin(), m_editPages.end(), [&](const auto &page) {
+                return std::any_of(page.begin(), page.end(), [&](const Placement &p) { return p.channel == c; });
+            }))
+            left << c;
+    if (left.isEmpty())
+        left << m_tiles.first()->cam.channel;
+    m_editPages.insert(m_editAt + 1, layouts::arrange(Preset::Fitted, left, m_state.shapes, page().size()));
+    editPage(m_editAt + 1);
+}
+
+void LiveView::removeEditPage()
+{
+    if (m_editPages.size() < 2)
+        return;
+    m_editPages.remove(m_editAt);
+    const int to = qMin(m_editAt, int(m_editPages.size()) - 1);
+    m_editAt = -1; // what is in the editor goes
+    editPage(to);
+}
+
+// Following
+
+qint64 LiveView::clock() const
+{
+    static const QElapsedTimer t = [] { QElapsedTimer e; e.start(); return e; }();
+    return t.elapsed();
+}
+
+int LiveView::largest() const
+{
+    int ch = -1;
+    double most = 0;
+    for (const Placement &p : placements())
+        if (const double s = p.rect.width() * p.rect.height(); s > most * 1.001) {
+            most = s;
+            ch = p.channel;
+        }
+    return ch;
+}
+
+void LiveView::setFollow(bool on)
+{
+    if (on != m_state.follow) {
+        m_state.follow = on;
+        if (on && (layouts::perPage(m_state.current) || m_state.current == layouts::key(Preset::Fitted) || m_state.current == layouts::key(Preset::Grid))) {
+            m_state.current = layouts::key(Preset::OneLarge);
+            fillLayouts();
+        }
+        save();
+        emit followChanged(on);
+    }
+    lookAgain();
+    sync();
+}
+
+void LiveView::see(const alerts::Seen &what)
+{
+    if (const Tile *t = tile(what.channel); !t || !t->cam.online)
+        return;
+    m_follow.see(what, clock());
+    if (m_followTimer->isActive())
+        lookAgain();
+}
+
+void LiveView::lookAgain()
+{
+    const bool on = m_state.follow && m_active;
+    if (!on) {
+        m_followTimer->stop();
+        m_focus = -1;
+        tellFocus();
+        return;
+    }
+    if (!m_followTimer->isActive())
+        m_followTimer->start();
+    const int was = m_focus;
+    m_focus = m_follow.at(clock());
+    // While someone looks at one camera or changes the layout, it only keeps count.
+    if (m_focus != was && m_single < 0 && m_editor->isHidden())
+        sync();
+    tellFocus();
+}
+
+// Says which camera it is and why.
+void LiveView::tellFocus()
+{
+    const Tile *t = tile(m_focus);
+    const int kinds = t ? m_follow.kinds(m_focus, clock()) : 0;
+    m_followText->setVisible(m_state.follow && m_single < 0 && m_editor->isHidden());
+    m_followText->setText(!t ? tr("Nothing going on") : kinds ? QStringLiteral("%1: %2").arg(t->cam.name, Timeline::names(kinds)) : t->cam.name);
 }
 
 void LiveView::fillLayouts()
@@ -732,10 +1080,16 @@ void LiveView::fillLayouts()
     m_layouts->addItem(tr("Even grid"), layouts::key(Preset::Grid));
     m_layouts->addItem(tr("One large"), layouts::key(Preset::OneLarge));
     m_layouts->addItem(tr("Two large"), layouts::key(Preset::TwoLarge));
+    if (m_tiles.size() > 1) {
+        m_layouts->insertSeparator(m_layouts->count());
+        for (int n : {1, 2, 4, 6, 9})
+            if (n < m_tiles.size())
+                m_layouts->addItem(n == 1 ? tr("Pages: one by one") : tr("Pages: %1 at a time").arg(n), layouts::pagesKey(n));
+    }
     if (!m_state.custom.isEmpty())
         m_layouts->insertSeparator(m_layouts->count());
     for (const Layout &l : m_state.custom)
-        m_layouts->addItem(l.name, kCustom + l.name);
+        m_layouts->addItem(tr("Custom: %1").arg(l.name), kCustom + l.name);
     int at = m_layouts->findData(m_state.current);
     if (at < 0) {
         m_state.current = layouts::key(Preset::Fitted);
@@ -750,6 +1104,12 @@ void LiveView::setLayoutKey(const QString &k)
     if (m_single >= 0)
         maximise(-1);
     m_state.current = k;
+    m_page = 0;
+    if (m_state.follow && (layouts::perPage(k) || k == layouts::key(Preset::Fitted) || k == layouts::key(Preset::Grid))) { // they have no large picture
+        m_state.follow = false;
+        lookAgain();
+        emit followChanged(false);
+    }
     fillLayouts();
     save();
     sync();
@@ -759,12 +1119,13 @@ void LiveView::edit()
 {
     if (m_single >= 0 || m_tiles.isEmpty())
         return;
-    const auto from = placements();
+    m_editFrom = m_editPages = pages();
+    m_editAt = qBound(0, m_page, int(m_editPages.size()) - 1);
+    const auto from = m_editPages[m_editAt]; // as saved, whomever the large place follows right now
     const QRect before = page(); // the editing tools take room, but must not change the proportions
     m_editShape = double(before.width()) / qMax(1, before.height());
     m_name->setText(m_state.current.startsWith(kCustom) ? m_state.current.mid(kCustom.size()) : freeName());
     m_editName = m_name->text();
-    m_editFrom = from;
     m_editPanel->show();
     m_editor->show();
     layout()->activate();
@@ -786,6 +1147,11 @@ void LiveView::updateEditPanel()
         m_numbers[i]->setValue(v[i] * 100);
     }
     m_filling = false;
+    m_editPager->setVisible(m_editPages.size() > 1);
+    m_editPager->set(m_editAt, int(m_editPages.size()));
+    m_editPager->back->setEnabled(m_editAt > 0);
+    m_editPager->next->setEnabled(m_editAt + 1 < m_editPages.size());
+    m_removePage->setVisible(m_editPages.size() > 1);
     m_remove->setEnabled(any && m_editor->tiles().size() > 1);
     m_add->menu()->clear();
     for (const Tile *t : std::as_const(m_tiles)) {
@@ -807,6 +1173,14 @@ QString LiveView::freeName() const
     return name;
 }
 
+void LiveView::updateLabels()
+{
+    QHash<int, QString> texts; // as wide as they are on the pictures, or they would jump when put down
+    for (const Tile *t : std::as_const(m_tiles))
+        texts[t->cam.channel] = MpvWidget::labelText(MpvWidget::titles || !MpvWidget::clock ? t->cam.name : QString(), MpvWidget::clock ? QDateTime::currentDateTime() : QDateTime(), m_editor->fontMetrics(), 100000);
+    m_editor->setNames(texts);
+}
+
 void LiveView::showLabels(const QHash<int, QPointF> &places)
 {
     if (MpvWidget::titlePlaces == places)
@@ -820,12 +1194,14 @@ bool LiveView::saveEdit(const QString &wanted)
     const QString name = wanted.trimmed().isEmpty() ? freeName() : wanted.trimmed();
     if (m_editor->isHidden())
         return false;
+    m_editPages[m_editAt] = m_editor->tiles();
     // Labels belong to the cameras, so moving only those needs no layout of its own.
-    const auto sorted = [](QList<Placement> l) {
-        std::sort(l.begin(), l.end(), [](const Placement &a, const Placement &b) { return a.channel < b.channel; });
-        return l;
+    const auto sorted = [](QList<QList<Placement>> all) {
+        for (auto &l : all)
+            std::sort(l.begin(), l.end(), [](const Placement &a, const Placement &b) { return a.channel < b.channel; });
+        return all;
     };
-    if (m_editor->labels() != m_state.labels && name == m_editName && sorted(m_editor->tiles()) == sorted(m_editFrom)) {
+    if (m_editor->labels() != m_state.labels && name == m_editName && sorted(m_editPages) == sorted(m_editFrom)) {
         m_state.labels = m_editor->labels();
         save();
         cancelEdit();
@@ -835,8 +1211,10 @@ bool LiveView::saveEdit(const QString &wanted)
         && QMessageBox::question(this, tr("Replace layout"), tr("There already is a layout called “%1”. Replace it?").arg(name)) != QMessageBox::Yes)
         return false;
     m_state.labels = m_editor->labels();
-    m_state.put({name, m_editor->tiles(), m_editShape});
+    m_state.put({name, m_editPages.first(), m_editShape, m_editPages.mid(1)});
+    const int page = m_editAt;
     setLayoutKey(kCustom + name);
+    setPage(page);
     return true;
 }
 

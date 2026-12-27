@@ -32,6 +32,7 @@ struct Endpoint {
     quint16 port = 9000;
     QString user = QStringLiteral("admin");
     QString password;
+    quint16 webPort = 443, rtspPort = 554;
 };
 
 class Session

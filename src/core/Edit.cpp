@@ -2,6 +2,7 @@
 
 #include <QJsonArray>
 #include <algorithm>
+#include <utility>
 
 Edit::Edit(Range footage, Range cut, int channel) : m_footage(footage)
 {
@@ -60,8 +61,35 @@ bool Edit::become(const State &s)
     return true;
 }
 
+void Edit::settle()
+{
+    if (!m_viewing || !m_dragFrom)
+        return;
+    const State now = std::exchange(m_now, *std::exchange(m_dragFrom, std::nullopt));
+    m_viewing = false;
+    become(now);
+}
+
+bool Edit::setView(int piece, const QRectF &view, bool last)
+{
+    if (piece < 0 || piece >= m_now.pieces.size() || m_now.pieces[piece].channel == All || (m_dragFrom && !m_viewing))
+        return false;
+    const double w = std::clamp(view.width(), 1 / MostZoom, 1.0);
+    const QRectF r = w > 0.985 ? QRectF(0, 0, 1, 1) : QRectF(std::clamp(view.x(), 0.0, 1 - w), std::clamp(view.y(), 0.0, 1 - w), w, w);
+    const bool moved = r != m_now.pieces[piece].view;
+    if (moved && !m_dragFrom) {
+        m_dragFrom = m_now;
+        m_viewing = true;
+    }
+    m_now.pieces[piece].view = r;
+    if (last)
+        settle();
+    return moved;
+}
+
 bool Edit::split(qint64 t)
 {
+    settle();
     const int i = pieceAt(t);
     if (i < 0 || t - m_now.pieces[i].from < Shortest || m_now.pieces[i].to - t < Shortest)
         return false;
@@ -74,6 +102,7 @@ bool Edit::split(qint64 t)
 
 bool Edit::setRemoved(int piece, bool on)
 {
+    settle();
     if (piece < 0 || piece >= m_now.pieces.size())
         return false;
     State s = m_now;
@@ -85,9 +114,12 @@ bool Edit::setRemoved(int piece, bool on)
 
 bool Edit::show(int piece, int channel)
 {
+    settle();
     if (piece < 0 || piece >= m_now.pieces.size())
         return false;
     State s = m_now;
+    if (s.pieces[piece].channel != channel)
+        s.pieces[piece].view = {0, 0, 1, 1}; // another camera sees something else there
     s.pieces[piece].channel = channel;
     s.pieces[piece].removed = false;
     return become(s);
@@ -95,6 +127,7 @@ bool Edit::show(int piece, int channel)
 
 bool Edit::setMuted(int channel, bool on)
 {
+    settle();
     State s = m_now;
     s.muted.removeAll(channel);
     if (on)
@@ -107,6 +140,7 @@ bool Edit::moveEdge(int edge, qint64 t, bool last)
     const int n = int(m_now.pieces.size());
     if (edge < 0 || edge > n || !n)
         return false;
+    settle();
     const State before = m_dragFrom.value_or(m_now);
     if (!m_dragFrom)
         m_dragFrom = m_now;
@@ -131,6 +165,7 @@ bool Edit::moveEdge(int edge, qint64 t, bool last)
 
 bool Edit::begin(qint64 t)
 {
+    settle();
     const int i = pieceAt(t);
     if (i < 0)
         return t < m_now.pieces.value(0).from && moveEdge(0, t);
@@ -144,6 +179,7 @@ bool Edit::begin(qint64 t)
 
 bool Edit::end(qint64 t)
 {
+    settle();
     const int i = pieceAt(t - 1);
     if (i < 0)
         return !m_now.pieces.isEmpty() && t > m_now.pieces.last().to && moveEdge(int(m_now.pieces.size()), t);
@@ -157,6 +193,7 @@ bool Edit::end(qint64 t)
 
 void Edit::undo()
 {
+    settle();
     if (m_dragFrom || m_before.isEmpty())
         return;
     m_after.append(m_now);
@@ -165,6 +202,7 @@ void Edit::undo()
 
 void Edit::redo()
 {
+    settle();
     if (m_dragFrom || m_after.isEmpty())
         return;
     m_before.append(m_now);
@@ -174,8 +212,12 @@ void Edit::redo()
 QJsonObject Edit::toJson() const
 {
     QJsonArray pieces, muted;
-    for (const Piece &p : m_now.pieces)
-        pieces.append(QJsonObject{{"from", p.from}, {"to", p.to}, {"channel", p.channel}, {"removed", p.removed}});
+    for (const Piece &p : m_now.pieces) {
+        QJsonObject o{{"from", p.from}, {"to", p.to}, {"channel", p.channel}, {"removed", p.removed}};
+        if (p.view.width() < 1)
+            o["view"] = QJsonArray{p.view.x(), p.view.y(), p.view.width()};
+        pieces.append(o);
+    }
     for (int ch : m_now.muted)
         muted.append(ch);
     return {{"from", m_footage.from}, {"to", m_footage.to}, {"pieces", pieces}, {"muted", muted}};
@@ -190,7 +232,10 @@ std::optional<Edit> Edit::fromJson(const QJsonObject &o)
     const auto pieces = o["pieces"].toArray();
     for (const auto &v : pieces) {
         const QJsonObject q = v.toObject();
-        const Piece p{q["from"].toInteger(), q["to"].toInteger(), q["channel"].toInt(All), q["removed"].toBool()};
+        Piece p{q["from"].toInteger(), q["to"].toInteger(), q["channel"].toInt(All), q["removed"].toBool()};
+        if (const QJsonArray r = q["view"].toArray(); r.size() == 3)
+            if (const double x = r[0].toDouble(-1), y = r[1].toDouble(-1), w = r[2].toDouble(); x >= 0 && y >= 0 && w >= 0.999 / MostZoom && x + w < 1.0001 && y + w < 1.0001)
+                p.view = {x, y, w, w};
         // In order, without holes, inside the footage: everything else relies on it.
         if (p.to <= p.from || (e.m_now.pieces.isEmpty() ? p.from < at : p.from != at) || p.to > e.m_footage.to)
             return {};

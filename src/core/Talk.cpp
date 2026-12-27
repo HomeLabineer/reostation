@@ -1,4 +1,5 @@
 #include "Talk.h"
+#include "Devices.h"
 #include "BcSession.h"
 
 #include <QRegularExpression>
@@ -34,7 +35,7 @@ Ability readAbility(const QByteArray &xml)
 QByteArray startMessage(int channel, const Ability &a)
 {
     const auto tag = [](const char *n, const QByteArray &v) { return v.isEmpty() ? QByteArray() : QByteArray("<") + n + '>' + v + "</" + n + ">\n"; };
-    return "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<TalkConfig version=\"1.1\">\n" + tag("channelId", QByteArray::number(channel))
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<TalkConfig version=\"1.1\">\n" + tag("channelId", QByteArray::number(devices::wire(channel)))
         + tag("duplex", a.duplex) + tag("audioStreamMode", a.mode) + "<audioConfig>\n" + tag("priority", a.priority) + tag("audioType", "adpcm")
         + tag("sampleRate", QByteArray::number(a.rate)) + tag("samplePrecision", a.precision) + tag("lengthPerEncoder", QByteArray::number(a.samples))
         + tag("soundTrack", a.track) + "</audioConfig>\n</TalkConfig>\n</body>\n";

@@ -1,5 +1,6 @@
 #include "SaveDialog.h"
 #include "Async.h"
+#include "Devices.h"
 
 #include <QCheckBox>
 #include <QDateTimeEdit>
@@ -36,9 +37,9 @@ QString SaveDialog::fileName(const Camera &cam, const QDateTime &from, const QDa
     return QStringLiteral("%1-%2-%3.mp4").arg(safe(cam.name), from.toString(f), to.toString(f));
 }
 
-SaveDialog::SaveDialog(const bc::Endpoint &ep, const QList<Camera> &cams, const QList<int> &chosen, const QDateTime &from,
+SaveDialog::SaveDialog(const QList<Camera> &cams, const QList<int> &chosen, const QDateTime &from,
                        const QDateTime &to, const QString &folder, QWidget *parent)
-    : QDialog(parent), m_ep(ep), m_cams(cams), m_base(folder), m_cancel(std::make_shared<std::atomic<bool>>(false))
+    : QDialog(parent), m_cams(cams), m_base(folder), m_cancel(std::make_shared<std::atomic<bool>>(false))
 {
     setWindowTitle(tr("Save clip"));
     setMinimumWidth(460);
@@ -145,7 +146,6 @@ void SaveDialog::begin()
     m_progress->show();
     m_status->setText(tr("Saving…"));
 
-    const bc::Endpoint ep = m_ep;
     const auto cancel = m_cancel;
     QPointer<SaveDialog> self(this);
     runAsync(this, [=] {
@@ -155,7 +155,7 @@ void SaveDialog::begin()
         for (int i = 0; i < cams.size(); ++i) {
             const QString path = dir + u'/' + fileName(cams[i], from, to);
             int last = -1;
-            const auto clip = recordings::save(ep, cams[i], from, to, true, path, [&](double p) {
+            const auto clip = recordings::save(devices::of(cams[i].channel).ep, cams[i], from, to, true, path, [&](double p) {
                 const int v = int((i + p) / double(cams.size()) * 1000);
                 if (v != last) {
                     last = v;

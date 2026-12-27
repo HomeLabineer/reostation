@@ -1,21 +1,41 @@
 #include "SelfTest.h"
 #include "CameraList.h"
+#include "AlertSettings.h"
+#include "CarePanel.h"
+#include "WeekEditor.h"
 #include "CutPage.h"
+#include "Diagnostics.h"
+#include "DoorWatch.h"
+#include "Devices.h"
+#include "SettingsPage.h"
 #include "CutSave.h"
+#include "EventsPage.h"
 #include "LiveView.h"
 #include "LayoutEditor.h"
 #include "MainWindow.h"
 #include "MpvWidget.h"
 #include "PlaybackView.h"
 #include "PtzPad.h"
+#include "Theme.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
+#include "ZoneEditor.h"
 
 #include <QApplication>
+#include <QAbstractItemView>
+#include <QCheckBox>
+#include <QSlider>
+#include <QDialogButtonBox>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QScrollArea>
 #include <QTimer>
 #include <QToolButton>
 #include <QImage>
@@ -51,6 +71,29 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         };
         const auto shot = [&](const QString &name) { w->grab().save(dir + u'/' + name + QStringLiteral(".png")); };
         clock.start();
+        if (part == u"single") { // SINGLE=3 tools/pretend-recorder/try.sh
+            const auto dialog = [&]() -> QDialog * {
+                for (auto *d : w->findChildren<QDialog *>(QStringLiteral("recorderDialog")))
+                    if (d->isVisible())
+                        return d;
+                return nullptr;
+            };
+            check("a camera with web access off asks", waitFor([&] { return dialog() != nullptr; }, 25000) && !w->connected());
+            if (QDialog *d = dialog()) {
+                d->findChildren<QLineEdit *>()[2]->setText(QStringLiteral("demo"));
+                for (auto *b : d->findChildren<QPushButton *>())
+                    if (b->isDefault())
+                        b->click();
+            }
+            QMessageBox *box = nullptr;
+            check("and is asked whether to turn it on", waitFor([&] { return (box = w->findChild<QMessageBox *>(QStringLiteral("webOff"))) && box->isVisible(); }, 25000));
+            if (box) {
+                box->grab().save(dir + QStringLiteral("/single-web.png"));
+                for (auto *b : box->buttons())
+                    if (box->buttonRole(b) == QMessageBox::AcceptRole)
+                        b->click();
+            }
+        }
         check("connects", waitFor([&] { return w->connected(); }, 15000));
         if (!w->connected()) {
             std::printf("      %s\n", qPrintable(w->lastError()));
@@ -64,6 +107,46 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         waitFor([] { return false; }, 1500);
         shot(QStringLiteral("1-live"));
         const QDateTime when = QDateTime::fromString(at, Qt::ISODate);
+        if (part == u"single") {
+            // RTSP is off, so even Fluent has come over the native protocol.
+            LiveView *live = w->live();
+            const auto all = devices::all();
+            check("it is one camera, and no recorder", w->cameras().size() == 1 && all.size() == 1 && all[0].single && w->cameras()[0].name == u"Backyard" && all[0].name == u"Backyard");
+            check("Fluent plays without RTSP", live->view(0)->videoSize().width() == 640);
+            live->maximise(0);
+            check("Clear, too", waitFor([&] { return live->view(0)->videoSize().width() > 640; }, 10000));
+            shot(QStringLiteral("single-live"));
+            PlaybackView *pb = w->playback();
+            w->showPlayback(0);
+            pb->goTo(when);
+            check("its memory card plays", waitFor([&] { return pb->hasPicture(); }, 10000));
+            check("with detections", waitFor([&] { return pb->detectionCount() > 0; }, 20000));
+            EventsPage *ev = w->events();
+            w->showEvents();
+            ev->setDay(when.date());
+            check("and events", waitFor([&] { return ev->loaded() && !ev->list()->items().isEmpty() && ev->store().entry(EventStore::key(0, ev->list()->items()[0].what)).ready(); }, 20000));
+            w->showRecorder();
+            check("it tells about itself", waitFor([&] { return w->recorder()->loaded(); }, 10000));
+            waitFor([] { return false; }, 1500);
+            shot(QStringLiteral("single-device"));
+            SettingsPage *page = w->settingsPage();
+            w->showSettings();
+            page->open(0);
+            check("the camera has settings", waitFor([&] { return page->ready() && page->findChild<QWidget *>(QStringLiteral("scope.table")); }, 10000));
+            page->open(SettingsPage::Recorder);
+            check("and so has its system", waitFor([&] { return page->ready() && page->care() && page->care()->ready(); }, 10000));
+            QStringList wrong;
+            for (auto *l : page->care()->window()->findChildren<QLabel *>())
+                if (l->isVisible() && page->isAncestorOf(l) && l->text().contains(QStringLiteral("recorder"), Qt::CaseInsensitive))
+                    wrong << l->text();
+            for (const QString &t : std::as_const(wrong))
+                std::printf("      says recorder: %s\n", qPrintable(t));
+            check("nothing there speaks of a recorder", wrong.isEmpty());
+            shot(QStringLiteral("single-system"));
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         const int ch = w->cameras().size() > 3 ? w->cameras()[3].channel : w->cameras().first().channel;
         PlaybackView *pb = w->playback();
         const auto wants = [&](const char *p) { return part.isEmpty() || part == QLatin1StringView(p); };
@@ -145,21 +228,189 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         shot(QStringLiteral("live-no-names"));
         w->setNames(true);
         check("and come back", live->view(first)->titleShown());
+        w->setClock(false);
+        const QString plain = live->view(first)->label();
+        w->setClock(true);
+        const auto hour = [&] { return QTime::fromString(live->view(first)->label().right(8), QStringLiteral("HH:mm:ss")); };
+        check("the date and time join them", waitFor([&] { return hour().isValid() && qAbs(hour().secsTo(QTime::currentTime())) < 3; }, 3000) && live->view(first)->label().startsWith(plain));
+        const QTime was = hour();
+        waitFor([] { return false; }, 2200);
+        check("and move on", was.secsTo(hour()) >= 1);
+        shot(QStringLiteral("live-clock"));
+        w->setNames(false);
+        check("the time alone", !live->view(first)->label().startsWith(plain) && hour().isValid());
+        w->setNames(true);
+        w->setClock(false);
+        check("and without", live->view(first)->label() == plain);
+        w->setSidebar(true);
         live->findChild<QToolButton *>(QStringLiteral("fullScreen"))->click();
+        waitFor([&] { return w->isFullScreen(); }, 3000);
+        w->setSidebar(false); // whatever this person likes
         check("full screen", waitFor([&] { return w->isFullScreen() && !w->cameraList()->isVisible(); }, 3000));
         waitFor([] { return false; }, 1000);
         shot(QStringLiteral("live-full"));
         check("every camera keeps playing", live->playing() >= online);
         waitFor([] { return false; }, 3500);
         shot(QStringLiteral("live-full-idle"));
+        w->setSidebar(true);
+        check("the sidebar in full screen", w->isFullScreen() && waitFor([&] { return w->cameraList()->isVisible(); }, 2000));
+        waitFor([] { return false; }, 600);
+        shot(QStringLiteral("live-full-sidebar"));
+        w->setSidebar(false);
         w->setFull(false);
         check("and back", waitFor([&] { return !w->isFullScreen() && w->cameraList()->isVisible(); }, 3000));
+        w->setSidebar(false);
+        check("no sidebar in a window", waitFor([&] { return !w->cameraList()->isVisible(); }, 2000));
+        waitFor([] { return false; }, 600);
+        shot(QStringLiteral("live-no-sidebar"));
+        w->setSidebar(true);
+        {
+            QMenu *menu = nullptr;
+            for (QAction *a : w->findChildren<QAction *>())
+                if (a->menu() && a->isCheckable())
+                    menu = a->menu();
+            const auto told = [&] {
+                for (QAction *a : menu ? menu->actions() : QList<QAction *>())
+                    if (!a->isEnabled() && a->isVisible() && !a->text().isEmpty())
+                        return a->text();
+                return QString();
+            };
+            check("the menu tells what the cameras write", waitFor([&] { return !told().isEmpty(); }, 8000));
+            std::printf("      %s\n", qPrintable(told()));
+            if (menu)
+                menu->grab().save(dir + QStringLiteral("/labels-menu.png"));
+            w->showSettings();
+            waitFor([] { return false; }, 500);
+            if (auto *area = w->settingsPage()->findChild<QScrollArea *>())
+                area->ensureWidgetVisible(w->alertSettings(), 0, 0);
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("labels-settings"));
+            w->showLive();
+            waitFor([&] { return live->playing() >= online; }, 15000);
+        }
         clock.restart();
         w->live()->maximise(w->cameras().first().channel);
         check("one camera in full quality", waitFor([&] { return w->live()->playing() == 1; }, 5000));
         waitFor([] { return false; }, 3500);
         shot(QStringLiteral("2-single"));
 
+        }
+        if (wants("pages")) {
+        const int all = int(w->cameras().size());
+        live->setLayoutKey(QStringLiteral("pages-2"));
+        clock.restart();
+        check("two at a time", live->pageCount() == (all + 1) / 2 && waitFor([&] { return live->playing() == 2; }, 15000));
+        waitFor([] { return false; }, 1200);
+        shot(QStringLiteral("pages-1"));
+        const int before = live->largest();
+        clock.restart();
+        // Keys only reach a window that has the focus, and the desktop may not give it to a test.
+        const auto turn = [&](Qt::Key key) {
+            w->activateWindow();
+            if (waitFor([&] { return w->isActiveWindow(); }, 500)) {
+                QTest::keyClick(w->windowHandle(), key);
+                return;
+            }
+            std::printf("      no focus, so the key itself is not tested\n");
+            for (QAction *a : live->actions())
+                if (a->shortcut() == QKeySequence(key))
+                    a->trigger();
+        };
+        turn(Qt::Key_PageDown);
+        check("the next page is there at once", live->pageAt() == 1 && live->largest() != before && live->playing() == qMin(2, all - 2));
+        waitFor([] { return false; }, 1200);
+        shot(QStringLiteral("pages-2"));
+        {
+            // And moves: a picture kept out of sight must not come back old or stuck.
+            MpvWidget *v = live->view(live->largest());
+            const double a = v->position();
+            waitFor([] { return false; }, 3000);
+            const double moved = v->position() - a;
+            std::printf("      moved %.2f s in three seconds\n", moved);
+            check("and is live", moved > 2.3 && moved < 3.7);
+        }
+        turn(Qt::Key_PageUp);
+        turn(Qt::Key_PageUp);
+        check("it goes round", live->pageAt() == live->pageCount() - 1);
+        live->setTurn(1);
+        const int was = live->pageAt();
+        check("pages turn by themselves", waitFor([&] { return live->pageAt() != was; }, 2500));
+        live->maximise(first);
+        const int stay = live->pageAt();
+        waitFor([] { return false; }, 1800);
+        check("but not while one camera is open", live->pageAt() == stay && live->maximised() == first);
+        live->maximise(-1);
+        live->setTurn(0);
+        // A layout of one's own, with a second page.
+        live->setLayoutKey(QStringLiteral("fitted"));
+        live->edit();
+        LayoutEditor *ed = live->editor();
+        ed->setTiles({{first, QRectF(0, 0, 0.6, 0.6)}, {second, QRectF(0.6, 0, 0.4, 0.5)}});
+        live->findChild<QToolButton *>(QStringLiteral("addPage"))->click();
+        waitFor([] { return false; }, 900);
+        bool others = ed->tiles().size() == all - 2;
+        for (const Placement &p : ed->tiles())
+            others &= p.channel != first && p.channel != second;
+        check("a new page begins with the cameras left over", others);
+        shot(QStringLiteral("pages-editing"));
+        check("saves a layout with pages", live->saveEdit(QStringLiteral("Two pages")) && live->pageCount() == 2 && live->pageAt() == 1);
+        live->setPage(0);
+        check("each with its own cameras", waitFor([&] { return live->playing() == 2; }, 8000) && live->largest() == first);
+        shot(QStringLiteral("pages-mine"));
+        live->setLayoutKey(QStringLiteral("fitted"));
+        check("all come back", waitFor([&] { return live->playing() >= online; }, 15000));
+        }
+        if (wants("follow")) {
+        const auto see = [&](int channel, int kinds) { live->see({channel, kinds}); };
+        const auto quiet = [&] { for (const Camera &c : w->cameras()) see(c.channel, 0); };
+        live->setLayoutKey(QStringLiteral("fitted"));
+        const int home = [&] { live->setLayoutKey(QStringLiteral("one-large")); return live->largest(); }();
+        const int other = home == second ? first : second, third = [&] {
+            for (const Camera &c : w->cameras())
+                if (c.channel != home && c.channel != other)
+                    return c.channel;
+            return -1;
+        }();
+        live->setLayoutKey(QStringLiteral("fitted"));
+        live->findChild<QToolButton *>(QStringLiteral("follow"))->click();
+        check("following brings a large picture", live->following() && live->layoutKey() == u"one-large" && w->door()->running());
+        waitFor([&] { return live->playing() >= online; }, 10000);
+        clock.restart();
+        see(other, Detection::Motion);
+        check("the camera with motion becomes large", waitFor([&] { return live->largest() == other; }, 1000) && live->followed() == other);
+        check("without loading anything again", live->playing() >= online);
+        waitFor([] { return false; }, 300);
+        shot(QStringLiteral("follow-motion"));
+        see(third, Detection::Person);
+        check("a person takes over, after a moment", live->largest() == other && waitFor([&] { return live->largest() == third; }, 6000));
+        see(other, Detection::Animal);
+        waitFor([] { return false; }, 5000);
+        check("an animal doesn't", live->largest() == third);
+        shot(QStringLiteral("follow-person"));
+        live->maximise(first);
+        see(home, Detection::Visitor);
+        waitFor([] { return false; }, 1000);
+        check("a camera someone opened stays", live->maximised() == first && live->shown() == 1);
+        live->maximise(-1);
+        check("then the doorbell has the place", waitFor([&] { return live->largest() == home; }, 2000));
+        quiet();
+        clock.restart();
+        check("it all goes back once it is quiet", waitFor([&] { return live->followed() < 0 && live->largest() == home; }, 32000));
+        live->setLayoutKey(QStringLiteral("grid"));
+        check("an even grid turns it off", !live->following());
+        live->setLayoutKey(QStringLiteral("fitted"));
+        waitFor([&] { return live->playing() >= online; }, 15000);
+        if (part == u"follow") {
+            live->setFollow(true);
+            const int before = live->followed();
+            std::printf("      waiting for a scene: type \"play dog\" into the pretend recorder\n");
+            std::fflush(stdout);
+            const bool came = waitFor([&] { return live->followed() != before; }, 15000);
+            std::printf("      followed on its own: %s\n", came ? qPrintable(live->findChild<QLabel *>(QStringLiteral("followText"))->text()) : "no");
+            waitFor([] { return false; }, 2500);
+            shot(QStringLiteral("follow-scene"));
+            live->setLayoutKey(QStringLiteral("fitted"));
+        }
         }
         if (wants("recordings")) {
         w->showPlayback(ch);
@@ -174,6 +425,15 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         std::printf("      asked for %s, now showing %s\n", qPrintable(when.toString(Qt::ISODate)), qPrintable(w->playback()->now().toString(Qt::ISODate)));
         check("the clock follows the picture", off >= 0 && off < 25);
         shot(QStringLiteral("3-recordings"));
+        w->setClock(true);
+        {
+            const QString t = w->playback()->video()->label();
+            const QTime shown = QTime::fromString(t.right(8), QStringLiteral("HH:mm:ss"));
+            std::printf("      label: %s\n", qPrintable(t));
+            check("the label tells when it was recorded", shown.isValid() && qAbs(shown.secsTo(w->playback()->now().time())) <= 1 && t.contains(QString::number(when.date().year())));
+        }
+        shot(QStringLiteral("recordings-clock"));
+        w->setClock(false);
         {   // Zoom with a real wheel event, and compare with an enlargement of the picture before.
             MpvWidget *v = w->playback()->video();
             v->setPaused(true);
@@ -253,12 +513,632 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             w->playback()->toggleMute();
             check("sound comes back", waitFor([&] { return w->playback()->audible(); }, 3000));
         }
-        for (int s : {-3600, 1800, -7200}) { // the clock only moves once pictures arrive
+        for (int s : {-600, 90, -300}) { // within what the pretend recorder has; the clock only moves once pictures arrive
             const QDateTime t = when.addSecs(s);
             w->playback()->goTo(t);
             check("jumps to another time", waitFor([&] { const auto d = t.msecsTo(w->playback()->now()); return d > 300 && d < 9000; }, 10000));
         }
 
+        }
+        if (wants("events")) {
+        EventsPage *ev = w->events();
+        EventList *list = ev->list();
+        const auto click = [&](const QRect &r) { QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, r.center()); };
+        const auto ready = [&](int i) { return ev->store().entry(EventStore::key(list->items()[i].channel, list->items()[i].what)); };
+        w->showEvents();
+        ev->setDay(when.date());
+        clock.restart();
+        check("events are found", waitFor([&] { return ev->loaded() && !list->items().isEmpty(); }, 30000));
+        if (!list->items().isEmpty()) {
+            check("the first row has its three pictures", waitFor([&] { return ready(0).ready(); }, 15000));
+            const int rows = qMin(3, int(list->items().size()));
+            check("so do the next ones", waitFor([&] { for (int i = 0; i < rows; ++i) if (!ready(i).ready()) return false; return true; }, 15000));
+            shot(QStringLiteral("events"));
+            click(list->arrowRect(0));
+            check("a row opens", list->isOpen(0));
+            check("and fills with a picture for each second", waitFor([&] { return ready(0).all && ready(0).seconds.size() >= 4; }, 20000));
+            const Detection first = list->items()[0].what;
+            std::printf("      %lld pictures for %lld seconds\n", static_cast<long long>(ready(0).seconds.size()), static_cast<long long>(first.start.secsTo(first.end)));
+            shot(QStringLiteral("events-open"));
+            const int k = qMin(5, list->secondCount(0) - 1);
+            const QDateTime there = first.start.addMSecs(ready(0).seconds.value(k) * 100);
+            click(list->secondRect(0, k));
+            check("a picture plays from its moment", waitFor([&] { return ev->video()->hasPicture() && qAbs(there.msecsTo(ev->now())) < 3500; }, 10000));
+            std::printf("      asked for %s, now %s\n", qPrintable(there.toString(Qt::ISODateWithMs)), qPrintable(ev->now().toString(Qt::ISODateWithMs)));
+            waitFor([] { return false; }, 700);
+            shot(QStringLiteral("events-playing"));
+            const QDateTime before = ev->now();
+            QTest::keyClick(list, Qt::Key_Space);
+            waitFor([] { return false; }, 400);
+            const QDateTime stopped = ev->now();
+            waitFor([] { return false; }, 800);
+            check("the space bar pauses", ev->now() == stopped && stopped >= before && ev->video()->isPaused());
+            QTest::keyClick(list, Qt::Key_Down);
+            check("the down key plays the next one", waitFor([&] { const auto in = list->items()[1].what.start.msecsTo(ev->now()); return list->selected() == 1 && ev->video()->position() > 0.5 && in > 500 && in < 9000; }, 10000));
+            const int one = list->items()[0].channel;
+            ev->setCamera(one);
+            bool only = !list->items().isEmpty();
+            for (const auto &i : list->items())
+                only &= i.channel == one;
+            check("one camera only", only);
+            ev->setCamera(-1);
+            w->showLive();
+            check("leaving stops the player", !ev->now().isValid());
+        }
+        }
+        if (part == u"close" || part == u"quit") { // the program should end by itself
+            w->setTray(part == u"quit");
+            QTimer::singleShot(5000, qApp, [] {
+                std::printf("FAIL  it didn't end\n");
+                QApplication::exit(1);
+            });
+            QTimer::singleShot(0, w, [w, part] { part == u"quit" ? w->quit() : void(w->close()); }); // from outside this test's own loops
+            return;
+        }
+        if (part == u"zones") { // changes settings, so only the pretend recorder is taken
+            check("this is the pretend recorder", !NvrHttp::readOnly);
+            if (NvrHttp::readOnly) {
+                QApplication::exit(1);
+                return;
+            }
+            const auto openPage = [&] {
+                w->showSettings();
+                w->settingsPage()->open(first);
+                return waitFor([&] { return w->settingsPage()->ready() && w->settingsPage()->findChild<QWidget *>(QStringLiteral("scope.table")); }, 10000);
+            };
+            const auto draw = [&](const QString &field) -> ZoneEditor * {
+                w->settingsPage()->findChild<QWidget *>(field)->findChild<QPushButton *>()->click();
+                ZoneEditor *z = nullptr;
+                waitFor([&] {
+                    z = nullptr; // closed ones only go once this test is over
+                    for (auto *one : w->findChildren<ZoneEditor *>())
+                        if (one->isVisible())
+                            z = one;
+                    return z && z->hasPicture();
+                }, 10000);
+                return z && z->hasPicture() ? z : nullptr;
+            };
+            const auto drag = [&](ZoneCanvas *c, QPointF a, QPointF b) {
+                const QRectF r = c->area();
+                const auto at = [&](QPointF f) { return QPoint(qRound(r.x() + f.x() * r.width()), qRound(r.y() + f.y() * r.height())); };
+                QTest::mousePress(c, Qt::LeftButton, {}, at(a));
+                QMouseEvent move(QEvent::MouseMove, QPointF(at(b)), c->mapToGlobal(QPointF(at(b))), Qt::NoButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(c, &move);
+                QTest::mouseRelease(c, Qt::LeftButton, {}, at(b));
+            };
+            const auto save = [&] {
+                QPushButton *b = nullptr;
+                for (auto *x : w->settingsPage()->findChildren<QPushButton *>())
+                    if (x->text() == SettingsPage::tr("Save"))
+                        b = x;
+                QTimer::singleShot(700, w, [] { // says yes to what it asks
+                    if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                        for (auto *x : box->buttons())
+                            if (box->buttonRole(x) == QMessageBox::AcceptRole)
+                                x->click();
+                });
+                b->click();
+                return waitFor([&] { return !w->settingsPage()->changes() && w->settingsPage()->ready() && w->settingsPage()->findChild<QWidget *>(QStringLiteral("scope.table")); }, 15000);
+            };
+            check("the camera's settings have zones", openPage());
+            clock.restart();
+            ZoneEditor *z = draw(QStringLiteral("scope.table"));
+            check("the drawing window has a picture", z);
+            if (z) {
+                z->canvas()->fill(true);
+                drag(z->canvas(), {0.0, 0.0}, {0.999, 0.45});
+                z->findChild<QCheckBox *>()->setChecked(true);
+                waitFor([] { return false; }, 300);
+                z->grab().save(dir + QStringLiteral("/zone-editor.png"));
+                z->accept();
+                waitFor([] { return false; }, 300);
+                check("it is used for all kinds", w->settingsPage()->changes() == 4);
+                check("and saved", save());
+                NvrHttp http(w->endpoint(), {});
+                const QString kept = http.read(QStringLiteral("GetAiAlarm"), {{"channel", first}, {"ai_type", "people"}}).value.value(u"AiAlarm").toObject().value(u"scope").toObject().value(u"area").toString();
+                check("the recorder has it", kept.startsWith(u'0') && kept.endsWith(u'1') && kept.contains(QStringLiteral("0000011111")));
+            }
+            z = draw(QStringLiteral("area"));
+            check("masks open too", z);
+            if (z) {
+                drag(z->canvas(), {0.1, 0.5}, {0.4, 0.7});
+                waitFor([] { return false; }, 300);
+                z->grab().save(dir + QStringLiteral("/mask-editor.png"));
+                z->accept();
+                waitFor([] { return false; }, 300);
+                if (auto *area = w->settingsPage()->findChild<QScrollArea *>())
+                    area->ensureWidgetVisible(w->settingsPage()->findChild<QWidget *>(QStringLiteral("area")), 0, 260);
+                waitFor([] { return false; }, 300);
+                shot(QStringLiteral("zones-settings"));
+                check("a mask is saved", save());
+            }
+            waitFor([] { return false; }, 2500);
+            w->showLive();
+            live->maximise(first);
+            const auto darkAt = [&](QPointF p) {
+                const QImage i = live->view(first)->grabFramebuffer();
+                const QPointF at = live->view(first)->pictureToWidget(p) * (double(i.width()) / live->view(first)->width());
+                return i.rect().contains(at.toPoint()) && qGray(i.pixel(at.toPoint())) < 25;
+            };
+            check("and hides that spot in live video", waitFor([&] { return live->playing() == 1 && darkAt({0.25, 0.6}) && !darkAt({0.7, 0.6}); }, 12000));
+            shot(QStringLiteral("zones-live"));
+        }
+        if (part == u"late") { // RECORDERS=2 LATE=15: the second one is only there after a while
+            check("one is there already", w->cameras().size() == 4 && w->unreachable().contains(QStringLiteral("Cabin")));
+            w->showPlayback(first);
+            pb->goTo(when);
+            check("a recording plays", waitFor([&] { return pb->hasPicture(); }, 10000));
+            check("the late one is found", waitFor([&] { return !w->unreachable().contains(QStringLiteral("Cabin")); }, 60000));
+            waitFor([] { return false; }, 1500);
+            check("without taking the recording away", pb->isVisible() && pb->hasPicture() && w->cameras().size() == 4);
+            w->showLive();
+            check("its cameras join on the live page", w->cameras().size() == 8 && waitFor([&] { return live->playing() == 8; }, 15000));
+            // One that can't be reached asks again, with what was typed.
+            w->showSettings();
+            w->settingsPage()->open(SettingsPage::Program);
+            w->findChild<QPushButton *>(QStringLiteral("addRecorder"))->click();
+            const auto dialog = [&]() -> QDialog * {
+                for (auto *d : w->findChildren<QDialog *>(QStringLiteral("recorderDialog")))
+                    if (d->isVisible())
+                        return d;
+                return nullptr;
+            };
+            waitFor([&] { return dialog() != nullptr; }, 3000);
+            if (QDialog *d = dialog()) {
+                const auto fields = d->findChildren<QLineEdit *>();
+                fields[0]->setText(QStringLiteral("127.0.0.1"));
+                fields[2]->setText(QStringLiteral("demo"));
+                fields[3]->setText(QStringLiteral("Nowhere"));
+                for (auto *b : d->findChildren<QPushButton *>())
+                    if (b->isDefault())
+                        b->click();
+            }
+            waitFor([&] { return dialog() == nullptr; }, 2000);
+            check("a wrong one asks again, as it was typed", waitFor([&] {
+                QDialog *d = dialog();
+                return d && d->findChildren<QLineEdit *>()[3]->text() == u"Nowhere";
+            }, 25000) && w->cameras().size() == 8);
+            if (QDialog *d = dialog())
+                d->reject();
+        }
+        if (part == u"report") { // against whatever is set up; says what leaks, but not what it is
+            w->report();
+            ReportDialog *d = nullptr;
+            check("a report is made", waitFor([&] { return (d = w->findChild<ReportDialog *>()) && d->ready(); }, 40000));
+            QStringList secret{QDir::homePath(), QSysInfo::machineHostName()};
+            for (const auto &r : Settings::load().recorders)
+                secret << r.host << r.name;
+            for (const Device &x : devices::all())
+                secret << x.ep.password;
+            for (const Camera &c : w->cameras())
+                secret << c.name << c.uid;
+            const QString t = d ? d->text() : QString();
+            int leaks = 0;
+            for (const QString &x : std::as_const(secret))
+                leaks += x.size() > 2 && t.contains(x, Qt::CaseInsensitive);
+            std::printf("      %lld private things looked for, %d found\n", static_cast<long long>(secret.size()), leaks);
+            check("with nothing private in it", !t.isEmpty() && !leaks);
+            QFile f(dir + QStringLiteral("/report.txt"));
+            if (f.open(QIODevice::WriteOnly))
+                f.write(t.toUtf8());
+        }
+        if (part == u"ptz") { // PTZ=1 tools/pretend-recorder/try.sh
+            check("this is the pretend recorder", !NvrHttp::readOnly);
+            if (NvrHttp::readOnly) {
+                QApplication::exit(1);
+                return;
+            }
+            const int cam = 3, lens = cam + devices::Lens;
+            check("the second lens is a picture of its own", w->cameras().size() == 5 && live->view(lens) && live->view(lens)->hasPicture());
+            shot(QStringLiteral("ptz-live"));
+            live->maximise(lens);
+            check("in Clear, too", waitFor([&] { return live->playing() == 1 && live->view(lens)->hasPicture(); }, 12000));
+            PtzPad *pad = live->pad();
+            check("with the same controls", waitFor([&] { return pad->usable() && pad->able().focus; }, 10000));
+            live->maximise(cam);
+            check("as its camera", waitFor([&] { return live->playing() == 1 && pad->usable(); }, 12000));
+            const auto fill = [&] { emit pad->menu()->aboutToShow(); };
+            const auto press = [&](const QString &name) {
+                fill();
+                for (QAction *a : pad->menu()->findChildren<QAction *>(name))
+                    a->trigger();
+            };
+            press(QStringLiteral("track"));
+            check("tracking goes on", waitFor([&] { return pad->able().tracks.value_or(false); }, 5000));
+            press(QStringLiteral("guardHere"));
+            check("a home position is kept", waitFor([&] { return pad->able().guard && pad->able().guard->set && pad->able().guard->on; }, 5000));
+            press(QStringLiteral("autoFocus"));
+            check("autofocus goes off", waitFor([&] { return !pad->able().autoFocus.value_or(true); }, 5000));
+            fill();
+            if (auto *s = pad->menu()->findChild<QSlider *>(QStringLiteral("focus")))
+                s->setValue(120);
+            const auto focusNow = [&] {
+                const Device d = devices::of(cam);
+                NvrHttp http(d.ep, d.cert);
+                return ptz::read(http, cam).focusAt;
+            };
+            waitFor([] { return false; }, 1200);
+            check("the focus is set", focusNow() == 120);
+            fill();
+            for (QAction *a : pad->menu()->actions())
+                if (a->text() == PtzPad::tr("New patrol…"))
+                    a->trigger();
+            QDialog *d = nullptr;
+            check("a patrol can be made", waitFor([&] { return (d = w->findChild<QDialog *>(QStringLiteral("patrol"))) && d->isVisible(); }, 3000));
+            if (d) {
+                d->findChild<QLineEdit *>()->setText(QStringLiteral("Evening"));
+                d->grab().save(dir + QStringLiteral("/ptz-patrol.png"));
+                for (auto *b : d->findChildren<QPushButton *>())
+                    if (d->findChild<QDialogButtonBox *>()->buttonRole(b) == QDialogButtonBox::AcceptRole)
+                        b->click();
+            }
+            check("and is kept", waitFor([&] { return pad->able().patrols.size() == 1 && pad->able().patrols[0].name == u"Evening"; }, 5000));
+            fill();
+            pad->menu()->adjustSize();
+            pad->menu()->grab().save(dir + QStringLiteral("/ptz-menu.png"));
+            shot(QStringLiteral("ptz-single"));
+            live->maximise(-1);
+            w->showPlayback(lens);
+            pb->goTo(when);
+            check("recordings of the second lens play", waitFor([&] { return pb->hasPicture(); }, 12000));
+            w->showLive();
+        }
+        if (part == u"look") { // the layout list and the sidebar handle, light and dark
+            live->edit();
+            live->saveEdit(QStringLiteral("Front of the house"));
+            live->setLayoutKey(QStringLiteral("fitted"));
+            auto *list = live->findChild<QComboBox *>();
+            check("own layouts say so", list->findText(QStringLiteral("Custom: Front of the house")) > 0);
+            for (const auto &[t, mode] : {std::pair("light", theme::Mode::Light), {"dark", theme::Mode::Dark}}) {
+                theme::setMode(mode);
+                w->setSidebar(false);
+                waitFor([] { return false; }, 700);
+                shot(QStringLiteral("look-%1").arg(QLatin1StringView(t)));
+                list->showPopup();
+                waitFor([] { return false; }, 500);
+                list->view()->window()->grab().save(dir + QStringLiteral("/look-list-%1.png").arg(QLatin1StringView(t)));
+                list->hidePopup();
+                w->setSidebar(true);
+            }
+        }
+        if (part == u"two") { // RECORDERS=2 tools/pretend-recorder/try.sh
+            const auto all = devices::all();
+            check("two recorders", all.size() == 2 && w->cameras().size() == 8 && all[1].name == u"Cabin");
+            check("the third is missed, and named", waitFor([&] { return w->unreachable() == QStringList{QStringLiteral("Boathouse")}; }, 40000));
+            const int far = 1001; // the second camera of the second recorder
+            check("their cameras are told apart", w->cameras()[5].channel == far && w->cameras()[1].channel == 1 && w->cameras()[5].name == u"Driveway (Cabin)");
+            check("all play live together", waitFor([&] { return live->playing() == 8; }, 20000));
+            waitFor([] { return false; }, 1500);
+            shot(QStringLiteral("two-live"));
+            live->maximise(far);
+            check("one of the second opens in Clear", waitFor([&] { return live->playing() == 1 && live->view(far)->videoSize().width() >= 1280; }, 12000));
+            const auto dark = [&](int ch) { // the second recorder is set to night
+                const QImage i = live->view(ch)->grabFramebuffer().scaled(40, 30, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+                int sum = 0;
+                for (int y = 0; y < 30; ++y)
+                    for (int x = 0; x < 40; ++x)
+                        sum += qGray(i.pixel(x, y));
+                return sum / 1200;
+            };
+            waitFor([] { return false; }, 1000);
+            const int night = dark(far);
+            live->maximise(1);
+            waitFor([&] { return live->playing() == 1; }, 12000);
+            waitFor([] { return false; }, 1000);
+            std::printf("      brightness: %d there, %d here\n", night, dark(1));
+            check("from the right recorder", night + 25 < dark(1));
+            live->maximise(-1);
+            // An event of the second recorder is about its own camera.
+            int heard = -1;
+            auto watches = w->findChildren<DoorWatch *>();
+            check("both are listened to", watches.size() == 3 && std::count_if(watches.begin(), watches.end(), [](DoorWatch *d) { return d->running(); }) == 2);
+            for (DoorWatch *d : std::as_const(watches))
+                QObject::connect(d, &DoorWatch::seen, w, [&heard](const alerts::Seen &s) { heard = s.channel; });
+            std::sort(watches.begin(), watches.end(), [](DoorWatch *a, DoorWatch *b) { return a->number() < b->number(); });
+            const QByteArray person = "<body><AlarmEventList><AlarmEvent><channelId>1</channelId><status>none</status><AItype>people</AItype></AlarmEvent></AlarmEventList></body>";
+            QList<int> channels;
+            for (DoorWatch *d : std::as_const(watches)) {
+                d->take(person);
+                channels << heard;
+            }
+            check("events carry the right number", channels == QList<int>({1, 1001, 2001}));
+            // Recordings of both side by side.
+            w->showPlayback(1);
+            pb->showCameras({1, far});
+            pb->goTo(when);
+            check("recordings of both play together", waitFor([&] { return pb->playing() == 2; }, 15000));
+            check("with events of both", waitFor([&] { return pb->detectionCount() > 0; }, 20000));
+            waitFor([] { return false; }, 1000);
+            shot(QStringLiteral("two-recordings"));
+            EventsPage *ev = w->events();
+            w->showEvents();
+            ev->setDay(when.date());
+            check("events of both", waitFor([&] {
+                bool a = false, b = false;
+                for (const auto &i : ev->list()->items()) {
+                    a |= i.channel < 1000;
+                    b |= i.channel >= 1000;
+                }
+                return a && b && ev->loaded();
+            }, 30000));
+            waitFor([] { return false; }, 2500);
+            shot(QStringLiteral("two-events"));
+            w->showRecorder(1);
+            check("the second recorder's page", waitFor([&] { return w->recorder()->loaded() && w->recorder()->number() == 1; }, 10000));
+            waitFor([] { return false; }, 1500);
+            shot(QStringLiteral("two-recorder"));
+            {   // A bug report, with everything in it that must not get out.
+                const Device cabin = devices::get(1);
+                logbook::add(QStringLiteral("test"), QStringLiteral("rtsp://admin:%1@127.0.0.1:1/x, Front Yard (Cabin), Backyard, user %1, /home/%2/x").arg(cabin.ep.password, qEnvironmentVariable("USER")));
+                w->showAbout();
+                waitFor([] { return false; }, 400);
+                w->findChild<QPushButton *>(QStringLiteral("report"))->click();
+                ReportDialog *d = nullptr;
+                check("a report is made", waitFor([&] { return (d = w->findChild<ReportDialog *>()) && d->ready(); }, 20000));
+                if (d) {
+                    const QString t = d->text();
+                    QFile f(dir + QStringLiteral("/report.txt"));
+                    if (f.open(QIODevice::WriteOnly))
+                        f.write(t.toUtf8());
+                    d->grab().save(dir + QStringLiteral("/report.png"));
+                    QStringList leaks;
+                    for (const QString &x : {QStringLiteral("127.0.0.1"), QStringLiteral("Cabin"), QStringLiteral("Boathouse"), QStringLiteral("Front Yard"), QStringLiteral("Backyard"), QStringLiteral("Driveway"),
+                                             cabin.ep.password, QDir::homePath(), QSysInfo::machineHostName(), qEnvironmentVariable("USER"), QStringLiteral("DEMO0")})
+                        if (!x.isEmpty() && t.contains(x))
+                            leaks << x;
+                    for (const QString &x : std::as_const(leaks))
+                        std::printf("      leaks: %s\n", qPrintable(x == cabin.ep.password ? QStringLiteral("the password") : x));
+                    check("with nothing private in it", leaks.isEmpty());
+                    check("and with what helps", t.contains(QStringLiteral(REOVIEWER_VERSION)) && t.contains(QStringLiteral("firmware v1.0.0")) && t.contains(QStringLiteral("1920 x 1080")) && t.contains(QStringLiteral("Log")) && t.contains(QStringLiteral("not connected")));
+                    d->reject();
+                }
+            }
+            // A setting goes to the recorder it belongs to, and to no other.
+            const auto bright = [&](int number) {
+                const Device d = devices::get(number);
+                NvrHttp http(d.ep, d.cert);
+                return http.read(QStringLiteral("GetImage"), {{"channel", devices::base(number) + 1}}).value.value(u"Image").toObject().value(u"bright").toInt();
+            };
+            const int here = bright(0), there = bright(1);
+            {
+                NvrHttp http(all[1].ep, all[1].cert);
+                for (const auto &g : device::load(http, far, far).groups)
+                    if (g.command == u"Image")
+                        check("a setting is saved", device::save(http, g, {{"bright", there == 90 ? 91 : 90}}).isEmpty());
+            }
+            check("on that recorder only", bright(0) == here && bright(1) != there);
+            w->showSettings();
+            w->settingsPage()->open(SettingsPage::Program);
+            waitFor([] { return false; }, 600);
+            shot(QStringLiteral("two-settings"));
+            w->settingsPage()->open(far);
+            check("its cameras have settings", waitFor([&] { return w->settingsPage()->ready() && w->settingsPage()->findChild<QWidget *>(QStringLiteral("scope.table")); }, 10000));
+            shot(QStringLiteral("two-camera-settings"));
+            w->settingsPage()->open(SettingsPage::Program);
+            for (auto *b : w->findChildren<QPushButton *>())
+                if (b->property("removeRecorder").isValid() && b->property("removeRecorder").toInt() == 1 && b->isVisibleTo(w))
+                    b->click();
+            waitFor([] { return false; }, 400);
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                for (auto *b : box->buttons())
+                    if (box->buttonRole(b) == QMessageBox::AcceptRole)
+                        b->click();
+            check("a recorder can be taken out", waitFor([&] { return w->cameras().size() == 4 && devices::all().size() == 1; }, 5000));
+            w->showLive();
+            check("the rest goes on", waitFor([&] { return live->playing() == 4; }, 15000));
+            waitFor([] { return false; }, 600);
+            shot(QStringLiteral("two-one-left"));
+        }
+        if (part == u"care") { // the settings that can do harm, so only on the pretend recorder
+            check("this is the pretend recorder", !NvrHttp::readOnly);
+            if (NvrHttp::readOnly) {
+                QApplication::exit(1);
+                return;
+            }
+            SettingsPage *page = w->settingsPage();
+            w->showSettings();
+            page->open(SettingsPage::Recorder);
+            check("the recorder's page has users and disks", waitFor([&] { return page->ready() && page->care() && page->care()->ready() && !page->care()->users().isEmpty(); }, 15000));
+            CarePanel *care = page->care();
+            const auto show = [&](QWidget *what, const QString &name) {
+                if (auto *area = page->findChild<QScrollArea *>())
+                    area->ensureWidgetVisible(what, 0, 200);
+                waitFor([] { return false; }, 400);
+                shot(name);
+            };
+            show(care->findChild<QPushButton *>(QStringLiteral("restart")), QStringLiteral("care"));
+            // A dialog that is open now; closed ones only go once this test is over.
+            const auto dialog = [&](const QString &name) {
+                QDialog *d = nullptr;
+                waitFor([&] {
+                    for (auto *x : w->findChildren<QDialog *>())
+                        if (x->isVisible() && (name.isEmpty() || x->objectName() == name))
+                            d = x;
+                    return d != nullptr;
+                }, 3000);
+                return d;
+            };
+            const auto press = [&](QDialog *d, QDialogButtonBox::ButtonRole role) {
+                for (auto *b : d->findChildren<QPushButton *>())
+                    if (auto *box = d->findChild<QDialogButtonBox *>(); box && box->buttonRole(b) == role)
+                        b->click();
+            };
+            const auto has = [&](const QString &n) { return std::any_of(care->users().begin(), care->users().end(), [&](const care::User &u) { return u.name == n; }); };
+            care->findChild<QPushButton *>(QStringLiteral("addUser"))->click();
+            if (QDialog *d = dialog(QStringLiteral("newUser")); d) {
+                d->findChild<QLineEdit *>(QStringLiteral("name"))->setText(QStringLiteral("frontdesk"));
+                d->findChild<QLineEdit *>(QStringLiteral("password"))->setText(QStringLiteral("demo-only"));
+                d->findChild<QLineEdit *>(QStringLiteral("again"))->setText(QStringLiteral("demo-onl"));
+                auto *box = d->findChild<QDialogButtonBox *>();
+                bool off = true;
+                for (auto *b : box->buttons())
+                    off &= box->buttonRole(b) != QDialogButtonBox::AcceptRole || !b->isEnabled();
+                check("two different passwords don't do", off);
+                d->grab().save(dir + QStringLiteral("/care-user.png"));
+                d->findChild<QLineEdit *>(QStringLiteral("again"))->setText(QStringLiteral("demo-only"));
+                press(d, QDialogButtonBox::AcceptRole);
+            }
+            check("a user is added", waitFor([&] { return has(QStringLiteral("frontdesk")); }, 8000));
+            for (auto *b : care->findChildren<QPushButton *>())
+                if (b->property("user") == QStringLiteral("frontdesk"))
+                    b->click();
+            if (QDialog *d = dialog({}); d)
+                press(d, QDialogButtonBox::AcceptRole);
+            check("and removed", waitFor([&] { return !has(QStringLiteral("frontdesk")) && !care->users().isEmpty(); }, 8000));
+            QPushButton *erase = nullptr;
+            for (auto *b : care->findChildren<QPushButton *>())
+                if (b->property("disk").toInt() == 1)
+                    erase = b;
+            erase->click();
+            if (QDialog *d = dialog(QStringLiteral("eraseDisk")); d) {
+                auto *go = d->findChild<QPushButton *>(QStringLiteral("erase"));
+                const bool before = go->isEnabled();
+                d->findChild<QLineEdit *>()->setText(QStringLiteral("eras"));
+                const bool almost = go->isEnabled();
+                d->findChild<QLineEdit *>()->setText(QStringLiteral("erase"));
+                check("erasing needs the word", !before && !almost && go->isEnabled());
+                d->grab().save(dir + QStringLiteral("/care-erase.png"));
+                go->click();
+            }
+            check("the disk is empty then", waitFor([&] {
+                for (auto *l : care->findChildren<QLabel *>())
+                    if (l->text().contains(QStringLiteral("4.0 TB, 4.0 TB free")) || l->text().contains(QStringLiteral("4,0 TB, 4,0 TB")))
+                        return true;
+                return false;
+            }, 8000));
+            care->findChild<QPushButton *>(QStringLiteral("findUpdate"))->click();
+            auto *install = care->findChild<QPushButton *>(QStringLiteral("installUpdate"));
+            check("an update is found", waitFor([&] { return install->isVisible(); }, 8000));
+            install->click();
+            if (QDialog *d = dialog({}); d)
+                press(d, QDialogButtonBox::AcceptRole);
+            check("and runs through", waitFor([&] {
+                for (auto *l : care->findChildren<QLabel *>())
+                    if (l->text().contains(QStringLiteral("restarts now")))
+                        return true;
+                return false;
+            }, 20000));
+            // Hours by day, on the first camera.
+            page->open(first);
+            check("the camera's page opens", waitFor([&] { return page->ready() && page->findChild<QWidget *>(QStringLiteral("schedule.table.TIMING")); }, 10000));
+            QWidget *hours = page->findChild<QWidget *>(QStringLiteral("schedule.table.TIMING"));
+            if (hours) {
+                auto *kind = hours->findChild<QComboBox *>();
+                const int at = kind->findData(QStringLiteral("week"));
+                kind->setCurrentIndex(at);
+                emit kind->activated(at);
+                WeekEditor *week = nullptr;
+                waitFor([&] { return (week = w->findChild<WeekEditor *>()) && week->isVisible(); }, 3000);
+                check("a week opens", week);
+                if (week) {
+                    QTest::mouseClick(week->grid(), Qt::LeftButton, {}, week->grid()->dayName(2).center().toPoint());
+                    waitFor([] { return false; }, 200);
+                    week->grab().save(dir + QStringLiteral("/care-week.png"));
+                    const QString wanted = week->table();
+                    week->accept();
+                    waitFor([] { return false; }, 200);
+                    check("one day off is a change", page->changes() == 1 && wanted.count(u'0') == 24 && wanted.mid((int(QLocale().firstDayOfWeek()) + 2) % 7 * 24, 24) == QString(24, u'0'));
+                    show(hours, QStringLiteral("care-hours"));
+                }
+            }
+        }
+        if (part == u"alerts") { // on a bus with tools/pretend-recorder/desktop.py, which presses every button
+        const auto message = [](int channel, const char *status, const char *ai) {
+            return "<body><AlarmEventList><AlarmEvent><channelId>" + QByteArray::number(channel) + "</channelId><status>" + status + "</status><AItype>" + ai + "</AItype></AlarmEvent></AlarmEventList></body>";
+        };
+        AlertSettings *a = w->alertSettings();
+        check("the cameras' abilities are known", waitFor([&] { return a->box(first, Detection::Motion) != nullptr; }, 5000));
+        w->showSettings();
+        waitFor([] { return false; }, 700);
+        if (auto *area = a->window()->findChild<SettingsPage *>()->findChild<QScrollArea *>())
+            area->ensureWidgetVisible(a, 0, 200);
+        waitFor([] { return false; }, 300);
+        shot(QStringLiteral("alerts-off"));
+        QCheckBox *on = a->findChildren<QCheckBox *>().first();
+        if (!on->isChecked())
+            on->click();
+        for (int kind : {Detection::Person, Detection::Animal})
+            if (auto *b = a->box(second, kind); b && !b->isChecked())
+                b->click();
+        waitFor([] { return false; }, 300);
+        shot(QStringLiteral("alerts-on"));
+        w->setTray(true);
+        check("someone listens", w->door()->running());
+        w->showLive();
+        waitFor([&] { return live->playing() >= online; }, 15000);
+        w->close();
+        check("closing goes to the tray", waitFor([&] { return !w->isVisible() && live->playing() == 0; }, 3000));
+        w->door()->take(message(second, "none", "vehicle")); // not chosen, unless this person did
+        w->door()->take(message(second, "none", "none"));
+        waitFor([] { return false; }, 900);
+        const bool hidden = !w->isVisible();
+        w->door()->take(message(second, "none", "dog_cat"));
+        check("an alert brings the window back", hidden && waitFor([&] { return w->isVisible(); }, 4000));
+        check("with that camera", waitFor([&] { return live->maximised() == second && live->playing() == 1; }, 10000));
+        shot(QStringLiteral("alerts-shown"));
+        w->close();
+        waitFor([&] { return !w->isVisible(); }, 3000);
+        w->door()->take(message(second, "MD", "dog_cat")); // still there: no news
+        w->door()->take(message(second, "none", "none"));
+        w->door()->take(message(second, "MD", "dog_cat")); // again within the minute
+        waitFor([] { return false; }, 1500);
+        check("the same thing doesn't tell twice", !w->isVisible());
+        w->door()->take(message(second, "MD,visitor", "people")); // someone rings
+        check("the doorbell does", waitFor([&] { return w->isVisible() && live->playing() >= 1; }, 8000));
+        for (const Camera &c : w->cameras())
+            if (auto *b = a->box(c.channel, Detection::Animal); b && !b->isChecked())
+                b->click();
+        w->close();
+        waitFor([&] { return !w->isVisible(); }, 3000);
+        std::printf("      waiting for an animal: type \"play dog\" into the pretend recorder\n");
+        std::fflush(stdout);
+        std::printf("      an alert from the recorder itself: %s\n", waitFor([&] { return w->isVisible(); }, 20000) ? "yes" : "none came");
+        }
+        if (wants("fold")) {
+        w->showPlayback(ch);
+        waitFor([] { return false; }, 800);
+        for (const QSize size : {QSize(1280, 760), QSize(1700, 900)}) {
+            w->resize(size);
+            waitFor([] { return false; }, 700);
+            bool inside = true;
+            for (QWidget *b : pb->findChildren<QAbstractButton *>())
+                if (b->isVisible())
+                    inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
+            std::printf("      window is %d x %d\n", w->width(), w->height());
+            check("every button of the recordings page is whole", inside);
+            shot(QStringLiteral("fold-%1").arg(size.width()));
+            w->showEvents();
+            waitFor([] { return false; }, 700);
+            inside = true;
+            for (QWidget *b : w->events()->findChildren<QWidget *>())
+                if (b->isVisible() && (qobject_cast<QAbstractButton *>(b) || qobject_cast<QComboBox *>(b)))
+                    inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
+            check("and of the events page", inside);
+            w->showLive();
+            live->setFollow(true);
+            live->see({first, Detection::Person | Detection::Vehicle | Detection::Animal});
+            live->setSound(first);
+            waitFor([] { return false; }, 700);
+            inside = true;
+            for (QWidget *b : live->findChildren<QAbstractButton *>())
+                if (b->isVisible() && !b->parentWidget()->objectName().startsWith(u"tileBar"))
+                    inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
+            check("and of the live page", inside);
+            shot(QStringLiteral("fold-live-%1").arg(size.width()));
+            live->see({first, 0});
+            live->setLayoutKey(QStringLiteral("pages-2"));
+            waitFor([] { return false; }, 500);
+            inside = true;
+            for (QWidget *b : live->findChildren<QAbstractButton *>())
+                if (b->isVisible() && !b->parentWidget()->objectName().startsWith(u"tileBar"))
+                    inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
+            check("and with pages", inside);
+            live->setSound(-1);
+            live->setLayoutKey(QStringLiteral("fitted"));
+            w->showEvents();
+            shot(QStringLiteral("fold-events-%1").arg(size.width()));
+            w->showPlayback(ch);
+        }
         }
         if (wants("split")) {
         w->showPlayback(ch);
@@ -422,6 +1302,70 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         check("undo", e.pieces() != changed);
         QTest::keySequence(cut, QKeySequence::Redo);
         check("redo", e.pieces() == changed);
+        {   // Zoom the last part with the wheel, and see that it is what the video will show.
+            cut->seek(t0 + 25000);
+            waitFor(still, 3000);
+            MpvWidget *v = cut->video(cut->showing());
+            const auto untouched = e.pieces();
+            const QPointF at(v->width() * 0.7, v->height() * 0.4);
+            for (int i = 0; i < 4; ++i) {
+                QWheelEvent wheel(at, v->mapToGlobal(at), {}, {0, 120}, Qt::NoButton, {}, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(v, &wheel);
+            }
+            const double by = e.pieces()[2].zoom();
+            std::printf("      zoomed %.2f times\n", by);
+            check("the wheel zooms this part only", by > 2.2 && by < 2.7 && e.pieces()[0].zoom() == 1);
+            waitFor([] { return false; }, 1000);
+            const double shape = double(v->width()) / v->height(), video = double(v->videoSize().width()) / v->videoSize().height();
+            check("the picture keeps its shape", std::abs(shape / video - 1) < 0.01);
+            look(QStringLiteral("9-cut-zoom"));
+            // The saved picture next to the one on screen.
+            const QString one = dir + QStringLiteral("/zoom.mp4");
+            QFile::remove(one);
+            movie::Plan plan = cut->plan();
+            Edit brief({t0 + 25000, t0 + 26000}, {t0 + 25000, t0 + 26000}, e.pieces()[2].channel);
+            brief.setView(0, e.pieces()[2].view);
+            plan.edit = brief;
+            movie::render(plan, one, [](double) { return true; });
+            VideoSource made(one);
+            const auto pic = movie::thumbnail(made, 0, 180);
+            const QImage saved = QImage(reinterpret_cast<const uchar *>(pic.rgb.constData()), pic.width, pic.height, pic.width * 3, QImage::Format_RGB888).convertToFormat(QImage::Format_Grayscale8);
+            const QSizeF inside = v->videoSize().scaled(QSize(pic.width, pic.height), Qt::KeepAspectRatio);
+            const QImage seen = v->grabFramebuffer().scaled(inside.toSize(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_Grayscale8);
+            const int dx = (pic.width - seen.width()) / 2, dy = (pic.height - seen.height()) / 2;
+            double sum = 0;
+            int n = 0;
+            for (int y = 20; y < seen.height() - 20; y += 2)
+                for (int x = 20; x < seen.width() - 20; x += 2, ++n)
+                    sum += std::abs(qGray(seen.pixel(x, y)) - qGray(saved.pixel(x + dx, y + dy)));
+            saved.save(dir + QStringLiteral("/zoom-saved.png"));
+            seen.save(dir + QStringLiteral("/zoom-seen.png"));
+            std::printf("      saved and seen differ by %.1f of 255\n", sum / qMax(1, n));
+            check("the saved video shows the same", n > 1000 && sum / n < 9);
+            QTest::keySequence(cut, QKeySequence::Undo);
+            check("one undo takes the zoom back", e.pieces() == untouched);
+            QTest::keyClick(cut, Qt::Key_Z);
+            check("Z zooms, too", e.pieces()[2].zoom() == 2);
+            QTest::keyClick(cut, Qt::Key_Z);
+            check("and back out", e.pieces()[2].zoom() == 1);
+        }
+        for (const QSize size : {QSize(1280, 760), QSize(1700, 900)}) {
+            QTest::keyClick(cut, Qt::Key_Z);
+            const QSize was = w->size();
+            w->setSidebar(true);
+            w->resize(size);
+            waitFor([] { return false; }, 700);
+            bool inside = true;
+            for (QWidget *b : cut->findChildren<QAbstractButton *>())
+                if (b->isVisible())
+                    inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
+            std::printf("      window is %d x %d\n", w->width(), w->height());
+            check("every button of the cut page is whole", inside && w->width() == size.width());
+            shot(QStringLiteral("9-cut-%1").arg(size.width()));
+            QTest::keyClick(cut, Qt::Key_Z);
+            w->resize(was);
+            waitFor([] { return false; }, 400);
+        }
         // Playing across the hole, never showing what was removed.
         cut->seek(t0 + 5000);
         QElapsedTimer run;
@@ -504,7 +1448,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         w->showPlayback(ch);
         pb->goTo(when);
 
-        SaveDialog d(w->endpoint(), w->cameras(), {ch}, when, when.addSecs(10), dir + QStringLiteral("/clips-") + QDateTime::currentDateTime().toString(QStringLiteral("HHmmss")), w);
+        SaveDialog d(w->cameras(), {ch}, when, when.addSecs(10), dir + QStringLiteral("/clips-") + QDateTime::currentDateTime().toString(QStringLiteral("HHmmss")), w);
         QString saved;
         QObject::connect(&d, &SaveDialog::saved, &d, [&](const QString &s, const QString &) { saved = s; });
         d.titleEdit()->setText(QStringLiteral("Self test"));

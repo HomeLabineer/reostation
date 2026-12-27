@@ -1,6 +1,7 @@
 // A day of footage and detections: click to go there, wheel to zoom, Shift+drag to pick a range.
 #pragma once
 #include "Recordings.h"
+#include <QIcon>
 #include <QWidget>
 
 class Timeline : public QWidget
@@ -22,6 +23,9 @@ public:
     QSize sizeHint() const override { return {800, 104}; }
     QSize minimumSizeHint() const override { return {300, 104}; }
     static QColor colour(int kind);
+    static int mainKind(int kinds); // the one that gives a detection its colour
+    static QString names(int kinds);
+    static QIcon dot(const QColor &c);
 
 signals:
     void timePicked(const QDateTime &t);

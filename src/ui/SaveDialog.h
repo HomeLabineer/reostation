@@ -17,7 +17,7 @@ class SaveDialog : public QDialog
 {
     Q_OBJECT
 public:
-    SaveDialog(const bc::Endpoint &ep, const QList<Camera> &cams, const QList<int> &chosen, const QDateTime &from,
+    SaveDialog(const QList<Camera> &cams, const QList<int> &chosen, const QDateTime &from,
                const QDateTime &to, const QString &folder, QWidget *parent);
     ~SaveDialog() override;
     static QString folderName(const QString &title, const QDate &day);
@@ -33,7 +33,6 @@ protected:
 
 private:
     void check();
-    bc::Endpoint m_ep;
     QList<Camera> m_cams;
     QString m_base;
     QLineEdit *m_title;

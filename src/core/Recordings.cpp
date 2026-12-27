@@ -1,4 +1,5 @@
 #include "Recordings.h"
+#include "Devices.h"
 #include "Remuxer.h"
 
 #include <QFile>
@@ -85,7 +86,7 @@ QList<Detection> parseDetections(const QByteArray &xml, bool *finished)
 
 QList<Detection> detections(bc::Session &s, const Camera &cam, const QDateTime &start, const QDateTime &end)
 {
-    const QByteArray ch = "<channelId>" + QByteArray::number(cam.channel) + "</channelId>\n";
+    const QByteArray ch = "<channelId>" + QByteArray::number(devices::wire(cam.channel)) + "</channelId>\n";
     const QByteArray opened = s.request(272, cam.channel,
         kHead + "<findAlarmVideo version=\"1.1\">\n" + ch + uidXml(cam)
             + "<logicChnBitmap>255</logicChnBitmap>\n<streamType>0</streamType>\n<notSearchVideo>0</notSearchVideo>\n"
@@ -120,22 +121,30 @@ QList<Detection> detections(bc::Session &s, const Camera &cam, const QDateTime &
     return out;
 }
 
+// The second lens uses what would otherwise be the streams in between.
+static QByteArray streamName(const Camera &cam, bool mainStream)
+{
+    return devices::secondLens(cam.channel) ? mainStream ? "externStream" : "mobileStream" : mainStream ? "mainStream" : "subStream";
+}
+
 void fetch(bc::Session &s, const Camera &cam, const QDateTime &start, const QDateTime &end, bool mainStream,
            const std::function<bool(const QByteArray &)> &sink)
 {
     s.stream(143, 144, cam.channel,
              kHead + "<FileInfoList version=\"1.1\">\n<FileInfo>\n" + uidXml(cam)
-                 + "<logicChnBitmap>255</logicChnBitmap>\n<channelId>" + QByteArray::number(cam.channel)
+                 + "<logicChnBitmap>255</logicChnBitmap>\n<channelId>" + QByteArray::number(devices::wire(cam.channel))
                  + "</channelId>\n<supportSub>" + (mainStream ? "0" : "1") + "</supportSub>\n<streamType>"
-                 + (mainStream ? "mainStream" : "subStream") + "</streamType>\n" + timeXml("startTime", start)
+                 + streamName(cam, mainStream) + "</streamType>\n" + timeXml("startTime", start)
                  + timeXml("endTime", end) + "</FileInfo>\n</FileInfoList>\n</body>", sink);
 }
 
 void live(bc::Session &s, const Camera &cam, bool mainStream, const std::function<bool(const QByteArray &)> &sink)
 {
     s.stream(3, 4, cam.channel,
-             kHead + "<Preview version=\"1.1\">\n<channelId>" + QByteArray::number(cam.channel) + "</channelId>\n<handle>"
-                 + (mainStream ? "0" : "256") + "</handle>\n<streamType>" + (mainStream ? "mainStream" : "subStream")
+             kHead + "<Preview version=\"1.1\">\n<channelId>" + QByteArray::number(devices::wire(cam.channel)) + "</channelId>\n<handle>"
+                 + (devices::secondLens(cam.channel) ? "1024" : mainStream ? "0" : "256") + "</handle>\n<streamType>"
+                 + (devices::secondLens(cam.channel) ? "externStream" : streamName(cam, mainStream)) // only this one is known to come live
+                 
                  + "</streamType>\n</Preview>\n</body>", sink);
 }
 

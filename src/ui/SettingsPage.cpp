@@ -1,8 +1,13 @@
 #include "SettingsPage.h"
+#include "ZoneEditor.h"
+#include "CarePanel.h"
+#include "WeekEditor.h"
 #include "Async.h"
 #include "PinLock.h"
 #include "Theme.h"
 
+#include <QHostAddress>
+#include <QJsonArray>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
@@ -108,7 +113,7 @@ SettingsPage::SettingsPage(QWidget *program, QWidget *parent) : QWidget(parent),
 
     m_program->setParent(this);
     m_program->hide();
-    setDevice({}, {}, {});
+    setCameras({});
     connect(m_list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *now, QListWidgetItem *before) {
         if (!now || now->data(Qt::UserRole).toInt() == m_what)
             return;
@@ -156,11 +161,12 @@ bool SettingsPage::eventFilter(QObject *, QEvent *e)
     return false;
 }
 
-void SettingsPage::setDevice(const bc::Endpoint &ep, const QByteArray &cert, const QList<Camera> &cams)
+Device SettingsPage::device() const { return m_what == Program ? Device() : devices::get(m_what >= 0 ? devices::numberOf(m_what) : m_what == Recorder ? 0 : -10 - m_what); }
+
+void SettingsPage::setCameras(const QList<Camera> &cams)
 {
-    m_ep = ep;
-    m_lock->setPassword(ep.password);
-    m_cert = cert;
+    const auto all = devices::all();
+    m_lock->setPassword(all.isEmpty() ? QString() : all.first().ep.password);
     m_cams = cams;
     m_changes.clear();
     const QSignalBlocker quiet(m_list);
@@ -173,13 +179,23 @@ void SettingsPage::setDevice(const bc::Endpoint &ep, const QByteArray &cert, con
         return i;
     };
     add(tr("ReoViewer"), Program);
-    if (!cams.isEmpty())
-        add(tr("Recorder"), Recorder);
-    for (const Camera &c : cams)
-        if (auto *i = add(c.name, c.channel); !c.online) {
-            i->setFlags(i->flags() & ~Qt::ItemIsEnabled);
-            i->setToolTip(tr("Offline"));
+    for (const Device &d : all) {
+        if (auto *i = add(d.single ? tr("%1: system").arg(d.name) : all.size() > 1 ? d.name : tr("Recorder"), recorder(d.number)); all.size() > 1 && !d.single) {
+            QFont f = i->font();
+            f.setWeight(QFont::DemiBold);
+            i->setFont(f);
+            i->setToolTip(tr("Recorder"));
         }
+        for (const Camera &c : cams) {
+            if (devices::numberOf(c.channel) != d.number)
+                continue;
+            auto *i = add(all.size() > 1 && !d.single ? QStringLiteral("    ") + c.name : c.name, c.channel);
+            if (!c.online) {
+                i->setFlags(i->flags() & ~Qt::ItemIsEnabled);
+                i->setToolTip(tr("Offline"));
+            }
+        }
+    }
     if (!m_list->currentItem()) {
         m_what = Program;
         m_list->setCurrentRow(0);
@@ -225,6 +241,8 @@ bool SettingsPage::leave()
     return true;
 }
 
+CarePanel *SettingsPage::care() const { return m_scroll->widget() ? m_scroll->widget()->findChild<CarePanel *>() : nullptr; }
+
 void SettingsPage::say(const QString &t)
 {
     if (m_scroll->widget() == m_program) {
@@ -254,14 +272,14 @@ void SettingsPage::load()
     }
     if (m_waiting)
         return;
-    say(m_what == Recorder ? tr("Asking the recorder…") : tr("Asking the camera…"));
+    say(isRecorder(m_what) && !device().single ? tr("Asking the recorder…") : tr("Asking the camera…"));
     int any = -1;
     for (const Camera &c : std::as_const(m_cams))
-        if (c.online && any < 0)
+        if (c.online && any < 0 && devices::numberOf(c.channel) == device().number)
             any = c.channel;
-    runAsync(this, [ep = m_ep, cert = m_cert, what = m_what, any] {
-        NvrHttp http(ep, cert);
-        return device::load(http, what, any);
+    runAsync(this, [d = device(), what = isRecorder(m_what) ? -1 : m_what, any] {
+        NvrHttp http(d.ep, d.cert);
+        return device::load(http, what, any, d.single);
     }, [this, request](const device::Page &p) {
         if (request != m_request)
             return;
@@ -286,7 +304,8 @@ void SettingsPage::show(const device::Page &page)
     auto *all = new QVBoxLayout(body);
     all->setContentsMargins(4, 4, 12, 12);
     all->setSpacing(14);
-    QString name = tr("Recorder");
+    const Device on = device();
+    QString name = on.single ? tr("%1: system").arg(on.name) : devices::all().size() > 1 ? on.name : tr("Recorder");
     for (const Camera &c : std::as_const(m_cams))
         if (c.channel == m_what)
             name = c.name;
@@ -326,7 +345,7 @@ void SettingsPage::show(const device::Page &page)
                 lines->addWidget(text(f.hint, "muted"));
             QWidget *e = editor(i, f);
             e->setAccessibleName(f.label);
-            e->setObjectName(f.path);
+            e->setObjectName(g.aiType.isEmpty() || f.kind != Field::Zone ? f.path : f.path + u'.' + g.aiType);
             grid->addWidget(label, row, 0);
             grid->addWidget(e, row++, 1, Qt::AlignVCenter);
             if (f.kind == Field::Hours && master) {
@@ -338,14 +357,21 @@ void SettingsPage::show(const device::Page &page)
                 master = qobject_cast<QCheckBox *>(e);
             }
         }
+        if (g.command == u"Mask")
+            grid->addWidget(text(tr("For a neighbour's window, say. To stop alerts from a part of the picture, use a detection zone instead: it hides nothing."), "muted"), row++, 0, 1, 2);
         if (!g.wide && title == tr("Alerts") && i + 1 == page.groups.size()) {
-            grid->addWidget(text(tr("Phone, email, FTP and the beep also have a switch for the whole recorder, under Recorder."), "muted"), row++, 0, 1, 2);
+            grid->addWidget(text(on.single ? tr("Phone, email and FTP also have a switch for all of it, under system.") : tr("Phone, email, FTP and the beep also have a switch for the whole recorder, under the recorder."), "muted"), row++, 0, 1, 2);
         }
     }
     if (page.groups.isEmpty())
         all->addWidget(text(tr("This device doesn't let its settings be changed from here."), "muted"));
     else if (!page.missing.isEmpty())
         all->addWidget(text(tr("Some settings could not be read: %1.").arg(page.missing.join(QStringLiteral(", "))), "muted"));
+    if (isRecorder(m_what)) {
+        auto *care = new CarePanel(device());
+        connect(care, &CarePanel::message, this, &SettingsPage::message);
+        all->addWidget(care);
+    }
     all->addStretch();
     m_scroll->setWidget(body);
     body->show();
@@ -357,7 +383,7 @@ void SettingsPage::show(const device::Page &page)
 class HoursEdit : public QWidget
 {
 public:
-    HoursEdit(const QString &now, NoWheel *still, std::function<void(const QString &)> changed)
+    HoursEdit(const QString &title, const QString &now, NoWheel *still, std::function<void(const QString &)> changed)
     {
         auto *box = new QHBoxLayout(this);
         box->setContentsMargins(0, 0, 0, 0);
@@ -365,8 +391,14 @@ public:
         kind->addItem(SettingsPage::tr("Never"), QString());
         kind->addItem(SettingsPage::tr("All day"), QStringLiteral("0-24"));
         kind->addItem(SettingsPage::tr("Between"), QStringLiteral("-"));
+        const bool table = now.size() == 168;
+        m_table = table ? now : device::tableOf(now == u"days" ? QString() : now);
         if (now == u"days")
             kind->addItem(SettingsPage::tr("Different by day (kept)"), now);
+        else
+            kind->addItem(SettingsPage::tr("Different by day"), QStringLiteral("week"));
+        auto *week = new QPushButton(SettingsPage::tr("Hours…"));
+        week->setObjectName(QStringLiteral("week"));
         for (int h = 0; h <= 24; ++h) {
             const QString t = QStringLiteral("%1:00").arg(h, 2, 10, QLatin1Char('0'));
             if (h < 24)
@@ -375,15 +407,19 @@ public:
                 to->addItem(t, h);
         }
         const bool between = now.contains(u'-') && now != u"0-24";
-        kind->setCurrentIndex(kind->findData(between ? QStringLiteral("-") : now));
+        kind->setCurrentIndex(kind->findData(between ? QStringLiteral("-") : table ? QStringLiteral("week") : now));
         from->setCurrentIndex(between ? now.section(u'-', 0, 0).toInt() : 18);
         to->setCurrentIndex((between ? now.section(u'-', 1).toInt() : 6) - 1);
         from->setAccessibleName(SettingsPage::tr("From"));
         to->setAccessibleName(SettingsPage::tr("Until"));
-        const auto tell = [=] {
+        const auto tell = [=, this] {
             const bool hours = kind->currentData().toString() == u"-";
             from->setVisible(hours);
             to->setVisible(hours);
+            const bool days = kind->currentData().toString() == u"week";
+            week->setVisible(days);
+            if (days)
+                return device::hoursOf(m_table) == u"days" ? m_table : device::hoursOf(m_table);
             const int a = from->currentData().toInt(), b = to->currentData().toInt();
             return !hours ? kind->currentData().toString() : a == b || (a == 0 && b == 24) ? QStringLiteral("0-24") : QStringLiteral("%1-%2").arg(a).arg(b);
         };
@@ -391,10 +427,32 @@ public:
         for (QComboBox *c : {kind, from, to}) {
             c->installEventFilter(still);
             box->addWidget(c);
-            connect(c, &QComboBox::activated, this, [=] { changed(tell()); });
+            connect(c, &QComboBox::activated, this, [=, this] {
+                const bool was = week->isVisible();
+                const QString v = tell();
+                if (week->isVisible() && !was)
+                    week->click(); // that is what it was chosen for
+                else
+                    changed(v);
+                if (!week->isVisible())
+                    m_table = device::tableOf(v); // the week begins with what was chosen before
+            });
         }
+        box->addWidget(week);
+        connect(week, &QPushButton::clicked, this, [=, this] {
+            auto *d = new WeekEditor(title, m_table, device::firstDay, this);
+            d->setAttribute(Qt::WA_DeleteOnClose);
+            connect(d, &QDialog::accepted, this, [=, this] {
+                m_table = d->table();
+                changed(tell());
+            });
+            d->open();
+        });
         box->addStretch();
     }
+
+private:
+    QString m_table; // the week, for days that differ
 };
 
 QWidget *SettingsPage::editor(int group, const Field &f)
@@ -453,7 +511,24 @@ QWidget *SettingsPage::editor(int group, const Field &f)
         return w;
     }
     case Field::Hours:
-        return new HoursEdit(now.toString(), still, set);
+        return new HoursEdit(f.label, now.toString(), still, set);
+    case Field::Info: {
+        auto *l = text(now.toString(), "muted");
+        return l;
+    }
+    case Field::Zone:
+    case Field::Masks: {
+        auto *w = new QWidget;
+        auto *box = new QHBoxLayout(w);
+        box->setContentsMargins(0, 0, 0, 0);
+        auto *b = new QPushButton(tr("Draw…"));
+        b->setAccessibleName(tr("Draw %1").arg(f.label));
+        box->addWidget(new QLabel(ZoneEditor::summary(f, now)), 1);
+        box->addWidget(b);
+        w->setFocusProxy(b);
+        connect(b, &QPushButton::clicked, this, [this, group, f] { draw(group, f); });
+        return w;
+    }
     default: {
         auto *w = new QLineEdit(now.toString());
         if (f.maxLength > 0)
@@ -466,6 +541,36 @@ QWidget *SettingsPage::editor(int group, const Field &f)
         return w;
     }
     }
+}
+
+void SettingsPage::draw(int group, const Field &f)
+{
+    Camera cam;
+    for (const Camera &c : std::as_const(m_cams))
+        if (c.channel == m_what)
+            cam = c;
+    QList<std::pair<int, Field>> others; // zones on the same grid
+    for (int i = 0; i < m_page.groups.size(); ++i)
+        for (const Field &o : m_page.groups[i].fields)
+            if (f.kind == Field::Zone && o.kind == Field::Zone && i != group && o.columns == f.columns && o.rows == f.rows)
+                others.append({i, o});
+    auto *d = new ZoneEditor(device().ep, cam, f, m_changes.value(group).value(f.path, f.value), !others.isEmpty(), this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    connect(d, &QDialog::accepted, this, [this, d, group, f, others, request = m_request] {
+        if (request != m_request) // the page is about something else by now
+            return;
+        const QJsonValue v = d->value();
+        change(group, f, v);
+        if (d->forAll())
+            for (const auto &[i, o] : others)
+                change(i, o, v);
+        if (f.kind == Field::Masks) // boxes only hide something while this is on
+            for (const Field &on : m_page.groups[group].fields)
+                if (on.path == u"enable")
+                    change(group, on, v.toArray().isEmpty() ? 0 : 1);
+        show(m_page);
+    });
+    d->open();
 }
 
 void SettingsPage::change(int group, const Field &f, const QJsonValue &v)
@@ -494,11 +599,13 @@ void SettingsPage::updateBar()
 
 static bool takesAway(const Field &f, const QJsonValue &v)
 {
+    if (f.kind == Field::Masks)
+        return !v.toArray().isEmpty();
     if (f.kind == Field::Hours) {
+        const QString before = device::tableOf(f.value.toString()), after = device::tableOf(v.toString());
         if (f.value.toString() == u"days")
             return true;
-        const QString before = device::tableOf(f.value.toString()), after = device::tableOf(v.toString());
-        for (int i = 0; i < 24; ++i)
+        for (int i = 0; i < 168; ++i)
             if (before[i] == u'1' && after[i] == u'0')
                 return true;
         return false;
@@ -511,7 +618,7 @@ void SettingsPage::save()
     if (m_saving || !changes())
         return;
     QStringList risks;
-    bool pictures = false;
+    bool pictures = false, labels = false;
     QString name;
     struct Job {
         device::Group group;
@@ -524,12 +631,22 @@ void SettingsPage::save()
             continue;
         const auto &g = m_page.groups[i];
         jobs << Job{g, c};
+        labels |= g.command == u"Osd";
         pictures |= g.command == u"Enc" || g.command == u"NetPort";
         for (const Field &f : g.fields) {
             if (!c.contains(f.path))
                 continue;
             if (!f.risk.isEmpty() && takesAway(f, c.value(f.path)) && !risks.contains(f.risk))
                 risks << f.risk;
+            if (f.kind == Field::Address) {
+                const QString a = c.value(f.path).toString().trimmed();
+                const QHostAddress address(a);
+                if ((address.protocol() != QAbstractSocket::IPv4Protocol || a.count(u'.') != 3) && !(a.isEmpty() && f.path.startsWith(u"dns."))) {
+                    emit message(tr("%1: that is not an address like 192.168.1.20").arg(f.label));
+                    return;
+                }
+                jobs.last().changes[f.path] = a;
+            }
             if (f.path == u"osdChannel.name") {
                 name = c.value(f.path).toString().trimmed();
                 if (name.isEmpty()) {
@@ -554,8 +671,8 @@ void SettingsPage::save()
         QStringList lost;
         QString error;
     };
-    runAsync(this, [ep = m_ep, cert = m_cert, jobs] {
-        NvrHttp http(ep, cert);
+    runAsync(this, [device = device(), jobs] {
+        NvrHttp http(device.ep, device.cert);
         Done d;
         for (const Job &j : jobs) // one that fails must not keep the others from being saved
             try {
@@ -583,6 +700,8 @@ void SettingsPage::save()
                 emit renamed(m_what, name);
             if (pictures)
                 emit picturesChanged();
+            if (labels)
+                emit labelsChanged();
         }
     }, [this](const QString &e) {
         m_saving = false;

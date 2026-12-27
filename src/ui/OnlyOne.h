@@ -1,0 +1,14 @@
+// One ReoViewer for each person and set of settings: starting it again shows the window that is there.
+#pragma once
+#include <QLocalServer>
+#include <functional>
+
+class OnlyOne : public QLocalServer
+{
+public:
+    static QString name();
+    // True if another one is running, which has been told to show itself.
+    static bool wake(const QString &name, const QByteArray &token);
+    // token: lets the window come to the front on Wayland; can be empty.
+    bool claim(const QString &name, const std::function<void(const QByteArray &token)> &woken);
+};

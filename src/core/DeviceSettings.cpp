@@ -56,6 +56,8 @@ QString hoursOf(const QString &t)
 
 QString tableOf(const QString &hours)
 {
+    if (hours.size() == 168)
+        return hours;
     QString day(24, u'0');
     if (!hours.isEmpty()) {
         const int from = hours.section(u'-', 0, 0).toInt(), to = hours.section(u'-', 1).toInt();
@@ -145,6 +147,21 @@ static QList<Group> cameraGroups()
         g.aiType = QString::fromLatin1(k.type);
         all << g;
     }
+    // Drawn on the picture, see ZoneEditor.
+    all << group("Doorbell", "AutoReply", "AutoReply", Group::Leaves, {
+        {"fileId", "Answer by itself", "supportAutoReply", "Plays this message when nobody answers the bell."},
+        {"timeout", "Seconds before it does", "supportAutoReply"}});
+    all << group("Detection zones", "MdAlarm", "MdAlarm", Group::Leaves, {{"scope.table", "Motion", "supportMd", nullptr, nullptr, false, Field::Zone}});
+    const struct { const char *type, *ability, *label; } zones[] = {
+        {"people", "supportAiPeople", "People"}, {"vehicle", "supportAiVehicle", "Vehicles"}, {"dog_cat", "supportAiDogCat", "Animals"}};
+    for (const auto &z : zones) {
+        Group g = group("Detection zones", "AiAlarm", "AiAlarm", Group::Leaves, {{"scope.area", z.label, z.ability, nullptr, nullptr, false, Field::Zone}});
+        g.aiType = QString::fromLatin1(z.type);
+        all << g;
+    }
+    all << group("Privacy masks", "Mask", "Mask", Group::Whole, {
+        {"enable", "Hide parts of the picture", "mask"},
+        {"area", "Hidden", "mask", nullptr, "What you hide is missing from live video and from all recordings from now on. It can't be brought back later.", false, Field::Masks}});
     all << group("Recording", "RecV20", "Rec", Group::Whole, {
                {"scheduleEnable", "Record this camera", "recSchedule", nullptr, "The recorder stops recording this camera.", true},
                {"postRec", "Keep recording after movement for", "recCfg"},
@@ -160,6 +177,7 @@ static QList<Group> cameraGroups()
 
 static QList<Group> recorderGroups()
 {
+    static const char *kAddressRisk = "The recorder moves to another address. Everything that reaches it by the old one has to be changed: ReoViewer, Home Assistant and the like. With a wrong address it can only be reached with a screen and mouse on the recorder itself.";
     static const char *others = "Other programs that reach your cameras this way, such as Home Assistant, lose them.";
     QList<Group> all{
         group("Recording", "RecV20", "Rec", Group::Parts, {
@@ -181,6 +199,17 @@ static QList<Group> recorderGroups()
         group("Alerts elsewhere", "BuzzerAlarmV20", "Buzzer", Group::Parts, {
             {"enable", "Beep for detections"}, {"diskErrorAlert", "Beep when a disk fails"}, {"diskFullAlert", "Beep when the disks are full"},
             {"nvrDisconnectAlert", "Beep when the network is gone"}, {"ipConflictAlert", "Beep when another device uses its address"}}),
+        group("Care", "AutoMaint", "AutoMaint", Group::Whole, {
+            {"enable", "Restart by itself", nullptr, "Once in a while does it good. It stops recording for about two minutes."},
+            {"weekDay", "On"}, {"hour", "At"}}),
+        group("Care", "AutoUpgrade", "AutoUpgrade", Group::Whole, {{"enable", "Install new firmware by itself"}}),
+        group("Network", "LocalLink", "LocalLink", Group::Whole, {
+            {"type", "Address", nullptr, nullptr, kAddressRisk},
+            {"static.ip", "IP address", nullptr, nullptr, kAddressRisk, false, Field::Address},
+            {"static.mask", "Subnet mask", nullptr, nullptr, kAddressRisk, false, Field::Address},
+            {"static.gateway", "Router", nullptr, nullptr, kAddressRisk, false, Field::Address},
+            {"dns.auto", "Get name servers from the router"},
+            {"dns.dns1", "Name server", nullptr, nullptr, nullptr, false, Field::Address}, {"dns.dns2", "Second name server", nullptr, nullptr, nullptr, false, Field::Address}}),
         group("Network", "P2p", "P2p", Group::Whole, {
             {"enable", "Reach it through Reolink", nullptr, "Lets the Reolink app find the recorder when you are away.", "The Reolink app can no longer reach the recorder from outside your home.", true}}),
         group("Network", "Upnp", "Upnp", Group::Whole, {
@@ -264,6 +293,34 @@ static void addChoice(Field &f, const QString &command, const QJsonValue &v)
 
 static bool fillField(Field &f, const Group &g, const QJsonValue &range, const QJsonObject &ranges, const QJsonObject &body, const QJsonObject &abilities)
 {
+    if (f.kind == Field::Address)
+        return f.value.isString();
+    if (g.command == u"LocalLink" && f.path == u"type") {
+        f.kind = Field::Choice;
+        f.choices = {{QStringLiteral("DHCP"), tr("From the router")}, {QStringLiteral("Static"), tr("Always the same")}};
+        return true;
+    }
+    if (g.command == u"AutoMaint" && f.path == u"weekDay") {
+        f.kind = Field::Choice;
+        f.choices = {{QStringLiteral("Everyday"), tr("Every day")}};
+        for (const char *d : {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"})
+            f.choices << std::pair(QJsonValue(QString::fromLatin1(d)), tr(d));
+        return true;
+    }
+    if (g.command == u"AutoMaint" && f.path == u"hour") {
+        f.kind = Field::Choice;
+        for (int h = 0; h < 24; ++h)
+            f.choices << std::pair(QJsonValue(h), QStringLiteral("%1:%2").arg(h, 2, 10, QLatin1Char('0')).arg(body.value(QStringLiteral("min")).toInt(), 2, 10, QLatin1Char('0')));
+        return true;
+    }
+    if (g.command == u"AutoReply" && f.path == u"fileId")
+        return true; // see replies()
+    if (g.command == u"AutoReply" && f.path == u"timeout") {
+        f.kind = Field::Number; // the device names no limits
+        f.min = 1;
+        f.max = qMax(60, f.value.toInt());
+        return true;
+    }
     if (f.kind == Field::Secret) {
         f.maxLength = range.toObject().value(QStringLiteral("maxLen")).toInt(127);
         f.value = QString(); // never shown; empty means unchanged
@@ -351,6 +408,48 @@ static QString tableName(const QString &k)
     return n ? tr(n) : QString();
 }
 
+// A camera that watches everything may answer with nothing at all. Null if it makes no sense.
+static QJsonValue zoneOf(const QJsonValue &v, int columns, int rows)
+{
+    const qsizetype cells = qsizetype(columns) * rows;
+    const QString s = v.toString();
+    if (columns < 2 || rows < 2 || cells > 100000)
+        return {};
+    if (s.isEmpty())
+        return QString(cells, u'1');
+    if (s.size() != cells || s.count(u'0') + s.count(u'1') != cells)
+        return {};
+    return s;
+}
+
+static QJsonArray masksOf(const QJsonValue &v)
+{
+    QJsonArray out;
+    for (const auto &one : v.toArray()) {
+        const QJsonObject b = one.toObject().value(QStringLiteral("block")).toObject(), s = one.toObject().value(QStringLiteral("screen")).toObject();
+        const double w = s.value(QStringLiteral("width")).toDouble(), h = s.value(QStringLiteral("height")).toDouble();
+        const double bw = b.value(QStringLiteral("width")).toDouble(), bh = b.value(QStringLiteral("height")).toDouble();
+        if (w > 0 && h > 0 && bw > 0 && bh > 0)
+            out << QJsonArray{b.value(QStringLiteral("x")).toDouble() / w, b.value(QStringLiteral("y")).toDouble() / h, bw / w, bh / h};
+    }
+    return out;
+}
+
+static bool sameMasks(const QJsonArray &a, const QJsonArray &b)
+{
+    if (a.size() != b.size())
+        return false;
+    for (const auto &x : a) // in any order, and to within what rounding does
+        if (std::none_of(b.begin(), b.end(), [&](const QJsonValue &y) {
+                for (int i = 0; i < 4; ++i)
+                    if (qAbs(x.toArray()[i].toDouble() - y.toArray()[i].toDouble()) > 0.03)
+                        return false;
+                return true;
+            }))
+            return false;
+    return true;
+}
+
 Group describe(const Group &wanted, const QJsonObject &value, const QJsonObject &range, const QJsonObject &abilities)
 {
     Group g = wanted;
@@ -371,12 +470,33 @@ Group describe(const Group &wanted, const QJsonObject &value, const QJsonObject 
                 t.kind = Field::Hours;
                 t.path = base + u'.' + key;
                 t.label = tr("%1 %2").arg(f.label, tableName(key));
-                t.value = hoursOf(tables.value(key).toString());
+                const QString table = tables.value(key).toString();
+                t.value = hoursOf(table);
+                if (t.value.toString() == u"days" && table.size() == 168)
+                    t.value = table;
                 g.fields << t;
             }
             continue;
         }
         f.value = at(body, f.path);
+        if (f.kind == Field::Zone) {
+            const QJsonObject scope = body.value(QStringLiteral("scope")).toObject();
+            f.columns = scope.value(QStringLiteral("cols")).toInt();
+            f.rows = scope.value(QStringLiteral("rows")).toInt();
+            f.value = zoneOf(f.value, f.columns, f.rows);
+            if (f.value.isString())
+                g.fields << f;
+            continue;
+        }
+        if (f.kind == Field::Masks) {
+            f.max = at(range.value(g.key), QStringLiteral("maxAreas")).toInt(4);
+            const QJsonObject screen = f.value.toArray().first().toObject().value(QStringLiteral("screen")).toObject();
+            f.columns = screen.value(QStringLiteral("width")).toInt();
+            f.rows = screen.value(QStringLiteral("height")).toInt();
+            f.value = masksOf(f.value);
+            g.fields << f;
+            continue;
+        }
         if (f.value.isUndefined() || f.value.isNull())
             continue;
         if (fillField(f, g, at(g.key.isEmpty() ? QJsonValue(range) : range.value(g.key), f.path), range, body, abilities))
@@ -395,6 +515,17 @@ static QJsonValue raw(const Group &g, const QString &path, const QJsonValue &v)
                 return f.min + f.max - v.toInt();
             if (f.kind == Field::Hours)
                 return tableOf(v.toString());
+            if (f.kind == Field::Masks) {
+                const int w = f.columns > 0 ? f.columns : 1280, h = f.rows > 0 ? f.rows : 720;
+                QJsonArray out;
+                for (const auto &one : v.toArray()) {
+                    const QJsonArray r = one.toArray();
+                    const int x = qBound(0, qRound(r[0].toDouble() * w), w - 1), y = qBound(0, qRound(r[1].toDouble() * h), h - 1);
+                    out << QJsonObject{{"screen", QJsonObject{{"width", w}, {"height", h}}},
+                                       {"block", QJsonObject{{"x", x}, {"y", y}, {"width", qBound(1, qRound(r[2].toDouble() * w), w - x)}, {"height", qBound(1, qRound(r[3].toDouble() * h), h - y)}}}};
+                }
+                return out;
+            }
         }
     return v;
 }
@@ -443,13 +574,28 @@ QJsonObject request(const Group &g, const QJsonObject &now, const Changes &chang
             else
                 part[first] = body.value(first);
         }
-        if (g.command == u"MdAlarm")
+        if (g.command == u"AutoReply" && changes.contains(QStringLiteral("fileId"))) {
+            const bool on = changes.value(QStringLiteral("fileId")).toInt() >= 0;
+            part[QStringLiteral("enable")] = on ? 1 : 0;
+            if (!on)
+                part.remove(QStringLiteral("fileId"));
+        }
+        if (g.command == u"MdAlarm" && changes.contains(QStringLiteral("newSens.sensDef")))
             part[QStringLiteral("useNewSens")] = 1;
+        for (const Field &f : g.fields)
+            if (f.kind == Field::Zone && changes.contains(f.path)) {
+                QJsonObject scope = part.value(QStringLiteral("scope")).toObject();
+                scope[QStringLiteral("cols")] = f.columns;
+                scope[QStringLiteral("rows")] = f.rows;
+                part[QStringLiteral("scope")] = scope;
+            }
         if (!g.aiType.isEmpty())
             part[QStringLiteral("ai_type")] = g.aiType;
         body = part;
     }
     // Some answers name camera 0 whichever was asked about, so the camera is always put in anew.
+    if (g.command == u"LocalLink") // the rest is for reading
+        body = QJsonObject{{QStringLiteral("type"), body.value(QStringLiteral("type"))}, {QStringLiteral("static"), body.value(QStringLiteral("static"))}, {QStringLiteral("dns"), body.value(QStringLiteral("dns"))}};
     if (g.wide) {
         if (g.style == Group::Parts)
             body.remove(QStringLiteral("schedule"));
@@ -461,6 +607,18 @@ QJsonObject request(const Group &g, const QJsonObject &now, const Changes &chang
         body[QStringLiteral("channel")] = g.channel;
     }
     return g.key.isEmpty() ? body : QJsonObject{{g.key, body}};
+}
+
+static bool kept(const Group &g, const Field &f, const QJsonObject &body, const QJsonValue &wanted)
+{
+    const QJsonValue now = at(body, f.path);
+    if (g.command == u"AutoReply" && f.path == u"fileId" && wanted.toInt() < 0)
+        return !body.value(QStringLiteral("enable")).toInt();
+    if (f.kind == Field::Zone)
+        return zoneOf(now, f.columns, f.rows) == wanted;
+    if (f.kind == Field::Masks) // boxes that stay behind but are switched off hide nothing
+        return sameMasks(masksOf(now), wanted.toArray()) || (wanted.toArray().isEmpty() && !body.value(QStringLiteral("enable")).toInt());
+    return now == raw(g, f.path, wanted);
 }
 
 static bool needsCamera(const Group &g) { return !g.wide || g.command.endsWith(u"V20"); }
@@ -482,7 +640,41 @@ static void pause(int ms)
         QThread::msleep(ulong(ms));
 }
 
-Page load(NvrHttp &http, int camera, int any)
+// The messages a doorbell can answer with. They are recorded in the Reolink app.
+static void replies(NvrHttp &http, Group &g, const QJsonObject &now)
+{
+    QJsonArray all;
+    try {
+        all = http.read(QStringLiteral("GetAudioFileList"), {{"channel", g.channel}}).value.value(QStringLiteral("AudioFileList")).toArray();
+    } catch (const NvrHttp::Refused &) {
+    }
+    for (Field &f : g.fields)
+        if (f.path == u"fileId") {
+            f.choices = {{QJsonValue(-1), tr("No")}};
+            for (const auto &v : std::as_const(all)) {
+                const QJsonObject o = v.toObject();
+                const QString name = o.value(QStringLiteral("fileName")).toString();
+                f.choices << std::pair(o.value(QStringLiteral("id")), name.isEmpty() ? tr("Message %1").arg(o.value(QStringLiteral("id")).toInt()) : name);
+            }
+            f.kind = Field::Choice;
+            f.value = now.value(QStringLiteral("enable")).toInt() ? now.value(QStringLiteral("fileId")) : QJsonValue(-1);
+            if (all.isEmpty()) {
+                f.kind = Field::Info;
+                f.value = tr("No messages yet. Record them in the Reolink app, in the doorbell's settings.");
+            }
+        }
+    if (all.isEmpty())
+        g.fields.removeIf([](const Field &f) { return f.path == u"timeout"; });
+}
+
+QString called(QString t, bool single)
+{
+    if (single)
+        t.replace(QStringLiteral("Record cameras"), QStringLiteral("Record")).replace(QStringLiteral("The switch for the whole recorder."), QStringLiteral("Onto its memory card.")).replace(QStringLiteral("recording every camera"), QStringLiteral("recording")).replace(QStringLiteral("whole recorder"), QStringLiteral("whole camera")).replace(QStringLiteral("the recorder"), QStringLiteral("the camera")).replace(QStringLiteral("The recorder"), QStringLiteral("The camera"));
+    return t;
+}
+
+Page load(NvrHttp &http, int camera, int any, bool single)
 {
     Page page;
     const QJsonObject abilities = camera < 0 ? QJsonObject() : http.abilities(camera);
@@ -501,13 +693,30 @@ Page load(NvrHttp &http, int camera, int any)
                 seen[id] = http.read(QStringLiteral("Get") + g.command, question(g));
             } catch (const NvrHttp::Refused &) { // this device doesn't have it
                 seen[id] = {};
-                if (!page.missing.contains(g.title))
+                if (!single && !page.missing.contains(g.title)) // a camera simply has less
                     page.missing << g.title;
             }
             pause(60); // it is a small computer with recording to do
         }
         const auto &s = seen[id];
         g = describe(g, s.value, s.range, abilities);
+        if (g.command == u"AutoReply")
+            replies(http, g, s.value.value(g.key).toObject());
+        for (Field &f : g.fields)
+            if (f.kind == Field::Masks && f.columns <= 0) { // no mask yet to tell in which size they count
+                const QJsonValue size = at(seen.value(QStringLiteral("Enc")).value, QStringLiteral("Enc.mainStream"));
+                f.columns = at(size, QStringLiteral("width")).toInt();
+                f.rows = at(size, QStringLiteral("height")).toInt();
+                if (const QString t = at(size, QStringLiteral("size")).toString(); f.columns <= 0 && t.contains(u'*')) {
+                    f.columns = t.section(u'*', 0, 0).toInt();
+                    f.rows = t.section(u'*', 1, 1).toInt();
+                }
+            }
+        for (Field &f : g.fields) {
+            f.label = called(f.label, single);
+            f.hint = called(f.hint, single);
+            f.risk = called(f.risk, single);
+        }
         if (!g.fields.isEmpty())
             page.groups << g;
     }
@@ -518,6 +727,8 @@ QStringList save(NvrHttp &http, const Group &g, const Changes &changes)
 {
     const auto now = http.read(QStringLiteral("Get") + g.command, question(g));
     http.write(QStringLiteral("Set") + g.command, request(g, now.value, changes, now.range));
+    if (g.command == u"LocalLink") // it may answer somewhere else from now on
+        return {};
     QStringList lost;
     for (int tries = 0; tries < 4; ++tries) { // some changes take a moment to show
         pause(tries ? 1000 : 300);
@@ -525,7 +736,7 @@ QStringList save(NvrHttp &http, const Group &g, const Changes &changes)
         const QJsonObject body = g.key.isEmpty() ? after.value : after.value.value(g.key).toObject();
         lost.clear();
         for (const Field &f : g.fields)
-            if (changes.contains(f.path) && f.kind != Field::Secret && at(body, f.path) != raw(g, f.path, changes.value(f.path)))
+            if (changes.contains(f.path) && f.kind != Field::Secret && !kept(g, f, body, changes.value(f.path)))
                 lost << f.label;
         if (lost.isEmpty())
             break;

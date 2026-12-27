@@ -16,6 +16,8 @@ struct Layout {
     QString name;
     QList<Placement> tiles;
     double shape = 0; // width / height of the page it was made on; 0 fills any page
+    QList<QList<Placement>> more = {}; // further pages; most layouts have none
+    QList<QList<Placement>> pages() const { return QList<QList<Placement>>{tiles} + more; }
 };
 
 namespace layouts {
@@ -28,13 +30,23 @@ QPointF labelPlace(const QSize &picture, const QSize &label, const QPointF &topL
 enum class Preset { Fitted, Grid, OneLarge, TwoLarge };
 QString key(Preset p);
 
+// Several pages with so many cameras each; 0 if the key means something else.
+QString pagesKey(int perPage);
+int perPage(const QString &key);
+QList<QList<int>> chunks(const QList<int> &channels, int perPage);
+
 // Presets follow the shape of each camera and of the window. The first channels get the large places.
 QList<Placement> arrange(Preset p, const QList<int> &channels, const QHash<int, double> &shapes, const QSizeF &area);
+
+// Puts a camera into the largest place; whoever had it takes the camera's own, if it has one.
+QList<Placement> enlarge(QList<Placement> tiles, int channel);
 
 // What the live page remembers between runs.
 struct State {
     QString current = QStringLiteral("fitted"); // a preset's key, or "custom:NAME"
     QList<int> order;
+    bool follow = false, followMotion = true; // the largest place goes to the camera that sees something; see Follow
+    int turn = 0; // seconds until the next page comes by itself; 0 for never
     bool singleClear = true; // full quality when one camera fills the page; layouts are always light
     QHash<int, double> shapes;
     QHash<int, QPointF> labels; // by camera, the same in every layout; missing is top left

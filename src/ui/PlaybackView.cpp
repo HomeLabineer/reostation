@@ -1,9 +1,9 @@
 #include "PlaybackView.h"
 #include "Async.h"
+#include "Devices.h"
 #include "Layouts.h"
 #include "MpvWidget.h"
 #include "RecordingFeed.h"
-#include "Settings.h"
 #include "Theme.h"
 #include "Timeline.h"
 
@@ -44,29 +44,6 @@ struct PlaybackView::Search {
     bool cancelled = false;
 };
 
-static QString kindNames(int k)
-{
-    QStringList out;
-    if (k & Detection::Visitor) out << PlaybackView::tr("Doorbell");
-    if (k & Detection::Person) out << PlaybackView::tr("Person");
-    if (k & Detection::Vehicle) out << PlaybackView::tr("Vehicle");
-    if (k & Detection::Animal) out << PlaybackView::tr("Animal");
-    if (out.isEmpty()) out << (k & Detection::Motion ? PlaybackView::tr("Motion") : PlaybackView::tr("Other"));
-    return out.join(QStringLiteral(", "));
-}
-
-static QIcon dot(const QColor &c)
-{
-    QPixmap p(24, 24);
-    p.fill(Qt::transparent);
-    QPainter g(&p);
-    g.setRenderHint(QPainter::Antialiasing);
-    g.setBrush(c);
-    g.setPen(Qt::NoPen);
-    g.drawEllipse(6, 6, 12, 12);
-    return p;
-}
-
 PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus);
@@ -96,9 +73,20 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
         return b;
     };
     m_controls = new QWidget;
-    auto *controls = new QHBoxLayout(m_controls);
-    controls->setContentsMargins(0, 0, 0, 0);
-    controls->setSpacing(4);
+    m_controls->setMinimumWidth(1); // it folds into two rows instead
+    m_controls->installEventFilter(this);
+    auto *rows = new QGridLayout(m_controls);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(4);
+    rows->setColumnStretch(1, 1);
+    const auto part = [](QWidget *&w) {
+        w = new QWidget;
+        auto *l = new QHBoxLayout(w);
+        l->setContentsMargins(0, 0, 0, 0);
+        l->setSpacing(4);
+        return l;
+    };
+    QHBoxLayout *controls = part(m_transport), *options = part(m_options), *actions = part(m_actions);
     m_back = button(QStringLiteral("grid"), tr("Back to all chosen cameras (Esc)"), [this] { enlarge(-1); });
     controls->addWidget(m_back);
     controls->addWidget(button(QStringLiteral("previous"), tr("Previous detection (P)"), [this] { jumpEvent(-1); }));
@@ -121,7 +109,6 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     m_clock->setFont(clock);
     controls->addSpacing(8);
     controls->addWidget(m_clock);
-    controls->addStretch();
     m_speed = new QComboBox;
     m_speed->setAccessibleName(tr("Speed"));
     m_speed->setToolTip(tr("Speed"));
@@ -129,13 +116,13 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
         m_speed->addItem(QStringLiteral("%1×").arg(s), s);
     m_speed->setCurrentIndex(2);
     connect(m_speed, &QComboBox::currentIndexChanged, this, &PlaybackView::applySpeed);
-    controls->addWidget(m_speed);
+    options->addWidget(m_speed);
     m_boxButton = button(QStringLiteral("boxes"), tr("Show what the camera recognised (B)"), [this] {
         setBoxes(!m_boxes);
         emit boxesChanged(m_boxes);
     });
     m_boxButton->setCheckable(true);
-    controls->addWidget(m_boxButton);
+    options->addWidget(m_boxButton);
     m_quality = new QWidget;
     m_quality->setObjectName(QStringLiteral("segment"));
     m_quality->setAttribute(Qt::WA_StyledBackground);
@@ -156,8 +143,8 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     };
     m_fluentButton = choice(tr("Fluent"), tr("Loads faster. Clips are always saved in Clear."), false);
     m_clearButton = choice(tr("Clear"), tr("Full quality"), true);
-    controls->addWidget(m_quality);
-    controls->addWidget(button(QStringLiteral("full"), tr("Full screen (F)"), [this] { emit fullScreenRequested(); }));
+    options->addWidget(m_quality);
+    options->addWidget(button(QStringLiteral("full"), tr("Full screen (F)"), [this] { emit fullScreenRequested(); }));
     m_save = new QPushButton(tr("Save clip"));
     m_save->setIcon(theme::icon(QStringLiteral("save"), QColor(0x231500)));
     m_save->setProperty("primary", true);
@@ -175,9 +162,11 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     };
     connect(m_save, &QPushButton::clicked, this, [use] { use(&PlaybackView::saveRequested); });
     connect(m_cut, &QPushButton::clicked, this, [use] { use(&PlaybackView::cutRequested); });
-    controls->addSpacing(4);
-    controls->addWidget(m_cut);
-    controls->addWidget(m_save);
+    actions->addWidget(m_cut);
+    actions->addWidget(m_save);
+    rows->addWidget(m_transport, 0, 0);
+    rows->addWidget(m_options, 0, 2);
+    rows->addWidget(m_actions, 0, 3);
 
     m_timelineCard = new QFrame;
     m_timelineCard->setObjectName(QStringLiteral("card"));
@@ -210,7 +199,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
                                              {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}};
     for (const auto &[kind, name] : kinds) {
         auto *b = new QToolButton;
-        b->setIcon(dot(Timeline::colour(kind)));
+        b->setIcon(Timeline::dot(Timeline::colour(kind)));
         b->setText(name);
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -409,7 +398,9 @@ void PlaybackView::arrange()
 
 bool PlaybackView::eventFilter(QObject *o, QEvent *e)
 {
-    if (o == m_canvas && e->type() == QEvent::Resize)
+    if (o == m_controls && (e->type() == QEvent::Resize || e->type() == QEvent::LayoutRequest))
+        foldControls();
+    else if (o == m_canvas && e->type() == QEvent::Resize)
         arrange();
     else if (e->type() == QEvent::Enter || e->type() == QEvent::Leave || e->type() == QEvent::Resize)
         for (Pane *p : std::as_const(m_panes))
@@ -419,6 +410,22 @@ bool PlaybackView::eventFilter(QObject *o, QEvent *e)
                 updateBar(p);
             }
     return QWidget::eventFilter(o, e);
+}
+
+// One row if everything fits, else the options go below.
+void PlaybackView::foldControls()
+{
+    auto *rows = static_cast<QGridLayout *>(m_controls->layout());
+    const int need = m_transport->sizeHint().width() + m_options->sizeHint().width() + m_actions->sizeHint().width() + 3 * rows->spacing();
+    const bool fold = need > m_controls->width();
+    if (fold == m_folded)
+        return;
+    m_folded = fold;
+    rows->removeWidget(m_options);
+    if (fold)
+        rows->addWidget(m_options, 1, 0, 1, 4, Qt::AlignRight);
+    else
+        rows->addWidget(m_options, 0, 2);
 }
 
 void PlaybackView::updateBar(Pane *p)
@@ -526,7 +533,7 @@ void PlaybackView::startPane(Pane *p, const QDateTime &t)
     p->view->setCovered(false);
     p->view->setBoxes({});
     p->view->setMessage(p->view->hasPicture() ? QString() : tr("Loading…"));
-    p->view->playQueue(p->feed->start(m_ep, p->cam, t, QDateTime(m_day, QTime(23, 59, 59)), one && (m_clear || m_boxes)));
+    p->view->playQueue(p->feed->start(devices::of(p->cam.channel).ep, p->cam, t, QDateTime(m_day, QTime(23, 59, 59)), one && (m_clear || m_boxes)));
     p->view->setPaused(m_paused);
 }
 
@@ -579,6 +586,7 @@ void PlaybackView::moved(Pane *p, double seconds)
         return;
     const bool first = !p->now.isValid();
     p->now = t;
+    p->view->setTime(t);
     if (first)
         picturesFirst();
     p->movedAt = QDateTime::currentMSecsSinceEpoch();
@@ -726,7 +734,7 @@ void PlaybackView::addTool(QAction *a)
         b->setPopupMode(QToolButton::InstantPopup);
     b->setIconSize({20, 20});
     b->setFocusPolicy(Qt::TabFocus);
-    auto *bar = static_cast<QHBoxLayout *>(m_controls->layout());
+    auto *bar = static_cast<QHBoxLayout *>(m_options->layout());
     b->setProperty("tight", true);
     bar->insertWidget(bar->indexOf(m_boxButton), b);
     for (auto *x : m_controls->findChildren<QToolButton *>())
@@ -766,14 +774,11 @@ QString PlaybackView::nameOf(int channel) const
     return {};
 }
 
-void PlaybackView::setDevice(const bc::Endpoint &ep, const QList<Camera> &cams)
+void PlaybackView::setCameras(const QList<Camera> &cams)
 {
     cancelSearch();
     while (!m_panes.isEmpty())
         removePane(m_panes.first());
-    const Settings s = Settings::load();
-    m_ep = ep;
-    m_cert = s.certificate;
     m_cams = cams;
     m_shown.clear();
     m_single = -1;
@@ -886,8 +891,6 @@ void PlaybackView::lookUp()
 {
     if (m_looking || m_search || m_lookLater->isActive() || !m_day.isValid())
         return;
-    const auto ep = m_ep;
-    const auto cert = m_cert;
     const QDate day = m_day;
     const auto failed = [this](const QString &e) {
         m_looking = false;
@@ -897,7 +900,7 @@ void PlaybackView::lookUp()
     for (int ch : std::as_const(m_shown))
         if (!m_footage.contains(ch)) {
             m_looking = true;
-            runAsync(this, [=] { return NvrHttp(ep, cert).footage(ch, day); }, [=, this](const QList<Span> &s) {
+            runAsync(this, [=, d = devices::of(ch)] { return NvrHttp(d.ep, d.cert).footage(ch, day); }, [=, this](const QList<Span> &s) {
                 m_looking = false;
                 if (day == m_day) {
                     m_footage[ch] = s;
@@ -921,7 +924,7 @@ void PlaybackView::lookUp()
     for (int ch : std::as_const(m_shown))
         if (const QString key = monthKey(ch); !m_months.contains(key)) {
             m_looking = true;
-            runAsync(this, [=] { return NvrHttp(ep, cert).daysWithFootage(ch, year, month); }, [=, this](const QList<int> &days) {
+            runAsync(this, [=, d = devices::of(ch)] { return NvrHttp(d.ep, d.cert).daysWithFootage(ch, year, month); }, [=, this](const QList<int> &days) {
                 m_looking = false;
                 m_months[key] = days;
                 paintMonth();
@@ -977,7 +980,7 @@ void PlaybackView::loadDetections(const Camera &cam)
     auto search = std::make_shared<Search>();
     m_search = search;
     fillEvents();
-    const auto ep = m_ep;
+    const auto ep = devices::of(cam.channel).ep;
     const QDate day = m_day;
     runAsync(this, [=] {
         bc::Session s(ep);
@@ -1020,14 +1023,10 @@ void PlaybackView::fillEvents()
         const Detection &d = m_events[i].what;
         if (!(d.kinds & mask))
             continue;
-        int main = Detection::Motion;
-        for (int k : {Detection::Animal, Detection::Vehicle, Detection::Person, Detection::Visitor})
-            if (d.kinds & k)
-                main = k;
-        QString text = QStringLiteral("%1   %2").arg(d.start.toString(QStringLiteral("HH:mm:ss")), kindNames(d.kinds));
+        QString text = QStringLiteral("%1   %2").arg(d.start.toString(QStringLiteral("HH:mm:ss")), Timeline::names(d.kinds));
         if (m_shown.size() > 1)
             text += QStringLiteral("  ·  ") + nameOf(m_events[i].channel);
-        auto *item = new QListWidgetItem(dot(Timeline::colour(main)), text, m_list);
+        auto *item = new QListWidgetItem(Timeline::dot(Timeline::colour(Timeline::mainKind(d.kinds))), text, m_list);
         item->setData(Qt::UserRole, i);
         item->setToolTip(tr("%1, lasted %2 s").arg(nameOf(m_events[i].channel)).arg(d.start.secsTo(d.end)));
     }

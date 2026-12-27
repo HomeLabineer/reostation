@@ -13,7 +13,7 @@ class CameraList : public QWidget
     Q_OBJECT
 public:
     explicit CameraList(QWidget *parent = nullptr);
-    void setCameras(const QList<Camera> &cams);
+    void setCameras(const QList<Camera> &cams); // with the recorders' names between them, if there are several
     void setPicking(bool on);
     void setSelected(const QList<int> &channels);
     void toggle(int channel) { emit toggled(channel); }
@@ -33,6 +33,7 @@ private:
     void update(const Row &r);
     QVBoxLayout *m_box;
     QList<Row> m_rows;
+    QList<QWidget *> m_heads;
     QList<int> m_selected;
     bool m_picking = false;
 };

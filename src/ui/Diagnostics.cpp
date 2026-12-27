@@ -1,0 +1,283 @@
+#include "Diagnostics.h"
+#include "Async.h"
+#include "DeviceSettings.h"
+
+#include <QCheckBox>
+#include <QClipboard>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QLabel>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QScreen>
+#include <QStandardPaths>
+#include <QSysInfo>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <mpv/client.h>
+#include <signal.h>
+#include <unistd.h>
+
+namespace diagnostics {
+
+const char *const kIssues = "https://github.com/HomeLabineer/reoviewer/issues/new?template=bug_report.yml";
+
+static bool s_crashed = false;
+
+static QString marker()
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/running");
+}
+
+void begin()
+{
+    QFile f(marker());
+    if (f.open(QIODevice::ReadOnly)) {
+        const qint64 pid = f.readAll().trimmed().toLongLong();
+        s_crashed = pid > 0 && pid != getpid() && ::kill(pid_t(pid), 0) != 0; // still running is no crash
+        f.close();
+    }
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(QByteArray::number(qint64(getpid())));
+}
+
+void end() { QFile::remove(marker()); }
+
+static QtMessageHandler s_before = nullptr;
+
+void listen()
+{
+    s_before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &c, const QString &t) {
+        if (type != QtDebugMsg && type != QtInfoMsg)
+            logbook::add(QStringLiteral("Qt"), t);
+        if (s_before)
+            s_before(type, c, t);
+    });
+}
+
+static QString line(const QString &what, const QString &is) { return QStringLiteral("%1: %2\n").arg(what, is.isEmpty() ? QStringLiteral("unknown") : is); }
+
+QString system()
+{
+    QString out = line(QStringLiteral("ReoViewer"), QStringLiteral(REOVIEWER_VERSION) + (QFile::exists(QStringLiteral("/.flatpak-info")) ? QStringLiteral(" (Flatpak)") : QString()));
+    if (s_crashed)
+        out += line(QStringLiteral("Last run"), QStringLiteral("ended unexpectedly"));
+    out += line(QStringLiteral("System"), QStringLiteral("%1, %2 %3, %4").arg(QSysInfo::prettyProductName(), QSysInfo::kernelType(), QSysInfo::kernelVersion(), QSysInfo::currentCpuArchitecture()));
+    out += line(QStringLiteral("Desktop"), QStringLiteral("%1, %2").arg(qEnvironmentVariable("XDG_CURRENT_DESKTOP", QStringLiteral("unknown")), QGuiApplication::platformName()));
+    out += line(QStringLiteral("Qt"), QString::fromLatin1(qVersion()));
+    if (mpv_handle *m = mpv_create()) {
+        mpv_initialize(m);
+        for (const char *k : {"mpv-version", "ffmpeg-version"}) {
+            char *v = mpv_get_property_string(m, k);
+            out += line(QString::fromLatin1(k).section(u'-', 0, 0), QString::fromUtf8(v));
+            mpv_free(v);
+        }
+        mpv_terminate_destroy(m);
+    }
+    QOffscreenSurface surface;
+    surface.create();
+    QOpenGLContext gl;
+    if (gl.create() && gl.makeCurrent(&surface)) {
+        const auto s = [&](GLenum w) { return QString::fromLatin1(reinterpret_cast<const char *>(gl.functions()->glGetString(w))); };
+        out += line(QStringLiteral("Graphics"), QStringLiteral("%1, OpenGL %2").arg(s(GL_RENDERER), s(GL_VERSION)));
+        gl.doneCurrent();
+    } else {
+        out += line(QStringLiteral("Graphics"), QStringLiteral("no OpenGL"));
+    }
+    QStringList screens;
+    for (const QScreen *s : QGuiApplication::screens())
+        screens << QStringLiteral("%1 x %2 at %3%").arg(s->size().width()).arg(s->size().height()).arg(qRound(s->devicePixelRatio() * 100));
+    out += line(QStringLiteral("Screens"), screens.join(QStringLiteral(", ")));
+    out += line(QStringLiteral("Language"), QLocale().name());
+    return out;
+}
+
+Scrubber scrubber(const State &s)
+{
+    Scrubber x;
+    int n = 0;
+    for (const auto &r : s.settings.recorders) {
+        const QString number = QString::number(++n);
+        x.hide(r.host, QStringLiteral("<address %1>").arg(number));
+        x.hide(r.name, QStringLiteral("<recorder %1>").arg(number));
+        if (r.user != u"admin")
+            x.hide(r.user, QStringLiteral("<user>"));
+    }
+    for (const Device &d : ::devices::all())
+        x.secret(d.ep.password);
+    for (const Device &d : ::devices::all())
+        if (d.single) // named by its owner; a recorder without a name of its own has its model's
+            x.hide(d.name, QStringLiteral("<camera>"));
+    n = 0;
+    for (const Camera &c : s.cameras) {
+        x.hide(c.name, QStringLiteral("<camera %1>").arg(++n));
+        x.hide(c.uid, QStringLiteral("<id>"));
+    }
+    x.hide(QSysInfo::machineHostName(), QStringLiteral("<computer>"));
+    x.hide(qEnvironmentVariable("USER"), QStringLiteral("<user>"));
+    return x;
+}
+
+QString devices(const State &s)
+{
+    // Only fields that say what kind of thing it is are taken over, so names never get in.
+    QString out;
+    int n = 0;
+    for (const auto &r : s.settings.recorders) {
+        const Device d = ::devices::get(r.number);
+        const QString who = QStringLiteral("Device %1").arg(++n);
+        if (!d.valid()) {
+            out += line(who, QStringLiteral("not connected"));
+            continue;
+        }
+        try {
+            NvrHttp http(d.ep, d.cert);
+            const RecorderInfo i = http.recorder();
+            out += line(who, QStringLiteral("%1, %2, firmware %3, hardware %4").arg(d.single ? QStringLiteral("camera on its own") : QStringLiteral("recorder"), i.model, i.firmware, i.hardware));
+            QStringList disks;
+            for (const Disk &k : i.disks)
+                disks << (k.ok ? QStringLiteral("%1 GB").arg(qRound(k.totalGb)) : QStringLiteral("not in use"));
+            out += line(QStringLiteral("  Disks"), disks.isEmpty() ? QStringLiteral("none") : disks.join(QStringLiteral(", ")));
+            if (const qint64 off = qAbs(QDateTime::currentDateTime().secsTo(i.clock)); off > 5)
+                out += line(QStringLiteral("  Clock"), QStringLiteral("%1 s off").arg(off));
+            for (const Camera &c : s.cameras) {
+                if (::devices::numberOf(c.channel) != r.number)
+                    continue;
+                if (::devices::secondLens(c.channel)) {
+                    out += QStringLiteral("    with a second lens\n");
+                    continue;
+                }
+                const QString label = QStringLiteral("  Channel %1").arg(::devices::wire(c.channel) + 1);
+                if (!c.online) {
+                    out += line(label, QStringLiteral("offline"));
+                    continue;
+                }
+                try {
+                    const CameraInfo k = http.camera(c.channel);
+                    out += line(label, QStringLiteral("%1, firmware %2, %3 x %4 %5, %6 fps").arg(k.model, k.firmware).arg(k.size.width()).arg(k.size.height()).arg(k.codec).arg(k.fps));
+                } catch (const bc::Error &e) {
+                    out += line(label, QString::fromUtf8(e.what()));
+                }
+            }
+        } catch (const std::exception &e) {
+            out += line(who, QStringLiteral("doesn't answer: %1").arg(QString::fromUtf8(e.what())));
+        }
+    }
+    if (n == 0)
+        out = QStringLiteral("none set up\n");
+    for (const QString &p : s.problems)
+        out += line(QStringLiteral("Problem"), p);
+    return scrubber(s).clean(out, false);
+}
+
+QString settings(const State &s)
+{
+    const auto on = [](bool b) { return b ? QStringLiteral("on") : QStringLiteral("off"); };
+    QString out;
+    for (const QString &f : s.facts)
+        out += f + u'\n';
+    const Settings &t = s.settings;
+    out += line(QStringLiteral("Theme"), t.theme);
+    out += line(QStringLiteral("Detection boxes"), on(t.boxes));
+    out += line(QStringLiteral("Labels"), QStringLiteral("names %1, time %2").arg(on(t.names), on(t.clock)));
+    out += line(QStringLiteral("Alerts"), QStringLiteral("%1, doorbell %2, quiet hours %3").arg(on(t.alerts.on), on(t.doorbell), on(t.alerts.quiet)));
+    out += line(QStringLiteral("Tray"), on(t.tray));
+    out += line(QStringLiteral("PIN"), on(!t.pin.isEmpty()));
+    return scrubber(s).clean(out);
+}
+
+QString log(const State &s) { return scrubber(s).clean(logbook::last(200).join(u'\n')); }
+
+} // namespace diagnostics
+
+ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDialog(parent), m_state(s)
+{
+    setWindowTitle(tr("Report a problem"));
+    resize(820, 640);
+    auto *box = new QVBoxLayout(this);
+    box->setContentsMargins(20, 18, 20, 18);
+    box->setSpacing(12);
+    auto *intro = new QLabel(tr("This goes with a bug report and helps to find what is wrong. Names of cameras and recorders, addresses, serial numbers and passwords are left out. "
+                                "Nothing is sent by itself: read it, change or delete what you like, and paste it into the form on GitHub, where everyone can see it."));
+    intro->setWordWrap(true);
+    box->addWidget(intro);
+    m_text = new QPlainTextEdit;
+    m_text->setAccessibleName(tr("Report"));
+    m_text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    m_text->setLineWrapMode(QPlainTextEdit::NoWrap);
+    box->addWidget(m_text, 1);
+    m_log = new QCheckBox(tr("With what went wrong lately"));
+    m_log->setChecked(true);
+    connect(m_log, &QCheckBox::toggled, this, &ReportDialog::fill);
+    m_status = new QLabel;
+    m_status->setObjectName(QStringLiteral("muted"));
+    auto *row = new QHBoxLayout;
+    row->addWidget(m_log);
+    row->addStretch();
+    row->addWidget(m_status);
+    box->addLayout(row);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    auto *save = buttons->addButton(tr("Save to file…"), QDialogButtonBox::ActionRole);
+    save->setAutoDefault(false);
+    m_copy = buttons->addButton(tr("Copy"), QDialogButtonBox::ActionRole);
+    m_copy->setAutoDefault(false);
+    m_open = buttons->addButton(tr("Copy and open GitHub"), QDialogButtonBox::ActionRole);
+    m_open->setProperty("primary", true);
+    m_open->setToolTip(QString::fromLatin1(diagnostics::kIssues));
+    connect(m_copy, &QPushButton::clicked, this, [this] {
+        QGuiApplication::clipboard()->setText(text());
+        m_status->setText(tr("Copied"));
+    });
+    connect(m_open, &QPushButton::clicked, this, [this] {
+        QGuiApplication::clipboard()->setText(text());
+        m_status->setText(tr("Copied. Paste it into the form"));
+        QDesktopServices::openUrl(QUrl(QString::fromLatin1(diagnostics::kIssues))); // the text itself stays out of the address
+    });
+    connect(save, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getSaveFileName(this, tr("Save the report"), QDir::homePath() + QStringLiteral("/reoviewer-report.txt"));
+        if (path.isEmpty())
+            return;
+        QFile f(path);
+        const QByteArray t = text().toUtf8();
+        m_status->setText(f.open(QIODevice::WriteOnly) && f.write(t) == t.size() ? tr("Saved") : tr("Could not write %1").arg(path));
+    });
+    box->addWidget(buttons);
+    m_system = diagnostics::system();
+    m_devices = QStringLiteral("asking…\n");
+    fill();
+    m_status->setText(tr("Asking the recorder…"));
+    for (QPushButton *b : {m_copy, m_open, save})
+        b->setEnabled(false);
+    runAsync(this, [s] { return diagnostics::devices(s); }, [this, save](const QString &t) {
+        m_devices = t;
+        m_ready = true;
+        m_status->clear();
+        for (QPushButton *b : {m_copy, m_open, save})
+            b->setEnabled(true);
+        fill();
+    }, [](const QString &) {});
+}
+
+QString ReportDialog::text() const { return m_text->toPlainText(); }
+
+void ReportDialog::fill()
+{
+    QString t = m_system + QStringLiteral("\nDevices\n") + m_devices + QStringLiteral("\nSettings\n") + diagnostics::settings(m_state);
+    if (m_log->isChecked()) {
+        const QString l = diagnostics::log(m_state);
+        t += QStringLiteral("\nLog\n") + (l.isEmpty() ? QStringLiteral("nothing went wrong since it was started") : l) + u'\n';
+    }
+    m_text->setPlainText(t);
+}

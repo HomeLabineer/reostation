@@ -35,7 +35,7 @@ int main(int argc, char **argv)
         const auto cams = http.cameras();
         const QString cmd = a[1];
         if (cmd == u"cameras") {
-            out << http.model() << "\n";
+            out << http.about().model << "\n";
             for (const auto &c : cams)
                 out << c.channel << "  " << c.name << (c.online ? "" : "  (offline)") << "\n";
             return 0;
