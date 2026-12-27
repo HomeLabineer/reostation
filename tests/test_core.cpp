@@ -668,6 +668,7 @@ private slots:
         using updates::Channel;
         QCOMPARE(int(updates::channelOf("source", true)), int(Channel::Flatpak));
         QCOMPARE(int(updates::channelOf("file", true)), int(Channel::File));
+        QCOMPARE(int(updates::channelOf("file", false)), int(Channel::File)); // a .deb
         QVERIFY(updates::command(Channel::File).isEmpty());
         QCOMPARE(int(updates::channelOf("dnf", false)), int(Channel::Dnf));
         QCOMPARE(int(updates::channelOf("aur", false)), int(Channel::Package));

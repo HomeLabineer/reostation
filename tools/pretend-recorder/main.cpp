@@ -578,7 +578,7 @@ private:
                     QByteArray d;
                     d += char((n[0] & 0xe0) | 28);
                     d += char((n[0] & 31) | (at == 1 ? 0x80 : 0) | (end ? 0x40 : 0));
-                    packet(m_video, 96, last && end, time, d + n.sliced(at, qMin(most, n.size() - at)));
+                    packet(m_video, 96, last && end, time, d + n.sliced(at, qMin(most, n.size() - at)).toByteArray());
                 }
             }
             const auto piece = [&](qint64 picture) { return picture * 16000 / 1024 / m.fps; };

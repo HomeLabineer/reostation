@@ -6,11 +6,16 @@
 #include <QEvent>
 #include <QPainter>
 #include <QTextCharFormat>
+#include <QToolButton>
 
 DayCalendar::DayCalendar(QWidget *parent) : QCalendarWidget(parent)
 {
     setVerticalHeaderFormat(NoVerticalHeader);
     setHorizontalHeaderFormat(SingleLetterDayNames);
+    // The desktop's own arrows may be dark on dark.
+    for (const auto &[button, icon] : {std::pair("qt_calendar_prevmonth", "left"), std::pair("qt_calendar_nextmonth", "right")})
+        if (auto *b = findChild<QToolButton *>(QString::fromLatin1(button)))
+            b->setIcon(theme::icon(QString::fromLatin1(icon)));
     format();
 }
 

@@ -216,7 +216,7 @@ void AboutPage::show(const updates::Release &r)
     QString how;
     switch (updates::channel()) {
     case updates::Channel::Source: how = tr("You built this one from source: get the new source and build it again."); break;
-    case updates::Channel::File: how = tr("Download the new Flatpak file from its page and open it to install it."); break;
+    case updates::Channel::File: how = tr("Download the new file from its page and open it to install it."); break;
     case updates::Channel::Package: how = tr("Update it with your package manager."); break;
     default: how = tr("Update it in your software center, or with: %1").arg(command);
     }

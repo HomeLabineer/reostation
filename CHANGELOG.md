@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.0 (2026-12-27)
+
+- A .deb package for Ubuntu 26.04 and newer, and for Debian 13
+- Video is drawn correctly on computers without a graphics driver, such as virtual machines
+- The arrows in the calendars are visible on every desktop
+
 ## 0.31.0 (2026-12-27)
 
 - Camera groups: save the cameras you picked on the Events page as a group, such as "Front of house", and show only those cameras there or in live view with one click

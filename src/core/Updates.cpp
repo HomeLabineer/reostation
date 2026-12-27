@@ -82,8 +82,10 @@ Release latest()
 
 Channel channelOf(const QString &built, bool flatpak)
 {
+    if (built == u"file") // a Flatpak or a package from the releases page
+        return Channel::File;
     if (flatpak)
-        return built == u"file" ? Channel::File : Channel::Flatpak;
+        return Channel::Flatpak;
     return built == u"dnf" ? Channel::Dnf : built == u"apt" ? Channel::Apt : built == u"source" || built.isEmpty() ? Channel::Source : Channel::Package;
 }
 

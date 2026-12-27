@@ -143,7 +143,7 @@ QCalendarWidget QAbstractItemView { background: @surface; border: none; outline:
         out += m.captured(1) == u"arrow" ? QStringLiteral(":/packaging/arrow-%1.png").arg(c.dark ? QStringLiteral("dark") : QStringLiteral("light")) : map.value(m.captured(1)).name();
         at = m.capturedEnd();
     }
-    return out + QStringView(s).sliced(at);
+    return out + s.sliced(at);
 }
 
 static void apply()
