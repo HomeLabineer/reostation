@@ -1,0 +1,45 @@
+name: It works here
+description: Tell us what you use ReoStation with, so we know what's been tried
+title: "Works with: "
+labels: [works]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Models are all we need. Please leave out passwords, addresses, serial numbers and pictures from your cameras: everyone can read this.
+  - type: textarea
+    id: devices
+    attributes:
+      label: Your recorder and cameras
+      description: The model names. ReoStation shows them on the recorder's page.
+      placeholder: |
+        RLN16-410
+        4 × RLC-810A
+        Video Doorbell WiFi
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your Linux system and desktop
+      placeholder: Ubuntu 26.04, GNOME
+    validations:
+      required: true
+  - type: input
+    id: graphics
+    attributes:
+      label: Your graphics card, if you know it
+      placeholder: AMD Radeon 780M
+  - type: input
+    id: version
+    attributes:
+      label: ReoStation's version
+      description: It's on the About page.
+      placeholder: 0.38.0
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything that doesn't work, or that you like?
+      description: Small things count. If something is broken, please open a separate report for it.
