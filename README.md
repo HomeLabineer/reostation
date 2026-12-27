@@ -1,7 +1,7 @@
 <p align="center"><img src="packaging/icon-128.png" width="96" alt=""></p>
 <h1 align="center">ReoStation</h1>
 <p align="center">A native Linux app for Reolink cameras and recorders.<br><sub>Not affiliated with Reolink.</sub></p>
-<p align="center">Docs (<i>coming soon</i>) · Tutorials (<i>coming soon</i>) · <a href="../../issues">Report a problem</a></p>
+<p align="center"><a href="docs/help/README.md">Help</a> · <a href="../../issues">Report a problem</a></p>
 
 ![Demo: a courier rings the doorbell and is answered, the events of a day and a night are looked through, and a recording of the dog is trimmed](docs/images/demo.gif)
 
@@ -14,6 +14,7 @@
 - **Clips and cuts:** save a clip exactly as recorded, or trim, zoom and switch between cameras and save one finished video.
 - **Alerts:** desktop alerts for people, vehicles, animals, motion and the doorbell, with a picture. Click one to see it live or watch the recording.
 - **Settings:** change your recorder's and cameras' settings, draw detection zones and privacy masks, and lock it all with a PIN.
+- **Built-in help:** press F1 for steps and tips about the screen you're on, or search all topics. It works offline.
 
 It works with several recorders at once, and with cameras that don't have one.
 
@@ -67,7 +68,7 @@ Your password stays in your desktop's keyring, and nothing on a device changes u
 ## Help
 
 - **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues).
-- **Shortcuts and details:** [keyboard and mouse](docs/keyboard-and-mouse.md) · [all features and known limits](docs/features.md)
+- **How do I…?** Press F1 in ReoStation, or read the [help](docs/help/README.md) here. See also [all features and known limits](docs/features.md).
 - **Support the project:** *coming soon*
 - **Want to help?** See [CONTRIBUTING.md](CONTRIBUTING.md). What's new is in [CHANGELOG.md](CHANGELOG.md).
 

@@ -378,7 +378,7 @@ void RecorderPage::fill()
     add(tr("Model"), m_info.model);
     add(tr("Firmware"), m_info.firmware);
     add(tr("Hardware"), m_info.hardware);
-    add(tr("IP address"), m_ep.host);
+    add(tr("Address"), m_ep.host); // or a name
     const qint64 off = qAbs(m_clockOff);
     add(tr("Clock"), off <= 2 ? tr("Correct") : m_clockOff > 0 ? tr("%1 s ahead of this computer").arg(off) : tr("%1 s behind this computer").arg(off));
     int online = 0;

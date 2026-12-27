@@ -36,6 +36,12 @@ The long list. It will move to the docs website later.
 - Runs in the tray without loading video, and can start when you sign in. GNOME needs the AppIndicator extension for the tray.
 - Tells you when a camera or recorder goes offline and when it's back.
 
+## A screen that only shows cameras
+
+- Under Settings > ReoStation, turn on *Start ReoStation when I sign in* and *Open in full screen*. ReoStation then comes up with your last layout and keeps trying until the recorder answers.
+- `reostation --full-screen` does it once. `Esc` or `F` leaves full screen.
+- Your desktop's own power settings decide when the screen turns off.
+
 ## Settings
 
 - Names, picture, video quality, lights, detection, recording and alert hours, clock, email, FTP and network. You only see what your device offers, and ReoStation checks that each change was kept.
@@ -52,6 +58,11 @@ The long list. It will move to the docs website later.
 
 - Check for a new version by hand on the About page, or once a day. The daily check is off until you turn it on in the settings.
 - ReoStation only tells you, with the command that fits how you installed it. It never downloads or installs anything.
+
+## Help
+
+- Press `F1` or click *?* for a panel about the screen you're on. It stays open while you work and follows you to other pages.
+- The Help page has every topic and a search. The same text is in [docs/help](help/README.md).
 
 ## When something goes wrong
 
