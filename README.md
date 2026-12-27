@@ -40,6 +40,7 @@ Click a picture to see it larger.
 ## Install
 
 - **Flatpak:** *coming soon*
+- **Ubuntu 26.04 or newer, Debian 13:** .deb packages, *coming soon*
 - **From source:** five commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build)
 
 ReoStation runs on Wayland and X11. When it starts, enter your recorder's address, or let it find Reolink devices on your network.

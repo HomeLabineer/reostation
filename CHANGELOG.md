@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A .deb package for Ubuntu 26.04 and newer, and for Debian 13
+
 ## 0.28.0 (2026-12-27)
 
 - Errors are now kept in a log file, `~/.local/state/reostation/reostation.log`, so they survive a crash. It holds no passwords and stays under 2 MB. View it from the About page

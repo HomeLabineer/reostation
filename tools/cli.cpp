@@ -50,7 +50,7 @@ int main(int argc, char **argv)
         if (!found)
             throw bc::Error(QStringLiteral("No such camera"));
         if (cmd == u"days") {
-            const QDate m = QDate::fromString(a.value(3) + u"-01", Qt::ISODate);
+            const QDate m = QDate::fromString(a.value(3) + QStringLiteral("-01"), Qt::ISODate);
             for (int d : http.daysWithFootage(cam.channel, m.year(), m.month()))
                 out << d << " ";
             out << "\n";

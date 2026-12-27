@@ -28,7 +28,7 @@ cmake --install build --prefix ~/.local
 
 Then open ReoStation from your app menu, or run `reostation`.
 
-Add `-DREOSTATION_SANITIZE=ON` to the first `cmake` command for memory checks. If you package ReoStation, set `-DREOSTATION_CHANNEL=dnf`, `apt`, `file` (a Flatpak people download by hand) or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
+Add `-DREOSTATION_SANITIZE=ON` to the first `cmake` command for memory checks. If you package ReoStation, set `-DREOSTATION_CHANNEL=dnf`, `apt`, `file` (something people download by hand, such as our Flatpak and .deb) or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
 
 ## Test
 
@@ -57,6 +57,20 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `side` | A camera that sends its video sideways | Footage from `sideways.sh` |
 
 `reostation --self-test DIR TIME PART` also runs against your own recorder. It never changes settings there, and parts that would are refused. Go easy on it: many quick starts can use up a recorder's playback connections for a few minutes.
+
+## Build the .deb packages
+
+This needs Podman, on any distribution. Each release gets its own package, because their FFmpeg versions differ:
+
+```bash
+packaging/deb/build.sh ubuntu:26.04 /tmp/packages
+```
+
+```bash
+packaging/deb/build.sh debian:13 /tmp/packages
+```
+
+Install one with `sudo apt install ./` and its name. Ubuntu 24.04 and Debian 12 are too old: they have Qt 6.4.
 
 ## Build the Flatpak
 

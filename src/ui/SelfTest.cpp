@@ -1324,7 +1324,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             answer = release("v99.1.0");
             check("a newer version is found", ask().contains(QStringLiteral("ReoStation 99.1.0 is available")) && get->isVisible());
             shot(QStringLiteral("updates-new"));
-            check("the question says nothing about anyone", !last.contains(REOSTATION_VERSION) && !last.contains("Demo") && !last.contains("Linux") && last.contains("Accept-Language: en\r\n") && last.count("\r\n") < 12);
+            check("the question says nothing about anyone", !last.contains(REOSTATION_VERSION) && !last.contains("Demo") && !last.contains("Linux") && last.toLower().contains("accept-language: en\r\n") && last.count("\r\n") < 12);
             std::printf("%s", last.constData());
             answer = release("v" REOSTATION_VERSION);
             check("this one is the latest", ask().contains(QStringLiteral("latest version")) && !get->isVisible());
