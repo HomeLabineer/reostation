@@ -121,6 +121,17 @@ static void clear(QLayout *l)
     }
 }
 
+QString clockText(qint64 ahead)
+{
+    const qint64 off = qAbs(ahead);
+    const auto round = [off](int unit) { return QString::number((off + unit / 2) / unit); };
+    const QString much = off < 120 ? RecorderPage::tr("%1 seconds").arg(off)
+        : off >= 3500 && off <= 3700 ? RecorderPage::tr("about an hour") // summer time, most likely
+        : off < 7000 ? RecorderPage::tr("about %1 minutes").arg(round(60))
+        : off < 48 * 3600 ? RecorderPage::tr("about %1 hours").arg(round(3600)) : RecorderPage::tr("about %1 days").arg(round(86400));
+    return ahead > 0 ? RecorderPage::tr("%1 ahead of this computer").arg(much) : RecorderPage::tr("%1 behind this computer").arg(much);
+}
+
 static QString sizeText(double gb)
 {
     return gb >= 1000 ? RecorderPage::tr("%1 TB").arg(QLocale().toString(gb / 1000, 'f', 1)) : RecorderPage::tr("%1 GB").arg(QLocale().toString(gb, 'f', 0));
@@ -232,13 +243,11 @@ void RecorderPage::refresh(bool all)
             emit message(e);
     };
     runAsync(this, [=] {
-        const RecorderInfo r = NvrHttp(ep, cert).recorder();
-        return std::pair(r, QDateTime::currentDateTime());
-    }, [=, this](const std::pair<RecorderInfo, QDateTime> &r) {
+        return NvrHttp(ep, cert).recorder();
+    }, [=, this](const RecorderInfo &r) {
         if (request != m_request)
             return;
-        m_info = r.first;
-        m_clockOff = r.second.secsTo(m_info.clock);
+        m_info = r;
         m_loaded = true;
         fill();
         emit infoChanged();
@@ -329,8 +338,9 @@ void RecorderPage::fill()
     add(tr("Firmware"), m_info.firmware);
     add(tr("Hardware"), m_info.hardware);
     add(tr("Address"), m_ep.host); // or a name
-    const qint64 off = qAbs(m_clockOff);
-    add(tr("Clock"), off <= 2 ? tr("Correct") : m_clockOff > 0 ? tr("%1 s ahead of this computer").arg(off) : tr("%1 s behind this computer").arg(off));
+    QString clock = qAbs(m_info.ahead) <= 2 ? tr("Correct") : clockText(m_info.ahead);
+    clock[0] = clock[0].toUpper();
+    add(tr("Clock"), clock);
     int online = 0;
     for (const Camera &c : m_cams)
         online += c.online;

@@ -42,7 +42,7 @@ webPort=$((web + 2))
 rtspPort=$((rtsp + 2))
 INI
     # LATE=15 lets it start that many seconds later.
-    (sleep "${LATE:-0}"; exec "$root/build/pretend-recorder" "$footage" --answers "$root/tests/data/recorder.json" --port $((port + 1)) --web-port $((web + 1)) --rtsp-port $((rtsp + 1)) --time night </dev/null) &
+    (sleep "${LATE:-0}"; exec "$root/build/pretend-recorder" "$footage" --answers "$root/tests/data/recorder.json" --port $((port + 1)) --web-port $((web + 1)) --rtsp-port $((rtsp + 1)) ${AHEAD:+--ahead -$AHEAD} --time night </dev/null) &
     second=$!
 fi
 # CAMERA=3 starts that camera (counted from 0) once more on its own, two ports up, as if it could be asked directly.
@@ -52,8 +52,9 @@ if [ -n "${CAMERA:-}" ]; then
 fi
 # BATTERY=2 makes that camera a battery camera, OLD=1 gives the recorder firmware with outdated encryption.
 # PTZ=1 gives the last camera a motor and a second lens. SINGLE=3 is that camera without a recorder instead, with its web access still off, as new ones come.
+# AHEAD=300 makes its clock wrong by that many seconds, and a second one's the other way.
 late=0; [ "${RECORDERS:-1}" = 2 ] || late=${LATE:-0} # with a single recorder it is that one
-(sleep "$late"; exec "$root/build/pretend-recorder" "$footage" ${SINGLE:+--single $SINGLE --web-off} ${PTZ:+--ptz} ${BATTERY:+--battery $BATTERY} ${OLD:+--old --web-off} ${CLOCK:+--clock $CLOCK} ${LINGER:+--linger $LINGER} --answers "$root/tests/data/recorder.json" --port "$port" --web-port "$web" --rtsp-port "$rtsp" --time "${TIME:-day}" <&0) <&0 &
+(sleep "$late"; exec "$root/build/pretend-recorder" "$footage" ${SINGLE:+--single $SINGLE --web-off} ${PTZ:+--ptz} ${BATTERY:+--battery $BATTERY} ${OLD:+--old --web-off} ${CLOCK:+--clock $CLOCK} ${LINGER:+--linger $LINGER} ${AHEAD:+--ahead $AHEAD} --answers "$root/tests/data/recorder.json" --port "$port" --web-port "$web" --rtsp-port "$rtsp" --time "${TIME:-day}" <&0) <&0 &
 recorder=$!
 trap 'kill $recorder ${second:-} 2>/dev/null || true' EXIT INT TERM
 sleep 1

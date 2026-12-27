@@ -1802,6 +1802,27 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(failures ? 1 : 0);
             return;
         }
+        if (part == u"clock") { // AHEAD=300, alone and with RECORDERS=2: recorders that don't know what time it is
+            const bool two = devices::all().size() == 2;
+            const auto told = [&] { return w->toastShown() && w->toastText().contains(two ? QStringLiteral("clocks of") : QStringLiteral("about 5 minutes ahead")); };
+            check("a wrong clock is told", waitFor(told, 20000));
+            std::printf("      %s\n", qPrintable(w->toastText()));
+            check("with whose it is", w->toastText().contains(devices::all().first().name) && (!two || w->toastText().contains(QStringLiteral("Cabin"))));
+            shot(QStringLiteral("clock-told"));
+            int asked = 0;
+            for (const Device &d : devices::all())
+                asked = qMax(asked, NvrHttp(d.ep, d.cert).read(QStringLiteral("DemoOrder"), {{"line", "count"}}).value["clocks"].toInt());
+            check("after a single question each", asked == 1);
+            for (auto *b : w->findChildren<QPushButton *>())
+                if (b->isVisible() && b->text() == u"Open settings")
+                    b->click();
+            check("its button opens the settings of that recorder", waitFor([&] { return w->settingsPage()->isVisible() && w->settingsPage()->opened() == SettingsPage::Recorder && w->settingsPage()->ready(); }, 15000));
+            shot(QStringLiteral("clock-settings"));
+            w->showRecorder(0);
+            check("the recorder's page says it, too", waitFor([&] { return std::ranges::any_of(w->recorder()->findChildren<QLabel *>(), [](QLabel *l) { return l->text() == u"About 5 minutes ahead of this computer"; }); }, 10000));
+            check("but it isn't told twice", !waitFor([&] { return w->toastShown() && w->toastText().contains(QStringLiteral("clock")); }, 5000));
+            shot(QStringLiteral("clock-page"));
+        }
         if (part == u"guard") { // what goes wrong sooner or later
             check("this is the pretend recorder", !NvrHttp::readOnly);
             if (NvrHttp::readOnly) {

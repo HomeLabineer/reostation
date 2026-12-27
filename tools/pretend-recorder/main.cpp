@@ -65,6 +65,8 @@ public:
     int said = 0;     // messages played at the door
     bool old = false; // firmware that only knows the weak encryption
     int wrong = 0;    // sign-ins with a wrong password
+    int ahead = 0;    // seconds its clock is wrong
+    int clocks = 0;   // times someone asked for it
     QSet<int> offline;
     QString password = QStringLiteral("demo");
     std::function<bool(const QString &line)> order; // what can be typed, also as a web command
@@ -382,7 +384,7 @@ private:
                 take = s.take;
                 frame = s.frame;
                 daytime = s.time;
-                when = QDateTime::currentDateTime();
+                when = QDateTime::currentDateTime().addSecs(m_stage.ahead);
             } else {
                 if (p.part < c.recordings.size() && p.frame >= c.recordings[p.part].take.frames) {
                     ++p.part;
@@ -682,8 +684,9 @@ private:
         if (cmd == u"GetDevInfo")
             return yes({{"DevInfo", QJsonObject{{"model", m_single ? m.cams[0].model : QStringLiteral("Demo Recorder")}, {"name", m_single ? m.cams[0].name : QStringLiteral("Demo")}, {"type", m_single ? "IPC" : "NVR"}, {"firmVer", "v1.0.0"}, {"hardVer", "DEMO"}, {"channelNum", int(m.cams.size())}}}});
         if (cmd == u"GetTime") {
+            ++stage->clocks;
             QJsonObject r = m_replies["GetTime"].toObject(), v = r["value"].toObject(), t = v["Time"].toObject();
-            const QJsonObject now = time(QDateTime::currentDateTime());
+            const QJsonObject now = time(QDateTime::currentDateTime().addSecs(stage->ahead));
             for (auto i = now.begin(); i != now.end(); ++i)
                 t[i.key()] = *i;
             v["Time"] = t;
@@ -740,7 +743,7 @@ private:
         if (cmd == u"DemoOrder" && p["line"].toString().startsWith(u"password"))
             m_tokens.clear();
         if (cmd == u"DemoOrder")
-            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}}) : no("param error", -4);
+            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}, {"clocks", stage->clocks}}) : no("param error", -4);
         if (cmd == u"QuickReplyPlay") {
             ++stage->said;
             say(QStringLiteral("Camera %1 plays message %2").arg(p["channel"].toInt() + 1).arg(p["id"].toInt()));
@@ -1009,6 +1012,7 @@ int main(int argc, char **argv)
     args.addOption({QStringLiteral("ptz"), QStringLiteral("The last camera turns, zooms and has a second lens. It only says what it would do; the lens shows the first camera.")});
     args.addOption({QStringLiteral("battery"), QStringLiteral("This camera, counted from 1, says it runs on a battery."), QStringLiteral("number")});
     args.addOption({QStringLiteral("clock"), QStringLiteral("The time that live pictures say it is at the start."), QStringLiteral("time")});
+    args.addOption({QStringLiteral("ahead"), QStringLiteral("Its clock is this much ahead of the computer's."), QStringLiteral("seconds")});
     args.addOption({QStringLiteral("linger"), QStringLiteral("People stay this much longer at the end of a scene."), QStringLiteral("seconds")});
     args.addOption({QStringLiteral("old"), QStringLiteral("Offer only outdated encryption, as firmware from years ago does.")});
     args.addOption({QStringLiteral("web-off"), QStringLiteral("Start with web access and RTSP off, as new cameras do.")});
@@ -1046,6 +1050,9 @@ int main(int argc, char **argv)
             stage.uid = QStringLiteral("DEMO%1").arg(args.value(QStringLiteral("single")));
         if (const auto t = QDateTime::fromString(args.value(QStringLiteral("clock")), Qt::ISODate); t.isValid())
             stage.setClock(t);
+        stage.ahead = args.value(QStringLiteral("ahead")).toInt();
+        if (stage.ahead && !args.isSet(QStringLiteral("clock")))
+            stage.setClock(QDateTime::currentDateTime().addSecs(stage.ahead));
         stage.linger = args.value(QStringLiteral("linger")).toInt();
         stage.old = args.isSet(QStringLiteral("old"));
         web.ptz = stage.ptz = args.isSet(QStringLiteral("ptz"));

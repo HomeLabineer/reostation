@@ -226,6 +226,7 @@ MainWindow::MainWindow()
         for (const Disk &d : m_recorder->info().disks)
             if (!d.ok)
                 note(tr("The recorder isn't using disk %1").arg(d.number));
+        clockSeen(m_recorder->number(), m_recorder->info().ahead);
     });
 
     m_setupButton = new QToolButton;
@@ -1267,6 +1268,7 @@ void MainWindow::wake()
     for (RecorderCard *c : std::as_const(m_cards))
         c->run(true);
     updateWatch();
+    tellClocks();
     if (std::none_of(m_links.cbegin(), m_links.cend(), [](const Link &l) { return l.ready; })) {
         m_settings.recorders.isEmpty() ? askForDevice({}, {}) : settle(false);
         return;
@@ -2270,6 +2272,8 @@ void MainWindow::gather()
             c.name += QStringLiteral(" (%1)").arg(d.single ? d.ep.host : d.name);
 }
 
+static QString addressOf(const Device &d) { return QStringLiteral("%1:%2").arg(d.ep.host).arg(d.ep.port); }
+
 // Shows what the recorders in reach have.
 void MainWindow::apply()
 {
@@ -2294,6 +2298,7 @@ void MainWindow::apply()
             m_applied << i.key();
     m_presence->start(presenceMs);
     const auto all = devices::all();
+    const int shown = all.isEmpty() || devices::get(m_recorder->number()).valid() ? m_recorder->number() : all.first().number;
     m_section->setVisible(all.size() < 2); // their names are headings enough
     for (RecorderCard *c : std::as_const(m_cards)) {
         c->run(false); // before the new ones ask
@@ -2325,6 +2330,25 @@ void MainWindow::apply()
     m_able.clear();
     m_alertSettings->setCameras(firstLenses(m_cams), {});
     tellLabels(0, 0, -1);
+    QList<Device> clocks; // the page about the recorder asks for that of the first one anyway
+    for (const Device &d : all)
+        if (const QString at = addressOf(d); d.number != shown && !m_clocksAsked.contains(at)) {
+            m_clocksAsked << at;
+            clocks << d;
+        }
+    if (!clocks.isEmpty())
+        runAsync(this, [clocks] {
+            QHash<int, qint64> ahead;
+            for (const Device &d : clocks)
+                try {
+                    ahead[d.number] = NvrHttp(d.ep, d.cert).ahead();
+                } catch (const bc::Error &) { // then its page says so, once opened
+                }
+            return ahead;
+        }, [this](const QHash<int, qint64> &ahead) {
+            for (auto i = ahead.begin(); i != ahead.end(); ++i)
+                clockSeen(i.key(), *i);
+        }, [](const QString &) {});
     runAsync(this, [all] {
         QHash<int, int> able;
         for (const Device &d : all)
@@ -2344,7 +2368,7 @@ void MainWindow::apply()
         readLabels();
     }, [](const QString &) {});
     if (!all.isEmpty())
-        m_recorder->setDevice(devices::get(m_recorder->number()).valid() ? devices::get(m_recorder->number()) : all.first(), firstLenses(m_cams));
+        m_recorder->setDevice(devices::get(shown), firstLenses(m_cams));
     m_live->setCameras(m_cams);
     m_playback->setCameras(m_cams);
     m_events->setCameras(firstLenses(m_cams));
@@ -2363,6 +2387,40 @@ void MainWindow::apply()
     m_shown = true;
     if (!m_toastRun)
         m_toast->hide();
+}
+
+// Its times are shown as they come, so what happened "now" would be found at another time.
+void MainWindow::clockSeen(int number, qint64 ahead)
+{
+    const Device d = devices::get(number);
+    if (qAbs(ahead) <= 30 || !d.valid() || m_clocksTold.contains(addressOf(d)))
+        return;
+    m_clocksTold << addressOf(d);
+    m_clocks[number] = ahead;
+    tellClocks();
+}
+
+void MainWindow::tellClocks()
+{
+    m_clocks.removeIf([](const auto &i) { return !devices::get(i.key()).valid(); });
+    if (m_clocks.isEmpty() || m_resting)
+        return;
+    if (m_toast->isVisible()) { // after what is there to read now
+        QTimer::singleShot(1000, this, &MainWindow::tellClocks);
+        return;
+    }
+    const auto off = std::exchange(m_clocks, {});
+    QStringList names;
+    for (auto i = off.begin(); i != off.end(); ++i)
+        names << devices::get(i.key()).name;
+    names.sort();
+    note(names.size() == 1 ? tr("The clock of %1 is %2, so times may not match. Check it in Settings, under Clock.").arg(names.first(), clockText(*off.begin()))
+                           : tr("The clocks of %1 don't match this computer, so times may be off. Check them in Settings, under Clock.").arg(names.join(QStringLiteral(", "))),
+         tr("Open settings"), [this, number = off.begin().key()] {
+             showSettings();
+             if (m_pages->currentWidget() == m_setup)
+                 m_setup->open(SettingsPage::recorder(number));
+         });
 }
 
 void MainWindow::setGroups(const QList<CameraGroup> &all)

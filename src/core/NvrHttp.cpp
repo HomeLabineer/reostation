@@ -18,6 +18,7 @@
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QTimer>
+#include <QTimeZone>
 #include <QUrlQuery>
 #include <utility>
 
@@ -274,6 +275,27 @@ void NvrHttp::openWeb(const bc::Endpoint &ep)
     s.request(36, -1, "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<HttpsPort version=\"1.1\">\n<enable>1</enable>\n</HttpsPort>\n</body>");
 }
 
+qint64 secondsAhead(const QDate &date, const QTime &time, const QDateTime &asked, const QDateTime &answered)
+{
+    // All read as if there were no time zones, or an hour that this one skips would move.
+    const auto shown = [](const QDateTime &t) { return QDateTime(t.date(), t.time(), QTimeZone::UTC); };
+    const QDateTime there(date, time, QTimeZone::UTC);
+    if (!there.isValid())
+        return 0;
+    const qint64 a = shown(asked).secsTo(there), b = shown(answered).secsTo(there);
+    return a < 0 && b < 0 ? qMax(a, b) : a > 0 && b > 0 ? qMin(a, b) : 0;
+}
+
+qint64 NvrHttp::ahead()
+{
+    if (m_token.isEmpty())
+        login(); // so that its time doesn't count
+    const QDateTime asked = QDateTime::currentDateTime();
+    const auto t = get(call(QStringLiteral("GetTime"), {}), {"Time"});
+    return secondsAhead(QDate(get(t, {"year"}).toInt(), get(t, {"mon"}).toInt(), get(t, {"day"}).toInt()),
+                        QTime(get(t, {"hour"}).toInt(), get(t, {"min"}).toInt(), get(t, {"sec"}).toInt()), asked, QDateTime::currentDateTime());
+}
+
 RecorderInfo NvrHttp::recorder()
 {
     RecorderInfo r;
@@ -281,9 +303,7 @@ RecorderInfo NvrHttp::recorder()
     r.model = get(d, {"model"}).toString();
     r.firmware = get(d, {"firmVer"}).toString();
     r.hardware = get(d, {"hardVer"}).toString();
-    const auto t = get(call(QStringLiteral("GetTime"), {}), {"Time"});
-    r.clock = QDateTime(QDate(get(t, {"year"}).toInt(), get(t, {"mon"}).toInt(), get(t, {"day"}).toInt()),
-                        QTime(get(t, {"hour"}).toInt(), get(t, {"min"}).toInt(), get(t, {"sec"}).toInt()));
+    r.ahead = ahead();
     QJsonArray disks;
     try {
         disks = get(call(QStringLiteral("GetHddInfo"), {}), {"HddInfo"}).toArray();

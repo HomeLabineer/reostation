@@ -35,9 +35,13 @@ struct Disk {
     bool ok = false; // formatted and in use
 };
 
+// By how many seconds the time a device shows is ahead of what this computer showed between asking and the answer.
+// As someone reads them off: a device set to another time zone is off, too, since its times are shown as they come.
+qint64 secondsAhead(const QDate &date, const QTime &time, const QDateTime &asked, const QDateTime &answered);
+
 struct RecorderInfo {
     QString model, firmware, hardware;
-    QDateTime clock; // the recorder's own idea of the time
+    qint64 ahead = 0; // seconds its clock is ahead of this computer's
     QList<Disk> disks;
 };
 
@@ -70,6 +74,7 @@ public:
     // Switches the web API on, over the native protocol. New cameras come with it off.
     static void openWeb(const bc::Endpoint &ep);
     RecorderInfo recorder();
+    qint64 ahead(); // of its clock, see RecorderInfo
     CameraInfo camera(int channel);
     QList<Camera> cameras(); // a second lens comes right after its camera
     QList<int> daysWithFootage(int channel, int year, int month);

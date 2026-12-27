@@ -13,6 +13,8 @@
 class QGridLayout;
 class QVBoxLayout;
 
+QString clockText(qint64 ahead); // how a device's clock compares with this computer's
+
 struct RecorderLoad {
     int cpu = -1;            // percent
     double networkMb = -1;   // megabytes a second
@@ -86,7 +88,6 @@ private:
     QDate m_oldest;
     int m_device = 0; // counts connections, so late answers about another recorder are dropped
     bool m_walking = false;
-    qint64 m_clockOff = 0; // seconds the recorder is ahead of this computer
     bool m_loaded = false;
     int m_request = 0;
     QLabel *m_model, *m_cpu, *m_network, *m_storage, *m_storageNote;

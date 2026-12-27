@@ -1270,6 +1270,22 @@ private slots:
         QCOMPARE(list[0].kinds, int(Detection::Motion | Detection::Person));
         QCOMPARE(list[0].start, QDateTime(QDate(2025, 3, 9), QTime(14, 5, 39)));
     }
+
+    void clocksAreComparedAsShown()
+    {
+        const QDate day(2026, 3, 8); // summer time begins in New York: 2:30 doesn't exist there
+        const auto at = [&](int h, int m, int s) { return QDateTime(day, QTime(h, m, s)); };
+        QCOMPARE(secondsAhead(day, QTime(1, 0, 2), at(1, 0, 0), at(1, 0, 4)), 0); // while waiting for the answer
+        QCOMPARE(secondsAhead(day, QTime(1, 0, 45), at(1, 0, 0), at(1, 0, 4)), 41);
+        QCOMPARE(secondsAhead(day, QTime(0, 59, 0), at(1, 0, 0), at(1, 0, 4)), -60);
+        QCOMPARE(secondsAhead(day, QTime(2, 30, 0), at(1, 30, 0), at(1, 30, 0)), 3600);
+        QCOMPARE(secondsAhead(day.addDays(-1), QTime(23, 59, 50), at(0, 0, 10), at(0, 0, 10)), -20);
+        QCOMPARE(secondsAhead(QDate(), QTime(), at(1, 0, 0), at(1, 0, 0)), 0); // it didn't say
+        // From a device in another time zone the times are off by hours, though both clocks are right.
+        const QDateTime now(day, QTime(18, 0), QTimeZone::UTC), there = now.toOffsetFromUtc(-5 * 3600);
+        const QDateTime here = now.toLocalTime();
+        QCOMPARE(secondsAhead(there.date(), there.time(), here, here), qint64(-5 * 3600 - here.offsetFromUtc()));
+    }
 };
 QTEST_GUILESS_MAIN(TestCore)
 #include "test_core.moc"
