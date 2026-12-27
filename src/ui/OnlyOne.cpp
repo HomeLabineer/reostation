@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "OnlyOne.h"
 
 #include <QCryptographicHash>
@@ -7,7 +9,10 @@
 QString OnlyOne::name()
 {
     const QByteArray settings = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation).toUtf8();
-    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/reoviewer-")
+    // In a Flatpak only this folder is the same for every start.
+    const QString id = qEnvironmentVariable("FLATPAK_ID");
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + (id.isEmpty() ? QString() : QStringLiteral("/app/") + id)
+        + QStringLiteral("/reoviewer-")
         + QString::fromLatin1(QCryptographicHash::hash(settings, QCryptographicHash::Sha256).toHex().left(10));
 }
 

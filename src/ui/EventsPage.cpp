@@ -1,4 +1,7 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "EventsPage.h"
+#include "DayCalendar.h"
 #include "Async.h"
 #include "Devices.h"
 #include "MpvWidget.h"
@@ -6,7 +9,6 @@
 #include "Theme.h"
 #include "Timeline.h"
 
-#include <QCalendarWidget>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QHBoxLayout>
@@ -149,13 +151,20 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     m_dayButton->setMinimumWidth(110);
     auto *menu = new QMenu(this);
     auto *holder = new QWidgetAction(menu);
-    m_calendar = new QCalendarWidget;
-    m_calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
-    m_calendar->setHorizontalHeaderFormat(QCalendarWidget::SingleLetterDayNames);
+    m_calendar = new DayCalendar;
     m_calendar->setMinimumWidth(300);
     holder->setDefaultWidget(m_calendar);
     menu->addAction(holder);
     m_dayButton->setMenu(menu);
+    connect(m_calendar, &QCalendarWidget::currentPageChanged, this, [this] {
+        m_monthWanted |= m_calendar->isVisible(); // and not just because of another day
+        markDays();
+    });
+    connect(menu, &QMenu::aboutToShow, this, [this] {
+        m_monthFailed.clear();
+        m_monthWanted = true;
+        markDays();
+    });
     connect(m_calendar, &QCalendarWidget::clicked, this, [this, menu](const QDate &d) {
         menu->hide();
         setDay(d);
@@ -348,6 +357,8 @@ void EventsPage::setCameras(const QList<Camera> &cams)
     m_cams = cams;
     m_found.clear();
     m_foundAt.clear();
+    m_months.clear();
+    m_monthFailed.clear();
     // Other recorders have other pictures; their addresses aren't for others to read.
     QByteArray where;
     for (const Device &d : devices::all())
@@ -433,6 +444,52 @@ void EventsPage::choose(const QSet<int> &channels)
     fill();
     next(); // their events first, if they are not there yet
     emit cameraChanged();
+}
+
+QString EventsPage::monthKey(int channel) const
+{
+    const QDate today = QDate::currentDate();
+    const int y = m_calendar->yearShown(), m = m_calendar->monthShown();
+    const bool growing = today.year() == y && today.month() == m;
+    return QStringLiteral("%1 %2 %3 %4").arg(channel).arg(y).arg(m).arg(growing ? today.day() : 0);
+}
+
+void EventsPage::markDays()
+{
+    QSet<int> days;
+    int missing = -1;
+    bool complete = !m_cams.isEmpty();
+    for (const Camera &c : std::as_const(m_cams)) {
+        if (!shows(c.channel))
+            continue;
+        const QString key = monthKey(c.channel);
+        const auto known = m_months.constFind(key);
+        if (known != m_months.constEnd()) {
+            for (int d : *known)
+                days << d;
+            continue;
+        }
+        complete = false;
+        if (missing < 0 && c.online && !m_monthFailed.contains(key))
+            missing = c.channel;
+    }
+    m_calendar->setRecorded(days, complete);
+    if (missing < 0)
+        m_monthWanted = false;
+    if (m_monthBusy || !m_monthWanted)
+        return;
+    m_monthBusy = true;
+    const int year = m_calendar->yearShown(), month = m_calendar->monthShown();
+    runAsync(this, [=, d = devices::of(missing)] { return NvrHttp(d.ep, d.cert).daysWithFootage(missing, year, month); },
+             [this, key = monthKey(missing)](const QList<int> &found) {
+        m_monthBusy = false;
+        m_months[key] = found;
+        markDays();
+    }, [this, key = monthKey(missing)](const QString &) { // it is in the log; the calendar works without
+        m_monthBusy = false;
+        m_monthFailed << key;
+        markDays();
+    });
 }
 
 void EventsPage::toggleCamera(int channel)

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The part of the settings about alerts: on or off, for which cameras and what, and when not.
 #pragma once
 #include "Alerts.h"

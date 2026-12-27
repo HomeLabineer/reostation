@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "Alerts.h"
 #include "Care.h"
 #include "Deter.h"
@@ -631,6 +633,8 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(bc::Error, updates::read("[]"));
         using updates::Channel;
         QCOMPARE(int(updates::channelOf("source", true)), int(Channel::Flatpak));
+        QCOMPARE(int(updates::channelOf("file", true)), int(Channel::File));
+        QVERIFY(updates::command(Channel::File).isEmpty());
         QCOMPARE(int(updates::channelOf("dnf", false)), int(Channel::Dnf));
         QCOMPARE(int(updates::channelOf("aur", false)), int(Channel::Package));
         QVERIFY(updates::command(Channel::Source).isEmpty());

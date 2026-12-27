@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "MainWindow.h"
 #include "AboutPage.h"
 #include "AlertSettings.h"
@@ -1234,8 +1236,23 @@ void MainWindow::startHidden()
 
 void MainWindow::setAutostart(bool on)
 {
+    if (autostart::sandboxed()) {
+        m_autoBox->setEnabled(false); // until the desktop has answered
+        new AutostartRequest(on, this, [this, on](bool ok) {
+            m_autoBox->setEnabled(true);
+            if (!ok)
+                note(on ? tr("Your desktop didn't allow ReoViewer to start when you sign in") : tr("Your desktop didn't turn this off. Try its own autostart settings."));
+            autostartChanged(on);
+        });
+        return;
+    }
     if (!autostart::set(on))
         note(tr("Couldn't save %1. Check your free disk space and folder permissions.").arg(autostart::path()));
+    autostartChanged(on);
+}
+
+void MainWindow::autostartChanged(bool on)
+{
     m_autoBox->setChecked(autostart::on());
     if (on && autostart::on() && !m_settings.tray) {
         setTray(true);

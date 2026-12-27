@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "AlertSettings.h"
 #include "CutLanes.h"
 #include "OnlyOne.h"

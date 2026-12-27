@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // One ReoViewer for each person and set of settings: starting it again shows the window that is there.
 #pragma once
 #include <QLocalServer>

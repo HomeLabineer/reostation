@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // A video surface drawn by libmpv into Qt's own OpenGL context.
 #pragma once
 #include "Boxes.h"

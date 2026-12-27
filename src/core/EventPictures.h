@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Pictures of a detection, taken from its recording: where it begins, when the camera saw best
 // what it recognised, where it ends, and one for every second. Blocking; use a worker thread.
 #pragma once

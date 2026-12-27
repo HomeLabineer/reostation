@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Films everything and turns it into what the pretend recorder serves: make.py [--scale .5] [--only-film]
 
 Everything lands in footage/ (not in git). What is there already is not filmed again.

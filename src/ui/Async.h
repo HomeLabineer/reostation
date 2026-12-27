@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Runs blocking work off the interface thread and brings the result back.
 #pragma once
 #include <QCoreApplication>

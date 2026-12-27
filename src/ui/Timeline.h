@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // A day of footage and detections: click to go there, wheel to zoom, Shift+drag to pick a range.
 #pragma once
 #include "Recordings.h"

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The cut on a time axis: a lane with a filmstrip for each camera. What was removed is folded away.
 #pragma once
 #include "Edit.h"

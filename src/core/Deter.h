@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Light, siren and recorded messages of a camera, at once and by hand. Goes through NvrHttp and blocks.
 #pragma once
 #include "NvrHttp.h"

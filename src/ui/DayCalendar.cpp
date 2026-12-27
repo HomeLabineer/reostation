@@ -1,0 +1,62 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "DayCalendar.h"
+#include "Theme.h"
+
+#include <QEvent>
+#include <QPainter>
+#include <QTextCharFormat>
+
+DayCalendar::DayCalendar(QWidget *parent) : QCalendarWidget(parent)
+{
+    setVerticalHeaderFormat(NoVerticalHeader);
+    setHorizontalHeaderFormat(SingleLetterDayNames);
+    format();
+}
+
+void DayCalendar::setRecorded(const QSet<int> &days, bool complete)
+{
+    m_days = days;
+    m_complete = complete;
+    m_year = yearShown();
+    m_month = monthShown();
+    format();
+}
+
+void DayCalendar::format()
+{
+    QTextCharFormat plain, none; // weekends would be red
+    plain.setForeground(theme::now().text);
+    QColor faint = theme::now().muted;
+    faint.setAlphaF(0.55f);
+    none.setForeground(faint);
+    for (auto d : {Qt::Saturday, Qt::Sunday})
+        setWeekdayTextFormat(d, plain);
+    setDateTextFormat({}, {}); // forgets the month before
+    if (m_complete)
+        for (QDate d(m_year, m_month, 1); d.isValid() && d.month() == m_month; d = d.addDays(1))
+            if (!m_days.contains(d.day()))
+                setDateTextFormat(d, none);
+    updateCells();
+}
+
+void DayCalendar::paintCell(QPainter *p, const QRect &r, QDate day) const
+{
+    QCalendarWidget::paintCell(p, r, day);
+    if (day.year() != m_year || day.month() != m_month || !m_days.contains(day.day()))
+        return;
+    const auto &c = theme::now();
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setPen(Qt::NoPen);
+    p->setBrush(day == selectedDate() ? c.onAccent : c.accent);
+    p->drawEllipse(QPointF(r.center().x() + 0.5, r.bottom() - 2.5), 2, 2);
+    p->restore();
+}
+
+void DayCalendar::changeEvent(QEvent *e)
+{
+    QCalendarWidget::changeEvent(e);
+    if (e->type() == QEvent::PaletteChange)
+        format();
+}

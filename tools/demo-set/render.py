@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Films the world: blender -b --factory-startup -P render.py -- OUT CAMERA [--event delivery] [--time night] [--weather rain] [--frames 0-149]
 
 Then finish.py turns the pictures into what the camera would have recorded.

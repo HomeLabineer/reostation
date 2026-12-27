@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // What this is, where to find it, and whose work it stands on.
 #pragma once
 #include "Updates.h"
@@ -22,7 +24,7 @@ signals:
     void checked();
 
 private:
-    void showLicences();
+    void showText(const QString &title, const QString &file);
     QLabel *m_update, *m_daily;
     QPushButton *m_check, *m_get, *m_copy;
     updates::Release m_found;

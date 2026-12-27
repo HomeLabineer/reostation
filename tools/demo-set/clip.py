@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Turns what `--self-test DIR TIME demo` filmed into the README's short clip: clip.py DIR OUT.gif [seconds to skip]
 Adds the pointer, a ring where it clicks, and a caption below the window. Needs Pillow and FFmpeg."""
 import subprocess
@@ -41,7 +43,17 @@ for i, (_, x, y, pressed, says) in enumerate(rows):
     d.text((WIDE / 2, high + BAND / 2 + 1), says, font=font, fill=(235, 238, 243), anchor='mm')
     page.save(work / f'{n:04d}.png')
     n += 1
-last = str(FPS * 1.5 / FPS)  # hold the end for a moment before it starts over
-subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', str(FPS), '-i', work / '%04d.png', '-filter_complex',
-                f'tpad=stop_mode=clone:stop_duration={last},split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle', out], check=True)
-print(f'{n / FPS + 1.5:.1f} s, {out.stat().st_size / 1e6:.1f} MB')
+hold = 1.5  # seconds that the end stays before it starts over
+frames = ['-framerate', str(FPS), '-i', work / '%04d.png']
+# So much grass and sky leaves no room for the colours of the app's marks, so those get a place of their own.
+MARKS = [(0x3f, 0x9a, 0x5b), (0xe0, 0x5a, 0x33), (0x2f, 0x7f, 0xd1), (0x9a, 0x5b, 0xc4), (0x55, 0xb9, 0x81), (0xf2, 0xa8, 0x3b)]
+palette = work / 'palette.png'
+subprocess.run(['ffmpeg', '-v', 'error', '-y', *frames, '-vf', f'palettegen=max_colors={256 - len(MARKS)}:reserve_transparent=0', palette], check=True)
+p = Image.open(palette).convert('RGB')
+for k, mark in enumerate(MARKS):
+    at = 255 - k
+    p.putpixel((at % 16, at // 16), mark)
+p.save(palette)
+subprocess.run(['ffmpeg', '-v', 'error', '-y', *frames, '-i', palette, '-filter_complex',
+                f'[0]tpad=stop_mode=clone:stop_duration={hold}[a];[a][1]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle', out], check=True)
+print(f'{n / FPS + hold:.1f} s, {out.stat().st_size / 1e6:.1f} MB')

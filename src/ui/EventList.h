@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Detections as rows with three pictures each; a row opens up to show one for every few seconds.
 // Painted rather than made of widgets, since there can be thousands in a day.
 #pragma once

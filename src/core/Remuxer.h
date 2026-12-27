@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Repackages frames without re-encoding: MPEG-TS for playback, MP4 for saved clips.
 #pragma once
 #include "MediaParser.h"

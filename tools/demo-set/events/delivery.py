@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Someone brings a parcel: 10 seconds, seen by the doorbell, the driveway and the front."""
 import math
 

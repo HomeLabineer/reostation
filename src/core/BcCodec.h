@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Framing and encryption of Reolink's native ("Baichuan") protocol, TCP 9000.
 #pragma once
 #include <QByteArray>

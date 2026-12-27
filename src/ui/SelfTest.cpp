@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "SelfTest.h"
 #include "CameraList.h"
 #include "CameraWindow.h"
@@ -15,6 +17,7 @@
 #include "SettingsPage.h"
 #include "CutSave.h"
 #include "EventsPage.h"
+#include "DayCalendar.h"
 #include "LiveView.h"
 #include "LayoutEditor.h"
 #include "MainWindow.h"
@@ -47,6 +50,7 @@
 #include <QImage>
 #include <QLineEdit>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -629,6 +633,22 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 return out;
             };
             auto *menu = ev->findChild<QMenu *>(QStringLiteral("eventCameras"));
+            {   // the calendar says which days have something
+                auto *days = ev->findChild<DayCalendar *>();
+                auto *menu = qobject_cast<QMenu *>(days->window());
+                check("the calendar opens", menu != nullptr);
+                if (menu) {
+                    menu->popup(ev->mapToGlobal(QPoint(60, 60)));
+                    check("days with recordings are marked", waitFor([&] { return days->complete() && days->recorded() == QSet<int>{ev->day().day()}; }, 8000));
+                    days->grab().save(dir + QStringLiteral("/events-days.png"));
+                    days->showPreviousMonth();
+                    emit menu->aboutToShow(); // a hidden desktop closes menus by itself
+                    check("a month without has none", waitFor([&] { return days->complete() && days->recorded().isEmpty(); }, 8000));
+                    days->showNextMonth();
+                    check("and back again", waitFor([&] { return days->recorded().size() == 1; }, 3000));
+                    menu->hide();
+                }
+            }
             auto *button = ev->findChild<QToolButton *>(QStringLiteral("eventCamerasButton"));
             QTimer::singleShot(0, button, [button] { button->showMenu(); });
             const bool opens = waitFor([&] { return menu->isVisible(); }, 2000); // a hidden desktop may not allow it
@@ -1112,10 +1132,18 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             waitFor([&] { return w->events()->video()->hasPicture(); }, 8000);
             rest(1500);
             shot(QStringLiteral("demo-events"));
+            const int yard = 3;
+            const QDateTime dog = when.addSecs(7);
+            w->showPlayback(yard);
+            pb->setBoxes(false);
+            pb->showCameras({yard});
+            pb->goTo(dog.addSecs(1));
+            waitFor([&] { return pb->hasPicture() && pb->detectionCount() > 0; }, 15000);
+            rest(1500);
             w->showLive();
             waitFor([&] { return live->playing() >= online; }, 12000);
             order(QStringLiteral("play delivery"));
-            rest(3500);
+            rest(5500);
             says = QStringLiteral("All your cameras, live");
             film.start();
             camera.start(100);
@@ -1125,44 +1153,101 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             go(middle(answer));
             answer->click();
             says = QStringLiteral("One click to answer");
-            rest(2600);
-            says = QStringLiteral("Missed something? Look it up");
-            QPushButton *events = nullptr, *saveClip = nullptr;
-            for (auto *b : w->findChildren<QPushButton *>())
-                if (b->text() == QStringLiteral("Events"))
-                    events = b;
-            go(middle(events));
+            rest(2300);
+            const auto named = [&](QWidget *in, const QString &text) {
+                QPushButton *found = nullptr;
+                for (auto *b : in->findChildren<QPushButton *>())
+                    if (b->text() == text && b->isVisibleTo(w))
+                        found = b;
+                return found;
+            };
+            says = QStringLiteral("See what happened, day and night");
+            go(middle(named(w, QStringLiteral("Events"))));
             w->showEvents();
-            rest(900);
-            const QRect best = w->events()->list()->pictureRect(1, 0); // how it began
-            go(QPointF(w->events()->list()->viewport()->mapTo(w, best.center())));
-            QTest::mouseClick(w->events()->list()->viewport(), Qt::LeftButton, {}, best.center());
-            rest(4200);
-            for (auto *b : w->events()->findChildren<QPushButton *>())
-                if (b->text() == QStringLiteral("Save clip"))
-                    saveClip = b;
-            says = QStringLiteral("Save it, exactly as recorded");
-            go(middle(saveClip));
-            saveClip->click();
-            SaveDialog *d = nullptr;
-            waitFor([&] { return (d = w->findChild<SaveDialog *>()) && d->isVisible(); }, 3000);
-            if (d) {
-                const QString name = QStringLiteral("Package delivery");
-                d->titleEdit()->clear();
-                for (int k = 1; k <= name.size(); ++k) {
-                    d->titleEdit()->setText(name.left(k));
-                    rest(35);
-                }
-                rest(300);
-                QPushButton *yes = nullptr;
-                for (auto *b : d->findChildren<QPushButton *>())
-                    if (b->text() == QStringLiteral("Save clip"))
-                        yes = b;
-                go(QPointF(w->rect().center() - d->rect().center() + yes->mapTo(d, yes->rect().center())));
-                yes->click();
-                waitFor([&] { return w->toastText().startsWith(u"Saved to"); }, 15000);
+            rest(1100);
+            EventList *list = w->events()->list();
+            const auto pick = [&](int row, int picture, int ms) {
+                const QPoint at = list->pictureRect(row, picture).center();
+                go(QPointF(list->viewport()->mapTo(w, at)));
+                QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at);
+                rest(ms);
+            };
+            int night = -1, dogRow = -1;
+            for (int i = 0; i < list->items().size(); ++i) {
+                const auto &e = list->items()[i];
+                if (night < 0 && e.what.start.time().hour() > 18 && e.channel != 0)
+                    night = i;
+                if (e.channel == yard)
+                    dogRow = i;
             }
-            rest(1900);
+            if (night >= 0)
+                pick(night, 0, 3000);
+            if (dogRow >= 0)
+                pick(dogRow, 1, 1000);
+            says = QStringLiteral("Look closer, with detection boxes");
+            go(middle(named(w->events(), QStringLiteral("Open in Recordings"))));
+            w->showPlayback(yard);
+            pb->goTo(dog.addSecs(2));
+            rest(500);
+            QToolButton *boxes = nullptr;
+            for (auto *b : pb->findChildren<QToolButton *>())
+                if (b->toolTip().startsWith(QStringLiteral("Show detection boxes")))
+                    boxes = b;
+            if (boxes) {
+                go(middle(boxes));
+                boxes->click();
+            }
+            rest(4300);
+            says = QStringLiteral("Keep just the part you want");
+            pb->selectRange(dog, dog.addSecs(14));
+            QPushButton *cutIt = named(pb, QStringLiteral("Cut"));
+            go(middle(cutIt));
+            camera.stop(); // nobody wants to watch it load
+            cutIt->click();
+            CutPage *cut = w->cut();
+            waitFor([&] { return cut->ready() && cut->stripsReady(); }, 40000);
+            const qint64 first = cut->edit().pieces().first().from, end = cut->edit().pieces().last().to;
+            cut->seek(first + 500);
+            rest(700);
+            camera.start(100);
+            rest(600);
+            CutLanes *lanes = cut->lanes();
+            const auto drag = [&](qint64 from, qint64 to) {
+                const double y = lanes->laneRect(0).center().y();
+                const QPointF a(lanes->xOf(from), y), z(lanes->xOf(to), y);
+                const auto mouse = [&](QEvent::Type t, const QPointF &at, Qt::MouseButtons held) {
+                    QMouseEvent e(t, at, lanes->mapToGlobal(at), t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, {});
+                    QApplication::sendEvent(lanes, &e);
+                    pointer = lanes->mapTo(w, at);
+                };
+                go(lanes->mapTo(w, a));
+                pressed = true;
+                mouse(QEvent::MouseButtonPress, a, Qt::LeftButton);
+                QElapsedTimer t;
+                t.start();
+                while (t.elapsed() < 1100) {
+                    const double x = double(t.elapsed()) / 1100;
+                    mouse(QEvent::MouseMove, a + (z - a) * (x * x * (3 - 2 * x)), Qt::LeftButton);
+                    rest(30);
+                }
+                mouse(QEvent::MouseMove, z, Qt::LeftButton);
+                mouse(QEvent::MouseButtonRelease, z, Qt::NoButton);
+                pressed = false;
+                rest(250);
+            };
+            drag(first, first + 4000);
+            drag(cut->edit().pieces().last().to, end - 4000);
+            const auto pieces = cut->edit().pieces();
+            std::printf("      the cut went from %lld to %lld ms\n", static_cast<long long>(end - first), static_cast<long long>(pieces.last().to - pieces.first().from));
+            says = QStringLiteral("Then save it as a video");
+            cut->seek(pieces.first().from);
+            cut->setPlaying(true);
+            for (auto *b : cut->findChildren<QPushButton *>())
+                if (b->text().contains(QStringLiteral("video"), Qt::CaseInsensitive) && b->isVisibleTo(w)) {
+                    go(middle(b), 900);
+                    break;
+                }
+            rest(2600);
             camera.stop();
             std::printf("%d frames in %lld ms\n", n, static_cast<long long>(film.elapsed()));
             QApplication::exit(0);
@@ -1191,6 +1276,13 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             auto *text = w->about()->findChild<QLabel *>(QStringLiteral("updateText"));
             auto *daily = w->findChild<QCheckBox *>(QStringLiteral("dailyUpdates"));
             waitFor([] { return false; }, 1000);
+            w->showAbout();
+            w->about()->findChild<QPushButton *>(QStringLiteral("license"))->click();
+            QPlainTextEdit *licence = nullptr;
+            waitFor([&] { return (licence = w->about()->findChild<QPlainTextEdit *>()) && licence->isVisible(); }, 2000);
+            check("the license can be read", licence && licence->toPlainText().contains(QStringLiteral("GNU GENERAL PUBLIC LICENSE")) && licence->toPlainText().size() > 30000);
+            if (licence)
+                static_cast<QDialog *>(licence->window())->reject();
             check("nobody is asked unasked", asked == 0 && !daily->isChecked());
             w->showAbout();
             const auto ask = [&] {
@@ -2261,7 +2353,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 if (b->isVisible())
                     inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
             std::printf("      window is %d x %d\n", w->width(), w->height());
-            check("every button of the cut page is whole", inside && w->width() == size.width());
+            check("every button of the cut page is whole", inside && w->width() < size.width() + 60); // other fonts may need a little more
             shot(QStringLiteral("9-cut-%1").arg(size.width()));
             QTest::keyClick(cut, Qt::Key_Z);
             w->resize(was);

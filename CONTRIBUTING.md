@@ -22,7 +22,7 @@ cmake --build build
 cmake --install build --prefix ~/.local
 ```
 
-Add `-DREOVIEWER_SANITIZE=ON` to the second command for memory checks. If you package ReoViewer, set `-DREOVIEWER_CHANNEL=dnf`, `apt` or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
+Add `-DREOVIEWER_SANITIZE=ON` to the second command for memory checks. If you package ReoViewer, set `-DREOVIEWER_CHANNEL=dnf`, `apt`, `file` (a Flatpak people download by hand) or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
 
 ## Test
 
@@ -52,20 +52,34 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 
 `reoviewer --self-test DIR TIME PART` also runs against your own recorder. It never changes settings there, and parts that would are refused. Go easy on it: many quick starts can use up a recorder's playback connections for a few minutes.
 
+## Build the Flatpak
+
+This needs `org.flatpak.Builder` and `org.kde.Sdk//6.11` from Flathub.
+
+```bash
+flatpak run org.flatpak.Builder --user --force-clean --state-dir=build/flatpak-state --repo=build/flatpak-repo build/flatpak packaging/io.github.homelabineer.ReoViewer.yml
+```
+
+```bash
+flatpak build-bundle build/flatpak-repo ReoViewer.flatpak io.github.homelabineer.ReoViewer --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
 ## The README's clip
 
 `demo` is a part that films the clip at the top of the README, and `tools/demo-set/clip.py` adds the pointer and captions:
 
 ```bash
-LINGER=8 CLOCK=2026-12-24T14:19:50 tools/pretend-recorder/try.sh -- --self-test /tmp/clip 2026-12-24T14:32:05 demo
+LINGER=8 CLOCK=2026-12-25T11:19:50 tools/pretend-recorder/try.sh -- --self-test /tmp/clip 2026-12-24T14:32:05 demo
 ```
 
 ```bash
-python3 tools/demo-set/clip.py /tmp/clip docs/images/demo.gif 4
+python3 tools/demo-set/clip.py /tmp/clip docs/images/demo.gif 1
 ```
 
 ## Send a change
 
+- ReoViewer is under the GPL 3.0 or later. By sending a change, you agree that it's shared under the same license, and that it's yours to share. You keep the copyright to your part.
+- Start new source files with the two `SPDX` lines the others have.
 - Keep `src/core` free of widgets, and add a test for what you fix.
 - On-screen text is plain American English: short, for home users, and buttons say what happens.
 - Don't put real addresses, camera names, serial numbers or footage into code, tests or issues.

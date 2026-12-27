@@ -1,6 +1,12 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "Diagnostics.h"
 #include "Async.h"
 #include "DeviceSettings.h"
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 #include <QCheckBox>
 #include <QClipboard>
@@ -24,8 +30,6 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <mpv/client.h>
-#include <signal.h>
-#include <unistd.h>
 
 namespace diagnostics {
 
@@ -40,19 +44,33 @@ static QString marker()
     return dir + QStringLiteral("/running");
 }
 
+static int s_marker = -1;
+
+// Held for as long as it runs. A process number wouldn't do: in a Flatpak it is nearly always the same one.
 void begin()
 {
-    QFile f(marker());
-    if (f.open(QIODevice::ReadOnly)) {
-        const qint64 pid = f.readAll().trimmed().toLongLong();
-        s_crashed = pid > 0 && pid != getpid() && ::kill(pid_t(pid), 0) != 0; // still running is no crash
-        f.close();
+    const int fd = ::open(QFile::encodeName(marker()).constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return;
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) { // another one is running, and that is no crash
+        ::close(fd);
+        return;
     }
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        f.write(QByteArray::number(qint64(getpid())));
+    char c;
+    s_crashed = ::read(fd, &c, 1) == 1;
+    const QByteArray pid = QByteArray::number(qint64(getpid()));
+    [[maybe_unused]] const bool ok = ::ftruncate(fd, 0) == 0 && ::pwrite(fd, pid.constData(), size_t(pid.size()), 0) == pid.size();
+    s_marker = fd;
 }
 
-void end() { QFile::remove(marker()); }
+void end()
+{
+    if (s_marker < 0)
+        return;
+    QFile::remove(marker());
+    ::close(s_marker);
+    s_marker = -1;
+}
 
 static QtMessageHandler s_before = nullptr;
 

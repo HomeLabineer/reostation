@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Draws on a camera's picture where it should look out for something, or what it must never show.
 #pragma once
 #include "DeviceSettings.h"

@@ -1,4 +1,7 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "PlaybackView.h"
+#include "DayCalendar.h"
 #include "Async.h"
 #include "Devices.h"
 #include "Layouts.h"
@@ -11,7 +14,6 @@
 #include <QSlider>
 #include <QMenu>
 #include <QButtonGroup>
-#include <QCalendarWidget>
 #include <QComboBox>
 #include <QGridLayout>
 #include <QKeyEvent>
@@ -182,10 +184,8 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     left->addWidget(m_controls);
     left->addWidget(m_timelineCard);
 
-    m_calendar = new QCalendarWidget;
-    m_calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+    m_calendar = new DayCalendar;
     m_calendar->setMaximumDate(QDate::currentDate());
-    m_calendar->setHorizontalHeaderFormat(QCalendarWidget::SingleLetterDayNames);
     // Wide enough for all seven days, whatever the desktop's font and style.
     const int sideWidth = qMax(280, qMax(m_calendar->sizeHint().width(), m_calendar->minimumSizeHint().width()));
     connect(m_calendar, &QCalendarWidget::clicked, this, &PlaybackView::loadDay);
@@ -802,6 +802,7 @@ void PlaybackView::setCameras(const QList<Camera> &cams)
     m_detections.clear();
     m_footage.clear();
     m_months.clear();
+    m_monthFailed.clear();
     m_events.clear();
     m_lookLater->stop();
     m_day = {};
@@ -857,23 +858,17 @@ QString PlaybackView::monthKey(int channel) const
     return QStringLiteral("%1 %2 %3 %4").arg(channel).arg(y).arg(m).arg(growing ? today.day() : 0);
 }
 
-// Days with footage from any of the cameras on the page are bold.
+// Days with footage from any of the cameras on the page get a dot.
 void PlaybackView::paintMonth()
 {
     QSet<int> days;
-    for (int ch : std::as_const(m_shown))
+    bool complete = !m_shown.isEmpty();
+    for (int ch : std::as_const(m_shown)) {
+        complete &= m_months.contains(monthKey(ch)) && !m_monthFailed.contains(monthKey(ch));
         for (int d : m_months.value(monthKey(ch)))
             days << d;
-    QTextCharFormat has, none;
-    has.setFontWeight(QFont::Bold);
-    none.setForeground(palette().color(QPalette::Disabled, QPalette::Text));
-    QTextCharFormat plain; // weekends would be red
-    plain.setForeground(palette().color(QPalette::Text));
-    for (auto d : {Qt::Saturday, Qt::Sunday})
-        m_calendar->setWeekdayTextFormat(d, plain);
-    const int month = m_calendar->monthShown();
-    for (QDate d(m_calendar->yearShown(), month, 1); d.month() == month; d = d.addDays(1))
-        m_calendar->setDateTextFormat(d, days.contains(d.day()) ? has : none);
+    }
+    m_calendar->setRecorded(days, complete);
 }
 
 void PlaybackView::loadDay(const QDate &day)
@@ -947,7 +942,8 @@ void PlaybackView::lookUp()
                 paintMonth();
                 lookUp();
             }, [=, this](const QString &e) {
-                m_months[key] = {};
+                m_months[key] = {}; // carry on with the others
+                m_monthFailed << key;
                 failed(e);
             });
             return;

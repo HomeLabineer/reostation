@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "Devices.h"
 #include "NvrHttp.h"
@@ -110,6 +112,7 @@ private:
     void missed(int number);
     void tellPresence(int key, const QString &title, const QString &text);
     void setAutostart(bool on);
+    void autostartChanged(bool on);
     void askPin(const QString &why, const std::function<void()> &run); // for the PIN that is set
     void applyButtons(); // light and siren
     void fillDeterrents();

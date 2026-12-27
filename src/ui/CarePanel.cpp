@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "CarePanel.h"
 #include "Async.h"
 #include "DeviceSettings.h"

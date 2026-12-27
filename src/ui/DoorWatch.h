@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Listens to the recorder for what its cameras notice right now, and for someone pressing a doorbell.
 #pragma once
 #include "Alerts.h"

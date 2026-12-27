@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The dog runs a lap round the backyard, sniffs at the bird bath and looks up: 13 seconds, for the backyard camera."""
 import math
 

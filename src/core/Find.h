@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Looks for Reolink devices on the network. Nothing but a greeting is sent, no name or password.
 #pragma once
 #include <QStringList>

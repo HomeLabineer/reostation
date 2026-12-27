@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // How the recorder is doing: a small card for the side bar and a full page.
 #pragma once
 #include "Devices.h"

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "Updates.h"
 #include "NvrHttp.h"
 
@@ -81,7 +83,7 @@ Release latest()
 Channel channelOf(const QString &built, bool flatpak)
 {
     if (flatpak)
-        return Channel::Flatpak;
+        return built == u"file" ? Channel::File : Channel::Flatpak;
     return built == u"dnf" ? Channel::Dnf : built == u"apt" ? Channel::Apt : built == u"source" || built.isEmpty() ? Channel::Source : Channel::Package;
 }
 

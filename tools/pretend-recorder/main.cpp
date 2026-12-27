@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Answers like a recorder and plays made-up footage, so ReoViewer can be shown and tested without anyone's
 // cameras. Nothing here talks to a real device. Type `help` while it runs.
 #include "BcCodec.h"

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Passwords live in the desktop's keyring and nowhere else.
 #pragma once
 #include <QMap>

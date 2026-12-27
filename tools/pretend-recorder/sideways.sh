@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Makes footage for a camera that sends Clear turned a quarter to the right, as the Duo 3 does: sideways.sh FOOTAGE TO
 # Everything but the wide front camera's Clear video is linked.
 set -eu

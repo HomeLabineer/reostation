@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // For bug reports: a short memory of what went wrong, and taking out of a text what is nobody's business.
 #pragma once
 #include <QList>

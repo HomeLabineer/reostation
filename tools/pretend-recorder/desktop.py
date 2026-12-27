@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Stands in for the desktop's notifications and tray, so alerts can be tested without bothering anyone.
 hidden.sh starts it on the message bus of the hidden desktop. Prints every notification, and clicks it half a
 second later. The interface io.github.homelabineer.Test keeps it from that (Hold), says what came last (Last)

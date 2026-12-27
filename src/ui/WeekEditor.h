@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Hours that differ by day: a week as seven rows of 24 hours to paint on.
 #pragma once
 #include <QDialog>

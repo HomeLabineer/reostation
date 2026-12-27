@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Recordings of one or more cameras at the same moment, on one timeline.
 #pragma once
 #include "Recordings.h"
@@ -7,7 +9,7 @@
 #include <memory>
 
 class MpvWidget;
-class QCalendarWidget;
+class DayCalendar;
 class QComboBox;
 class QLabel;
 class QListWidget;
@@ -118,6 +120,7 @@ private:
     QList<Event> m_events;
     QHash<int, qint64> m_lookedAt;
     QHash<QString, QList<int>> m_months; // days with footage
+    QSet<QString> m_monthFailed; // no telling which days have some
     QTimer *m_lookLater;
     std::shared_ptr<Search> m_search; // set while a search for detections is running
     bool m_looking = false; // the web API is busy for us
@@ -128,7 +131,7 @@ private:
     bool m_folded = false;
     Timeline *m_timeline;
     QTimer *m_sync;
-    QCalendarWidget *m_calendar;
+    DayCalendar *m_calendar;
     QListWidget *m_list;
     QLabel *m_clock, *m_eventTitle, *m_empty;
     QToolButton *m_play, *m_mute, *m_fluentButton, *m_clearButton, *m_boxButton, *m_back;

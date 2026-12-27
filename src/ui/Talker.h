@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Speaks through a camera while asked to. Stays signed in for a moment afterwards, so the next word goes out sooner.
 #pragma once
 #include "BcSession.h"

@@ -1,5 +1,7 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(reoviewer VERSION 0.25.0 LANGUAGES CXX)
+project(reoviewer VERSION 0.26.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,6 +53,8 @@ if(UI_SOURCES)
   target_link_libraries(reoviewer PRIVATE reoviewer_core Qt6::Widgets Qt6::OpenGLWidgets Qt6::DBus Qt6::Test PkgConfig::MPV PkgConfig::PULSE)
   target_compile_definitions(reoviewer PRIVATE REOVIEWER_VERSION="${PROJECT_VERSION}")
   install(TARGETS reoviewer RUNTIME DESTINATION bin)
+  install(FILES LICENSE THIRD_PARTY.md DESTINATION share/licenses/reoviewer)
+  install(FILES packaging/io.github.homelabineer.ReoViewer.metainfo.xml DESTINATION share/metainfo)
   install(FILES packaging/io.github.homelabineer.ReoViewer.desktop DESTINATION share/applications)
   install(FILES packaging/io.github.homelabineer.ReoViewer.svg DESTINATION share/icons/hicolor/scalable/apps)
   # The app carries its icon too, so it shows even where the desktop hasn't noticed the installed one.
@@ -60,7 +64,7 @@ if(UI_SOURCES)
     install(FILES packaging/icon-${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps
             RENAME io.github.homelabineer.ReoViewer.png)
   endforeach()
-  qt_add_resources(reoviewer icons PREFIX / FILES ${ICONS} packaging/arrow-light.png packaging/arrow-dark.png packaging/check.png THIRD_PARTY.md)
+  qt_add_resources(reoviewer icons PREFIX / FILES ${ICONS} packaging/arrow-light.png packaging/arrow-dark.png packaging/check.png THIRD_PARTY.md LICENSE)
 endif()
 
 enable_testing()
@@ -71,6 +75,6 @@ add_test(NAME core COMMAND test_core)
 add_executable(test_ui tests/test_ui.cpp src/ui/Layouts.cpp src/ui/PinLock.cpp src/ui/PinLock.h src/ui/LayoutEditor.cpp src/ui/LayoutEditor.h src/ui/Timeline.cpp src/ui/Timeline.h src/ui/SaveDialog.cpp src/ui/SaveDialog.h
   src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h src/ui/EventList.cpp src/ui/EventList.h src/ui/EventStore.cpp src/ui/EventStore.h src/ui/AlertSettings.cpp src/ui/AlertSettings.h src/ui/OnlyOne.cpp src/ui/OnlyOne.h src/ui/ZoneEditor.cpp src/ui/ZoneEditor.h src/ui/WeekEditor.cpp src/ui/WeekEditor.h src/ui/Autostart.cpp src/ui/Autostart.h)
 target_include_directories(test_ui PRIVATE src/ui)
-target_link_libraries(test_ui PRIVATE reoviewer_core Qt6::Widgets Qt6::Test)
+target_link_libraries(test_ui PRIVATE reoviewer_core Qt6::Widgets Qt6::DBus Qt6::Test)
 add_test(NAME ui COMMAND test_ui)
 set_tests_properties(ui PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)

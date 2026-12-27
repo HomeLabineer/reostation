@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Sits over the live page while a layout is being changed: drag cameras to move them,
 // drag their edges to resize, drag a label to move it on its picture. All snap; hold Alt to place freely.
 #pragma once

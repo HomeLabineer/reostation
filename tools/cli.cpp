@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Command-line access to the same code the app uses.
 //   reoviewer-cli HOST cameras | days CH YYYY-MM | footage CH DAY | detections CH DAY
 //                       | save CH START END FILE [sub]

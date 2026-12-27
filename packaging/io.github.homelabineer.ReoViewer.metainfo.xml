@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.homelabineer.ReoViewer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>ReoViewer</name>
+  <summary>Watch Reolink cameras and look back at recordings</summary>
+  <developer id="io.github.homelabineer">
+    <name>HomeLabineer</name>
+  </developer>
+  <description>
+    <p>ReoViewer shows your Reolink cameras live and plays what your recorder has saved. It talks to your own devices, and to nothing outside your network unless you ask it to.</p>
+    <ul>
+      <li>See all cameras at once, in layouts you arrange yourself</li>
+      <li>Answer the doorbell, and get alerts for people, vehicles and animals</li>
+      <li>Find events by picture, play them back and save clips exactly as recorded</li>
+      <li>Cut recordings from several cameras into one video</li>
+      <li>Change the settings of your cameras and recorder</li>
+    </ul>
+    <p>ReoViewer is not affiliated with Reolink.</p>
+  </description>
+  <launchable type="desktop-id">io.github.homelabineer.ReoViewer.desktop</launchable>
+  <url type="homepage">https://github.com/HomeLabineer/reoviewer</url>
+  <url type="bugtracker">https://github.com/HomeLabineer/reoviewer/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Several cameras side by side</caption>
+      <image>https://raw.githubusercontent.com/HomeLabineer/reoviewer/main/docs/images/light-theme.webp</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.26.0" date="2026-12-27"/>
+  </releases>
+</component>

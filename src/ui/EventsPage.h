@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // What the cameras recognised on a day, with pictures, and a player beside the list.
 #pragma once
 #include "EventList.h"
@@ -9,7 +11,7 @@
 
 class EventBar;
 class MpvWidget;
-class QCalendarWidget;
+class DayCalendar;
 class QComboBox;
 class QLabel;
 class QMenu;
@@ -68,6 +70,8 @@ private:
     int kindMask() const;
     bool shows(int channel) const;
     void fillCameras();
+    void markDays(); // in the calendar, and looks up what is missing while it is open
+    QString monthKey(int channel) const;
     void shape();
     void showPlayer();
     void stopPlayer();
@@ -78,6 +82,9 @@ private:
     QHash<int, QList<Detection>> m_found; // of the day, by camera
     QHash<int, qint64> m_foundAt;
     QHash<int, int> m_able;
+    QHash<QString, QList<int>> m_months; // days with recordings, by camera and month
+    QSet<QString> m_monthFailed; // not asked again until the calendar is opened again
+    bool m_monthBusy = false, m_monthWanted = false; // the calendar was opened, or turned to another month
     EventStore m_store;
     std::shared_ptr<Job> m_job;
     bool m_active = false, m_boxes = false;
@@ -90,7 +97,7 @@ private:
     MpvWidget *m_video;
     RecordingFeed *m_feed;
     EventBar *m_bar;
-    QCalendarWidget *m_calendar;
+    DayCalendar *m_calendar;
     QToolButton *m_dayButton, *m_later, *m_play, *m_sound;
     QToolButton *m_cameraButton;
     QMenu *m_cameraMenu;

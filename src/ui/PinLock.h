@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // An optional PIN in front of the settings. It keeps people at this computer from changing things by
 // accident or on a whim; whoever can read the user's files or knows the recorder's password gets past it.
 #pragma once

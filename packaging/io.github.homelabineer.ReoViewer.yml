@@ -1,0 +1,63 @@
+# Builds the Flatpak file for the releases page. See CONTRIBUTING.md.
+id: io.github.homelabineer.ReoViewer
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: reoviewer
+
+finish-args:
+  - --share=network # the cameras
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio # sound, and talking through a camera
+  - --device=dri # video on the graphics chip
+  - --filesystem=xdg-videos/ReoViewer:create # clips; any other folder is chosen in the desktop's own dialog
+  - --talk-name=org.freedesktop.Notifications # alerts with buttons and pictures
+  - --talk-name=org.freedesktop.secrets # the password, where the desktop has no portal for it
+  - --talk-name=org.kde.StatusNotifierWatcher # the tray icon
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - '*.a'
+  - '*.la'
+
+modules:
+  - name: libass
+    buildsystem: meson
+    config-opts: [-Dtest=disabled]
+    sources:
+      - type: git
+        url: https://github.com/libass/libass.git
+        tag: 0.17.5
+        commit: 4a05d8127f525943ebf45fdc6497c9e665947f0d
+
+  - name: libplacebo
+    buildsystem: meson
+    # ReoViewer draws with OpenGL
+    config-opts: [-Dvulkan=disabled, -Dshaderc=disabled, -Dglslang=disabled, -Ddemos=false, -Dtests=false]
+    sources:
+      - type: git
+        url: https://github.com/haasn/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+  - name: mpv
+    buildsystem: meson
+    # Only the library. ReoViewer has a window of its own.
+    config-opts: [-Dlibmpv=true, -Dcplayer=false, -Dlua=disabled, -Djavascript=disabled, -Dvulkan=disabled, -Dx11=disabled, -Dwayland=disabled, -Ddrm=disabled, -Dmanpage-build=disabled]
+    sources:
+      - type: git
+        url: https://github.com/mpv-player/mpv.git
+        tag: v0.42.0
+        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+
+  - name: reoviewer
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts: [-DCMAKE_BUILD_TYPE=RelWithDebInfo, -DREOVIEWER_CHANNEL=file]
+    sources:
+      - type: dir
+        path: ..
+        skip: [build, .git, .flatpak-builder]

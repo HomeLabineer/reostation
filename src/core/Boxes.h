@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The boxes a camera draws around what it recognised. Each full-quality video frame carries
 // them in its header, as nested tag/length/value records with an LZ4 frame inside.
 #pragma once

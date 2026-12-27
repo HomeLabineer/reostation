@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Looking after the recorder: who may use it, its disks, its firmware, and restarting it.
 // Blocking, like NvrHttp. Everything but users() and findUpdate() changes something.
 #pragma once

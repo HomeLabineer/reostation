@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Detections and recorded video, over the native protocol. Blocking; use a worker thread.
 #pragma once
 #include "BcSession.h"

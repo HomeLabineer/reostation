@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Turns rendered pictures into what the camera would have recorded: finish.py OUT CAMERA [--night] [--start 2026-12-24T14:20:00]"""
 import argparse
 import datetime

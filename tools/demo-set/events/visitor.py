@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Someone comes to the door, rings, waits, looks into the camera and leaves again: 26 seconds. Made for the night, works by day."""
 import math
 

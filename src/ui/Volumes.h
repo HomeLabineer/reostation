@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // How loud each camera is here, if the user wants that apart from the system's volume.
 #pragma once
 #include <QHash>

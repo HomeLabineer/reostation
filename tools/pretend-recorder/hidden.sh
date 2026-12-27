@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Runs a command on a desktop of its own that nobody sees: a virtual screen, its own message bus and its own
 # settings. For self-tests, so that they neither pop up nor take the keyboard from whoever is at the computer.
 set -eu
