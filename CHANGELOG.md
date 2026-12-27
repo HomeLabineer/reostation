@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.0 (2026-12-27)
+
+- Check for a new version of ReoViewer on the About page, or once a day if you turn that on in the settings. It tells you how to update and never installs anything
+
 ## 0.24.0 (2026-12-27)
 
 - Events: choose any number of cameras from a checklist, or with the buttons in the sidebar. ReoViewer remembers your choice

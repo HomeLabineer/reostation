@@ -47,6 +47,11 @@ The long list. It will move to the docs website later.
 - Several recorders together, and cameras without one, with the recordings on their memory card.
 - If a device's certificate changes, ReoViewer refuses to sign in until you say it's fine. It also refuses devices that only offer outdated encryption.
 
+## Updates
+
+- Check for a new version by hand on the About page, or once a day. The daily check is off until you turn it on in the settings.
+- ReoViewer only tells you, with the command that fits how you installed it. It never downloads or installs anything.
+
 ## Known limits
 
 - No connection by Reolink ID (UID). Away from home, connect to your own network in a secure way first, such as a VPN, a tailnet (Tailscale and the like) or a proxy or tunnel that passes on ports 9000, 443 and 554. Don't open the recorder's ports to the internet.

@@ -42,6 +42,9 @@ struct Settings {
         QString host, user;
     };
     QHash<int, Way> direct; // cameras on a recorder that were asked something by their own address; see MainWindow::restartCamera
+    bool checkUpdates = false; // once a day, by asking GitHub
+    QDateTime checkedUpdates; // when that was
+    QString toldUpdate; // the version it told about, so it does that once
     QSet<int> eventCameras; // shown on the events page; empty for all
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests

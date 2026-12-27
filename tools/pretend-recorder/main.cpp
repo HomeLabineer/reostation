@@ -53,6 +53,7 @@ public:
         m_began = QDateTime::currentDateTime();
         m_clock.start();
     }
+    int linger = 0; // seconds that a scene goes on after its end
     bool ptz = false;
     int searches = 0; // opened and not closed again
     int sirens = 0;   // sounded so far
@@ -68,6 +69,7 @@ public:
     std::function<void()> openWeb;
     std::function<Labels(int cam)> labels; // what the camera is set to write into its picture
 
+    void setClock(const QDateTime &t) { m_began = t.addMSecs(-m_clock.elapsed()); } // what live pictures say
     qint64 now() const { return m_clock.elapsed() * m.fps / 1000; }
     void setTime(const QString &t) { m_times.append({nextGroup(), t}); }
     bool play(const QString &scene)
@@ -116,8 +118,11 @@ public:
             if (p->first <= g) {
                 const auto t = c.scenes.constFind(p->second);
                 // Whole groups only: the next thing has to begin with a key frame.
-                if (t != c.scenes.constEnd() && g - p->first < t->frames / Footage::kGroup * Footage::kGroup)
+                const int whole = t == c.scenes.constEnd() ? 0 : t->frames / Footage::kGroup * Footage::kGroup;
+                if (g - p->first < whole)
                     return {&*t, int(g - p->first), time};
+                if (whole && g - p->first < whole + qint64(linger) * m.fps) // whoever is there stays, and does the last bit again
+                    return {&*t, whole - Footage::kGroup + int((g - p->first) % Footage::kGroup), time};
                 break;
             }
         const Take &t = *c.live.constFind(time);
@@ -1001,6 +1006,8 @@ int main(int argc, char **argv)
     args.addOption({QStringLiteral("single"), QStringLiteral("Be this one of the cameras, without a recorder."), QStringLiteral("number")});
     args.addOption({QStringLiteral("ptz"), QStringLiteral("The last camera turns, zooms and has a second lens. It only says what it would do; the lens shows the first camera.")});
     args.addOption({QStringLiteral("battery"), QStringLiteral("This camera, counted from 1, says it runs on a battery."), QStringLiteral("number")});
+    args.addOption({QStringLiteral("clock"), QStringLiteral("The time that live pictures say it is at the start."), QStringLiteral("time")});
+    args.addOption({QStringLiteral("linger"), QStringLiteral("People stay this much longer at the end of a scene."), QStringLiteral("seconds")});
     args.addOption({QStringLiteral("old"), QStringLiteral("Offer only outdated encryption, as firmware from years ago does.")});
     args.addOption({QStringLiteral("web-off"), QStringLiteral("Start with web access and RTSP off, as new cameras do.")});
     args.process(app);
@@ -1035,6 +1042,9 @@ int main(int argc, char **argv)
         web.battery = args.value(QStringLiteral("battery")).toInt() - 1;
         if (single)
             stage.uid = QStringLiteral("DEMO%1").arg(args.value(QStringLiteral("single")));
+        if (const auto t = QDateTime::fromString(args.value(QStringLiteral("clock")), Qt::ISODate); t.isValid())
+            stage.setClock(t);
+        stage.linger = args.value(QStringLiteral("linger")).toInt();
         stage.old = args.isSet(QStringLiteral("old"));
         web.ptz = stage.ptz = args.isSet(QStringLiteral("ptz"));
         stage.labels = [&web](int cam) { return web.labels(cam); };

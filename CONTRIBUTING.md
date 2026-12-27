@@ -22,7 +22,7 @@ cmake --build build
 cmake --install build --prefix ~/.local
 ```
 
-Add `-DREOVIEWER_SANITIZE=ON` to the second command for memory checks.
+Add `-DREOVIEWER_SANITIZE=ON` to the second command for memory checks. If you package ReoViewer, set `-DREOVIEWER_CHANNEL=dnf`, `apt` or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
 
 ## Test
 
@@ -46,10 +46,23 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `two` | Several recorders | `RECORDERS=2` |
 | `single` | A camera without a recorder | `SINGLE=3` |
 | `ptz` | PTZ and a second lens | `PTZ=1` |
+| `updates` | The update check, against a page of its own; tests never ask GitHub | |
 | `old` | Firmware with outdated encryption | `OLD=1` |
 | `side` | A camera that sends its video sideways | Footage from `sideways.sh` |
 
 `reoviewer --self-test DIR TIME PART` also runs against your own recorder. It never changes settings there, and parts that would are refused. Go easy on it: many quick starts can use up a recorder's playback connections for a few minutes.
+
+## The README's clip
+
+`demo` is a part that films the clip at the top of the README, and `tools/demo-set/clip.py` adds the pointer and captions:
+
+```bash
+LINGER=8 CLOCK=2026-12-24T14:19:50 tools/pretend-recorder/try.sh -- --self-test /tmp/clip 2026-12-24T14:32:05 demo
+```
+
+```bash
+python3 tools/demo-set/clip.py /tmp/clip docs/images/demo.gif 4
+```
 
 ## Send a change
 

@@ -24,12 +24,16 @@
 #include "Theme.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
+#include "AboutPage.h"
+#include "Updates.h"
 #include "ZoneEditor.h"
 
 #include <QApplication>
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QListWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QProcess>
@@ -42,6 +46,7 @@
 #include <QLabel>
 #include <QImage>
 #include <QLineEdit>
+#include <QPainter>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -1052,6 +1057,179 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             live->maximise(0); // the doorbell has no light
             check("a camera without a light shows none", waitFor([&] { return siren->isVisible() && !lamp->isVisible(); }, 8000));
             order(QStringLiteral("count"));
+        }
+        if (part == u"demo") { // films the short clip for the README; see tools/demo-set/clip.py
+            const QString frames = dir + QStringLiteral("/frames");
+            QDir().mkpath(frames);
+            QFile log(dir + QStringLiteral("/frames.txt"));
+            [[maybe_unused]] const bool open = log.open(QIODevice::WriteOnly);
+            QPointF pointer(w->width() * 0.62, w->height() * 0.7);
+            QString says;
+            bool pressed = false;
+            int n = 0;
+            QElapsedTimer film;
+            QTimer camera;
+            QObject::connect(&camera, &QTimer::timeout, w, [&] {
+                const qint64 at = film.elapsed();
+                QImage i = w->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                for (auto *d : w->findChildren<QDialog *>())
+                    if (d->isVisible()) {
+                        QPainter p(&i);
+                        p.fillRect(QRect(QPoint(), w->size()), QColor(0, 0, 0, 110));
+                        p.drawPixmap(w->rect().center() - d->rect().center(), d->grab());
+                    }
+                i.save(frames + QStringLiteral("/%1.bmp").arg(n++, 4, 10, QLatin1Char('0')));
+                log.write(QStringLiteral("%1\t%2\t%3\t%4\t%5\n").arg(at).arg(pointer.x()).arg(pointer.y()).arg(pressed).arg(says).toUtf8());
+            });
+            const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
+            const auto go = [&](const QPointF &to, int ms = 650) {
+                const QPointF from = pointer;
+                QElapsedTimer t;
+                t.start();
+                while (t.elapsed() < ms) {
+                    const double x = double(t.elapsed()) / ms, e = x * x * (3 - 2 * x);
+                    pointer = from + (to - from) * e;
+                    rest(20);
+                }
+                pointer = to;
+                pressed = true;
+                rest(180);
+                pressed = false;
+            };
+            const auto middle = [&](QWidget *b) { return QPointF(b->mapTo(w, b->rect().center())); };
+            QPushButton *answer = nullptr;
+            for (auto *b : w->findChildren<QPushButton *>())
+                if (b->parentWidget() && b->parentWidget()->objectName() == u"toast")
+                    answer = b;
+            // Everything that takes time to load has been on screen before.
+            w->showEvents();
+            w->events()->setDay(when.date());
+            waitFor([&] { return w->events()->loaded() && !w->events()->list()->items().isEmpty(); }, 20000);
+            for (int i = 0; i < qMin(6, int(w->events()->list()->items().size())); ++i)
+                waitFor([&] { return w->events()->store().entry(EventStore::key(w->events()->list()->items()[i].channel, w->events()->list()->items()[i].what)).ready(); }, 15000);
+            rest(500);
+            QTest::mouseClick(w->events()->list()->viewport(), Qt::LeftButton, {}, w->events()->list()->pictureRect(0, 1).center());
+            waitFor([&] { return w->events()->video()->hasPicture(); }, 8000);
+            rest(1500);
+            shot(QStringLiteral("demo-events"));
+            w->showLive();
+            waitFor([&] { return live->playing() >= online; }, 12000);
+            order(QStringLiteral("play delivery"));
+            rest(3500);
+            says = QStringLiteral("All your cameras, live");
+            film.start();
+            camera.start(100);
+            waitFor([&] { return answer && answer->isVisible() && w->toastText().contains(QStringLiteral("at the door")); }, 15000);
+            says = QStringLiteral("Someone's at the door");
+            rest(700);
+            go(middle(answer));
+            answer->click();
+            says = QStringLiteral("One click to answer");
+            rest(2600);
+            says = QStringLiteral("Missed something? Look it up");
+            QPushButton *events = nullptr, *saveClip = nullptr;
+            for (auto *b : w->findChildren<QPushButton *>())
+                if (b->text() == QStringLiteral("Events"))
+                    events = b;
+            go(middle(events));
+            w->showEvents();
+            rest(900);
+            const QRect best = w->events()->list()->pictureRect(1, 0); // how it began
+            go(QPointF(w->events()->list()->viewport()->mapTo(w, best.center())));
+            QTest::mouseClick(w->events()->list()->viewport(), Qt::LeftButton, {}, best.center());
+            rest(4200);
+            for (auto *b : w->events()->findChildren<QPushButton *>())
+                if (b->text() == QStringLiteral("Save clip"))
+                    saveClip = b;
+            says = QStringLiteral("Save it, exactly as recorded");
+            go(middle(saveClip));
+            saveClip->click();
+            SaveDialog *d = nullptr;
+            waitFor([&] { return (d = w->findChild<SaveDialog *>()) && d->isVisible(); }, 3000);
+            if (d) {
+                const QString name = QStringLiteral("Package delivery");
+                d->titleEdit()->clear();
+                for (int k = 1; k <= name.size(); ++k) {
+                    d->titleEdit()->setText(name.left(k));
+                    rest(35);
+                }
+                rest(300);
+                QPushButton *yes = nullptr;
+                for (auto *b : d->findChildren<QPushButton *>())
+                    if (b->text() == QStringLiteral("Save clip"))
+                        yes = b;
+                go(QPointF(w->rect().center() - d->rect().center() + yes->mapTo(d, yes->rect().center())));
+                yes->click();
+                waitFor([&] { return w->toastText().startsWith(u"Saved to"); }, 15000);
+            }
+            rest(1900);
+            camera.stop();
+            std::printf("%d frames in %lld ms\n", n, static_cast<long long>(film.elapsed()));
+            QApplication::exit(0);
+            return;
+        }
+        if (part == u"updates") { // asks a page of this test's own, never GitHub
+            QTcpServer web;
+            web.listen(QHostAddress::LocalHost);
+            QByteArray status = "200 OK", answer;
+            int asked = 0;
+            QByteArray last;
+            QObject::connect(&web, &QTcpServer::newConnection, w, [&] {
+                while (QTcpSocket *s = web.nextPendingConnection())
+                    QObject::connect(s, &QTcpSocket::readyRead, s, [&, s] {
+                        last += s->readAll();
+                        if (!last.contains("\r\n\r\n"))
+                            return;
+                        ++asked;
+                        s->write("HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(answer.size()) + "\r\nConnection: close\r\n\r\n" + answer);
+                        s->disconnectFromHost();
+                    });
+            });
+            const auto release = [](const char *tag) { return QByteArray("{\"tag_name\":\"") + tag + "\",\"html_url\":\"https://github.com/HomeLabineer/reoviewer/releases/tag/" + tag + "\"}"; };
+            updates::address = QUrl(QStringLiteral("http://127.0.0.1:%1/latest").arg(web.serverPort()));
+            auto *button = w->about()->findChild<QPushButton *>(QStringLiteral("checkUpdates")), *get = w->about()->findChild<QPushButton *>(QStringLiteral("getUpdate"));
+            auto *text = w->about()->findChild<QLabel *>(QStringLiteral("updateText"));
+            auto *daily = w->findChild<QCheckBox *>(QStringLiteral("dailyUpdates"));
+            waitFor([] { return false; }, 1000);
+            check("nobody is asked unasked", asked == 0 && !daily->isChecked());
+            w->showAbout();
+            const auto ask = [&] {
+                last.clear();
+                button->click();
+                waitFor([&] { return button->isEnabled(); }, 15000);
+                return text->text();
+            };
+            answer = release("v99.1.0");
+            check("a newer version is found", ask().contains(QStringLiteral("ReoViewer 99.1.0 is available")) && get->isVisible());
+            shot(QStringLiteral("updates-new"));
+            check("the question says nothing about anyone", !last.contains(REOVIEWER_VERSION) && !last.contains("Demo") && !last.contains("Linux") && last.contains("Accept-Language: en\r\n") && last.count("\r\n") < 12);
+            std::printf("%s", last.constData());
+            answer = release("v" REOVIEWER_VERSION);
+            check("this one is the latest", ask().contains(QStringLiteral("latest version")) && !get->isVisible());
+            status = "404 Not Found";
+            check("before the first release", ask().contains(QStringLiteral("No version has been published")));
+            status = "403 Forbidden";
+            check("GitHub has had enough", ask().contains(QStringLiteral("too many requests")));
+            status = "200 OK";
+            answer = "<html>";
+            check("nonsense is not a version", ask().contains(QStringLiteral("couldn't be read")));
+            answer = release("v99.2.0");
+            const int before = asked;
+            daily->click();
+            check("the daily check tells about it", waitFor([&] { return w->toastText().contains(QStringLiteral("99.2.0")) || w->lastNotice().contains(QStringLiteral("99.2.0")); }, 8000) && asked == before + 1);
+            daily->click();
+            daily->click();
+            waitFor([] { return false; }, 1500);
+            check("and asks once a day", asked == before + 1);
+            daily->click();
+            w->showSettings();
+            if (auto *area = w->settingsPage()->findChild<QScrollArea *>())
+                area->ensureWidgetVisible(daily, 0, 200);
+            waitFor([] { return false; }, 400);
+            shot(QStringLiteral("updates-settings"));
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
         }
         if (part == u"extras") { // BATTERY=2 tools/pretend-recorder/try.sh
             check("this is the pretend recorder", !NvrHttp::readOnly);

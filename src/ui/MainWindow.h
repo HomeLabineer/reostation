@@ -58,9 +58,11 @@ public:
     bool toastShown() const;
     QString toastText() const;
     void showAbout();
+    AboutPage *about() const { return m_about; }
     void startHidden(); // in the tray, instead of show()
     void takePicture(); // of what is on screen, into files
     static inline int presenceMs = 60000; // for tests
+    QString lastNotice() const { return m_lastNotice; } // on the desktop
     QString lastTold() const { return m_lastTold; } // about who is there, in the window or on the desktop
     void report();
     CameraWindow *openWindow(int channel); // of its own; there is one for each camera at most
@@ -145,6 +147,8 @@ private:
     // The line for an address, with a button that looks for devices, and what it found.
     QLineEdit *addAddress(QFormLayout *form, QDialog *dialog, const QString &host);
     void findDevices(QWidget *dialog);
+    void lookForUpdate();
+    QTimer *m_updateTimer;
     void restartCamera(int channel);
     void restartItself(const Camera &c);
     QString cameraName(int channel) const;
@@ -174,7 +178,7 @@ private:
     int m_attempts = 0;
     QSet<int> m_applied; // recorders whose cameras are shown
     QStringList m_missing; // told about
-    QString m_lastTold;
+    QString m_lastTold, m_lastNotice;
     QTimer *m_presence;
     bool m_applyLater = false, m_shown = false, m_hidden = false;
     QList<Camera> m_cams;

@@ -10,6 +10,7 @@
 #include "Settings.h"
 #include "Talker.h"
 #include "Theme.h"
+#include "Updates.h"
 
 #include <QSocketNotifier>
 #include <csignal>
@@ -75,6 +76,8 @@ int main(int argc, char **argv)
     if (args.isSet(self))
         EventsPage::root = args.value(self) + QStringLiteral("/events");
     Settings::readOnly = Talker::dry = args.isSet(self);
+    if (args.isSet(self)) // a test asks nobody outside
+        updates::address = QUrl(QStringLiteral("http://127.0.0.1:9/"));
     // A test never changes a device or makes it speak. Only the pretend recorder on this computer may be changed.
     NvrHttp::readOnly = args.isSet(self) && !(qEnvironmentVariableIsSet("REOVIEWER_DEMO_PASSWORD") && [] {
         const auto all = Settings::load().recorders;

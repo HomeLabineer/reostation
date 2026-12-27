@@ -1,6 +1,9 @@
 #include "AboutPage.h"
+#include "Async.h"
 
+#include <QClipboard>
 #include <QDesktopServices>
+#include <QGuiApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -71,6 +74,39 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     top->setAlignment(words, Qt::AlignVCenter);
     all->addLayout(top);
 
+    auto *fresh = card(all, tr("Updates"));
+    auto *ask = new QHBoxLayout;
+    m_update = label(tr("ReoViewer asks GitHub for the latest version. Nothing is installed."), "muted");
+    m_update->setObjectName(QStringLiteral("updateText"));
+    ask->addWidget(m_update, 1);
+    m_copy = new QPushButton(tr("Copy command"));
+    m_copy->setObjectName(QStringLiteral("copyUpdate"));
+    m_copy->hide();
+    connect(m_copy, &QPushButton::clicked, this, [this] {
+        QGuiApplication::clipboard()->setText(updates::command(updates::channel()));
+        m_copy->setText(tr("Copied"));
+    });
+    m_get = new QPushButton(tr("What's new"));
+    m_get->setObjectName(QStringLiteral("getUpdate"));
+    m_get->hide();
+    connect(m_get, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(m_found.page); });
+    m_check = new QPushButton(tr("Check for updates"));
+    m_check->setObjectName(QStringLiteral("checkUpdates"));
+    connect(m_check, &QPushButton::clicked, this, &AboutPage::check);
+    ask->addWidget(m_copy);
+    ask->addWidget(m_get);
+    ask->addWidget(m_check);
+    fresh->addLayout(ask);
+    auto *daily = new QHBoxLayout;
+    m_daily = label({}, "muted");
+    daily->addWidget(m_daily, 1);
+    auto *change = new QPushButton(tr("Change…"));
+    change->setAccessibleName(tr("Change automatic checks in the settings"));
+    connect(change, &QPushButton::clicked, this, &AboutPage::settingsRequested);
+    daily->addWidget(change);
+    fresh->addLayout(daily);
+    setDaily(false);
+
     auto *links = card(all, tr("Links"));
     auto *grid = new QGridLayout;
     grid->setHorizontalSpacing(24);
@@ -120,6 +156,50 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(0, 0, 0, 0);
     box->addWidget(scroll);
+}
+
+void AboutPage::setDaily(bool on) { m_daily->setText(on ? tr("Automatic checks are on: once a day.") : tr("Automatic checks are off.")); }
+
+void AboutPage::check()
+{
+    m_check->setEnabled(false);
+    m_get->hide();
+    m_copy->hide();
+    m_update->setText(tr("Asking GitHub…"));
+    runAsync(this, [] { return updates::latest(); }, [this](const updates::Release &r) {
+        show(r);
+        emit checked();
+    }, [this](const QString &e) {
+        m_check->setEnabled(true);
+        m_update->setText(e);
+        emit checked();
+    });
+}
+
+void AboutPage::show(const updates::Release &r)
+{
+    m_check->setEnabled(true);
+    m_found = r;
+    const bool there = updates::newer(r.version, QStringLiteral(REOVIEWER_VERSION));
+    m_get->setVisible(there);
+    m_copy->setText(tr("Copy command"));
+    const QString command = there ? updates::command(updates::channel()) : QString();
+    m_copy->setVisible(!command.isEmpty());
+    if (r.version.isEmpty()) {
+        m_update->setText(tr("No version has been published yet."));
+        return;
+    }
+    if (!there) {
+        m_update->setText(tr("You have the latest version."));
+        return;
+    }
+    QString how;
+    switch (updates::channel()) {
+    case updates::Channel::Source: how = tr("You built this one from source: get the new source and build it again."); break;
+    case updates::Channel::Package: how = tr("Update it with your package manager."); break;
+    default: how = tr("Update it in your software center, or with: %1").arg(command);
+    }
+    m_update->setText(tr("ReoViewer %1 is available.").arg(r.version) + u' ' + how);
 }
 
 void AboutPage::showLicences()

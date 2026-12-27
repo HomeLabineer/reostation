@@ -228,6 +228,17 @@ MainWindow::MainWindow()
     m_about = new AboutPage;
     m_pages->addWidget(m_about);
     connect(m_about, &AboutPage::reportRequested, this, &MainWindow::report);
+    connect(m_about, &AboutPage::settingsRequested, this, [this] {
+        showSettings();
+        if (m_pages->currentWidget() == m_setup)
+            m_setup->open(SettingsPage::Program);
+    });
+    m_about->setDaily(m_settings.checkUpdates);
+    m_updateTimer = new QTimer(this);
+    m_updateTimer->setInterval(3600 * 1000);
+    connect(m_updateTimer, &QTimer::timeout, this, &MainWindow::lookForUpdate);
+    m_updateTimer->start();
+    QTimer::singleShot(30000, this, &MainWindow::lookForUpdate); // the cameras go first
     m_aboutButton = new QToolButton;
     m_aboutButton->setIcon(theme::icon(QStringLiteral("about")));
     m_aboutButton->setToolTip(tr("About ReoViewer"));
@@ -700,6 +711,21 @@ QWidget *MainWindow::programSettings()
                                                                     : tr("Your desktop doesn't have a tray, so closing the window quits ReoViewer. On GNOME, the AppIndicator extension adds one."), "muted");
     trayNote->setWordWrap(true);
     background->addWidget(trayNote);
+    auto *fresh = card(tr("Updates"));
+    auto *daily = new QCheckBox(tr("Check for a new version of ReoViewer once a day"));
+    daily->setObjectName(QStringLiteral("dailyUpdates"));
+    daily->setChecked(m_settings.checkUpdates);
+    connect(daily, &QCheckBox::clicked, this, [this](bool on) {
+        m_settings.checkUpdates = on;
+        m_settings.save();
+        m_about->setDaily(on);
+        if (on)
+            lookForUpdate();
+    });
+    fresh->addWidget(daily);
+    auto *freshNote = label(tr("This asks GitHub for the latest version and sends nothing about you or your cameras. Nothing is installed. You can also check by hand on the About page."), "muted");
+    freshNote->setWordWrap(true);
+    fresh->addWidget(freshNote);
     auto *lock = card(tr("Settings PIN"));
     auto *state = label({}, "muted");
     auto *set = row(lock, state, {});
@@ -972,6 +998,7 @@ void MainWindow::notifySeen(int key, int channel, int kinds, const QString &titl
 void MainWindow::send(int key, const QImage &picture)
 {
     const Notice &n = m_notices[key];
+    m_lastNotice = n.title;
     QStringList buttons{QStringLiteral("default"), n.buttons.first().text};
     for (const auto &b : n.buttons)
         buttons << b.key << b.text;
@@ -2444,6 +2471,31 @@ void MainWindow::report()
     auto *d = new ReportDialog(s, this);
     d->setAttribute(Qt::WA_DeleteOnClose);
     d->open();
+}
+
+// Once a day, and only if that is turned on. What goes wrong is not worth a message.
+void MainWindow::lookForUpdate()
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    if (!m_settings.checkUpdates || (m_settings.checkedUpdates.isValid() && m_settings.checkedUpdates <= now && m_settings.checkedUpdates.secsTo(now) < 86400))
+        return;
+    m_settings.checkedUpdates = now;
+    m_settings.save();
+    runAsync(this, [] { return updates::latest(); }, [this](const updates::Release &r) {
+        if (!updates::newer(r.version, QStringLiteral(REOVIEWER_VERSION)))
+            return;
+        m_about->show(r);
+        if (m_settings.toldUpdate == r.version)
+            return;
+        m_settings.toldUpdate = r.version;
+        m_settings.save();
+        const QString text = tr("ReoViewer %1 is available").arg(r.version);
+        const auto open = [this] {
+            toFront();
+            showAbout();
+        };
+        inFront() ? note(text, tr("Show"), open) : notify(5'000'000, text, tr("Open the About page to see how to update."), tr("Show"), -1, open);
+    }, [](const QString &) {});
 }
 
 void MainWindow::showAbout()

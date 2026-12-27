@@ -39,6 +39,9 @@ Settings Settings::load()
     s.clipFolder = f.value(QStringLiteral("clips/folder"),
                            QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/ReoViewer")).toString();
     s.theme = f.value(QStringLiteral("view/theme"), s.theme).toString();
+    s.checkUpdates = f.value(QStringLiteral("updates/daily"), s.checkUpdates).toBool();
+    s.checkedUpdates = QDateTime::fromString(f.value(QStringLiteral("updates/checked")).toString(), Qt::ISODate);
+    s.toldUpdate = f.value(QStringLiteral("updates/told")).toString();
     s.boxes = f.value(QStringLiteral("view/boxes"), s.boxes).toBool();
     s.sidebar = f.value(QStringLiteral("view/sidebar"), s.sidebar).toBool();
     s.sidebarFull = f.value(QStringLiteral("view/sidebarFull"), s.sidebarFull).toBool();
@@ -92,6 +95,9 @@ void Settings::save() const
     QSettings f = file();
     f.setValue(QStringLiteral("view/theme"), theme);
     f.setValue(QStringLiteral("view/boxes"), boxes);
+    f.setValue(QStringLiteral("updates/daily"), checkUpdates);
+    f.setValue(QStringLiteral("updates/checked"), checkedUpdates.toString(Qt::ISODate));
+    f.setValue(QStringLiteral("updates/told"), toldUpdate);
     f.setValue(QStringLiteral("view/names"), names);
     f.setValue(QStringLiteral("view/clock"), clock);
     f.setValue(QStringLiteral("view/sidebar"), sidebar);

@@ -2,6 +2,8 @@
 #include "Care.h"
 #include "Deter.h"
 #include "Find.h"
+#include "Updates.h"
+#include <QJsonDocument>
 #include "Devices.h"
 #include "Report.h"
 #include "EventPictures.h"
@@ -612,6 +614,27 @@ private slots:
         deter::say(http, 1007, 1);
         QCOMPARE(nvr.sent.last().first, "QuickReplyPlay");
         QCOMPARE(nvr.sent.last().second, (QJsonObject{{"id", 1}, {"channel", 7}}));
+    }
+    void newerVersions()
+    {
+        QVERIFY(updates::newer("v0.25.0", "0.24.9"));
+        QVERIFY(updates::newer("0.100.0", "0.25.0"));
+        QVERIFY(updates::newer("1.0", "0.25.0"));
+        for (const char *no : {"0.25.0", "v0.24.9", "", "latest", "1", "v1.0-beta", "1.0.0; rm"})
+            QVERIFY2(!updates::newer(no, "0.25.0"), no);
+        const auto answer = [](const QByteArray &page) { return QJsonDocument(QJsonObject{{"tag_name", "v1.2.0"}, {"html_url", QString::fromLatin1(page)}}).toJson(); };
+        const auto r = updates::read(answer("https://github.com/HomeLabineer/reoviewer/releases/tag/v1.2.0"));
+        QCOMPARE(r.version, "1.2.0");
+        QVERIFY(r.page.toString().endsWith("/tag/v1.2.0"));
+        for (const char *page : {"https://evil.example/x", "file:///bin/sh", "https://github.com/HomeLabineer/reoviewer/releasesX"})
+            QCOMPARE(updates::read(answer(page)).page, QUrl(updates::home));
+        QVERIFY_THROWS_EXCEPTION(bc::Error, updates::read("[]"));
+        using updates::Channel;
+        QCOMPARE(int(updates::channelOf("source", true)), int(Channel::Flatpak));
+        QCOMPARE(int(updates::channelOf("dnf", false)), int(Channel::Dnf));
+        QCOMPARE(int(updates::channelOf("aur", false)), int(Channel::Package));
+        QVERIFY(updates::command(Channel::Source).isEmpty());
+        QVERIFY(updates::command(Channel::Flatpak).contains("io.github.homelabineer.ReoViewer"));
     }
     void networksToSearch()
     {

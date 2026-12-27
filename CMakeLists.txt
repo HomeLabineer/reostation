@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(reoviewer VERSION 0.24.0 LANGUAGES CXX)
+project(reoviewer VERSION 0.25.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,8 +29,11 @@ add_library(reoviewer_core STATIC
   src/core/BcCodec.cpp src/core/BcSession.cpp src/core/MediaParser.cpp
   src/core/Remuxer.cpp src/core/NvrHttp.cpp src/core/Secrets.cpp
   src/core/ByteQueue.cpp src/core/Recordings.cpp src/core/Boxes.cpp
-  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp src/core/Talk.cpp src/core/Ptz.cpp src/core/EventPictures.cpp src/core/Alerts.cpp src/core/Follow.cpp src/core/Care.cpp src/core/Devices.cpp src/core/Report.cpp src/core/Deter.cpp src/core/Find.cpp)
+  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp src/core/Talk.cpp src/core/Ptz.cpp src/core/EventPictures.cpp src/core/Alerts.cpp src/core/Follow.cpp src/core/Care.cpp src/core/Devices.cpp src/core/Report.cpp src/core/Deter.cpp src/core/Find.cpp src/core/Updates.cpp)
 target_include_directories(reoviewer_core PUBLIC src/core)
+# Packagers: dnf, apt, or anything else for another package manager. Flatpak is noticed by itself.
+set(REOVIEWER_CHANNEL "source" CACHE STRING "How this build is installed, so the update check can say how to update it")
+set_source_files_properties(src/core/Updates.cpp PROPERTIES COMPILE_DEFINITIONS "REOVIEWER_CHANNEL=\"${REOVIEWER_CHANNEL}\"")
 target_link_libraries(reoviewer_core PUBLIC Qt6::Core Qt6::Network
   PRIVATE OpenSSL::Crypto PkgConfig::AV PkgConfig::SECRET)
 
