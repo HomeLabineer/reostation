@@ -39,6 +39,10 @@ Choose how your cameras are arranged on the Live page, or make your own arrangem
 
 Click the page number in the toolbar to change pages every 10, 20, 30 or 60 seconds. It waits while a camera is open.
 
+## Groups of cameras
+
+The ready-made layouts can show only a [group of cameras](live.md). Your own layouts keep the cameras you put in them.
+
 ## Delete a layout
 
 Pick the layout, click **Customize…**, then **Delete layout**.

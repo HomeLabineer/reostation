@@ -3,6 +3,7 @@
 #pragma once
 #include "Deter.h"
 #include "Follow.h"
+#include "Groups.h"
 #include "Layouts.h"
 #include "NvrHttp.h"
 #include <QWidget>
@@ -66,6 +67,9 @@ public:
     void setTurn(int seconds); // the next page by itself; 0 for never
     void setLayoutKey(const QString &key);
     QString layoutKey() const { return m_state.current; }
+    void setGroups(const QList<CameraGroup> &all);
+    void setGroup(int id); // only its cameras in the ready-made layouts; 0 for all
+    int group() const { const CameraGroup *g = groupNow(); return g ? g->id : 0; }
     void setClear(bool on); // for a single camera; layouts always use the lighter streams
     void setSound(int channel); // -1 is silence; one camera at a time
     int sound() const { return m_sound; }
@@ -102,6 +106,7 @@ signals:
     void recordingRequested(int channel, const QDateTime &at);
     void message(const QString &text);
     void followChanged(bool on);
+    void groupsWanted(); // to change them
     void labelsMoved(); // MpvWidget::titlePlaces is different now
 
 protected:
@@ -125,6 +130,9 @@ private:
     void arrange();
     void play(Tile &t);
     void fillLayouts();
+    void fillGroups();
+    const CameraGroup *groupNow() const; // none with a layout of one's own, or if its cameras aren't there
+    bool inGroup(int channel) const;
     void updateBar();
     void updateTileBar(Tile &t);
     void updateEditPanel();
@@ -159,6 +167,7 @@ private:
 
     QList<Tile *> m_tiles;
     layouts::State m_state;
+    QList<CameraGroup> m_groups;
     int m_single = -1, m_sound = -1, m_focus = -1;
     Follow m_follow;
     QTimer *m_followTimer;
@@ -176,7 +185,7 @@ private:
     QWidget *m_canvas, *m_bar, *m_editPanel;
     LayoutEditor *m_editor;
     QComboBox *m_layouts;
-    QToolButton *m_edit, *m_delete, *m_fluent, *m_clear, *m_quiet, *m_boxButton, *m_back;
+    QToolButton *m_groupButton, *m_edit, *m_delete, *m_fluent, *m_clear, *m_quiet, *m_boxButton, *m_back;
     QToolButton *m_full;
     QWidget *m_quality;
     QLineEdit *m_name;

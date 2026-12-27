@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.0 (2026-12-27)
+
+- Camera groups: save the cameras you picked on the Events page as a group, such as "Front of house", and show only those cameras there or in live view with one click
+
 ## 0.30.0 (2026-12-27)
 
 - Open in full screen, for a computer that only shows cameras: a setting, or `reostation --full-screen`. It waits for the recorder without asking questions, and can start when you sign in

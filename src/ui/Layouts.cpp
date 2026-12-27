@@ -214,6 +214,7 @@ State State::load(const QString &path)
     s.current = o.value("current").toString(s.current);
     s.singleClear = o.value("singleClear").toBool(true);
     s.follow = o.value("follow").toBool();
+    s.group = o.value("group").toInt();
     s.turn = qBound(0, o.value("turn").toInt(), 3600);
     s.followMotion = o.value("followMotion").toBool(true);
     for (const auto &v : o.value("order").toArray())
@@ -288,7 +289,7 @@ bool State::save(const QString &path) const
     QDir().mkpath(QFileInfo(path).path());
     QSaveFile f(path);
     return f.open(QIODevice::WriteOnly)
-        && f.write(QJsonDocument(QJsonObject{{"current", current}, {"singleClear", singleClear}, {"follow", follow}, {"turn", turn}, {"followMotion", followMotion}, {"order", orderJson},
+        && f.write(QJsonDocument(QJsonObject{{"current", current}, {"singleClear", singleClear}, {"follow", follow}, {"group", group}, {"turn", turn}, {"followMotion", followMotion}, {"order", orderJson},
                                              {"shapes", shapesJson}, {"labels", labelsJson}, {"zooms", zoomsJson}, {"timeline", timeline}, {"custom", customJson}}).toJson()) > 0
         && f.commit();
 }

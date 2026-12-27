@@ -4,6 +4,7 @@
 #pragma once
 #include "EventList.h"
 #include "EventStore.h"
+#include "Groups.h"
 #include <QDate>
 #include <QSet>
 #include <QWidget>
@@ -38,6 +39,7 @@ public:
     void setCamera(int channel) { choose(channel < 0 ? QSet<int>() : QSet<int>{channel}); }
     void toggleCamera(int channel); // one more, or one less
     QSet<int> chosen() const; // of those that are there; empty for all
+    void setGroups(const QList<CameraGroup> &all);
     void setRecognises(const QHash<int, int> &able); // what each camera can, as far as that is known
     void setBoxes(bool on) { m_boxes = on; }
     void play(int index, int offset); // tenths of a second from the start of the event
@@ -54,6 +56,8 @@ signals:
     void saveRequested(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void cameraChanged();
     void chosenByHand(const QSet<int> &channels); // to remember
+    void groupWanted(const QSet<int> &cameras, const QString &name); // to save them; the name it may well get
+    void groupsWanted(); // to change them
     void message(const QString &text);
 
 protected:
@@ -70,6 +74,7 @@ private:
     int kindMask() const;
     bool shows(int channel) const;
     void fillCameras();
+    QSet<int> thereOf(const CameraGroup &g) const; // as chosen() would say it
     void markDays(); // in the calendar, and looks up what is missing while it is open
     QString monthKey(int channel) const;
     void shape();
@@ -79,6 +84,8 @@ private:
     QList<Camera> m_cams;
     QDate m_day;
     QSet<int> m_chosen; // may name cameras that aren't there right now
+    QList<CameraGroup> m_groups;
+    QString m_picked; // the last group picked
     QHash<int, QList<Detection>> m_found; // of the day, by camera
     QHash<int, qint64> m_foundAt;
     QHash<int, int> m_able;

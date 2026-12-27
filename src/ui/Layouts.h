@@ -47,6 +47,7 @@ QList<Placement> enlarge(QList<Placement> tiles, int channel);
 struct State {
     QString current = QStringLiteral("fitted"); // a preset's key, or "custom:NAME"
     QList<int> order;
+    int group = 0; // only its cameras in the ready-made layouts; 0 for all. See CameraGroup
     bool follow = false, followMotion = true; // the largest place goes to the camera that sees something; see Follow
     int turn = 0; // seconds until the next page comes by itself; 0 for never
     bool singleClear = true; // full quality when one camera fills the page; layouts are always light

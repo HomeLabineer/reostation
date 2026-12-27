@@ -1,7 +1,7 @@
 <p align="center"><img src="packaging/icon-128.png" width="96" alt=""></p>
 <h1 align="center">ReoStation</h1>
 <p align="center">A native Linux app for Reolink cameras and recorders.<br><sub>Not affiliated with Reolink.</sub></p>
-<p align="center"><a href="docs/help/README.md">Help</a> · Tutorials (<i>coming soon</i>) · <a href="../../issues">Report a problem</a></p>
+<p align="center"><a href="docs/help/README.md">Help</a> · <a href="../../issues">Report a problem</a></p>
 
 ![Demo: a courier rings the doorbell and is answered, the events of a day and a night are looked through, and a recording of the dog is trimmed](docs/images/demo.gif)
 

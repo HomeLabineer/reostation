@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "Alerts.h"
+#include "Groups.h"
 #include "Secrets.h"
 #include <QSet>
 #include <functional>
@@ -55,6 +56,7 @@ struct Settings {
     bool checkUpdates = false; // once a day, by asking GitHub
     QDateTime checkedUpdates; // when that was
     QString toldUpdate; // the version it told about, so it does that once
+    QList<CameraGroup> groups;
     QSet<int> eventCameras; // shown on the events page; empty for all
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests

@@ -47,6 +47,10 @@ If your cameras have them, buttons for all floodlights and all sirens are at the
 
 You can turn these buttons off, or have them ask for your PIN, in [ReoStation settings](settings.md).
 
+## Show only some cameras
+
+Once you've saved a group on the [Events](events.md) page, such as "Front of house", a button next to the layout list shows only its cameras. **Edit groups…** in the same menu renames or deletes them.
+
 ## Go back by itself
 
 In **Settings**, choose **ReoStation** and turn on **Return to all cameras after no activity for** if you want an open camera to close after a while.

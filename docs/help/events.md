@@ -13,6 +13,7 @@ Everything your cameras detected on a day, with pictures.
 
 - **Something missing?** Check the filters at the top. **Motion** is off at first, because there can be a lot of it.
 - **Only some cameras?** Click **All cameras** and check the ones you want, or use the **+** next to a camera's name. ReoStation remembers your choice.
+- **Always the same ones?** Pick them, then choose **Save as group…** in the same menu. Next time, one click on the group shows only those.
 - **How long is a saved clip?** It's the whole event, plus five seconds before and after.
 
 ## Shortcuts
