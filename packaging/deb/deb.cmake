@@ -26,8 +26,9 @@ set(CPACK_DEBIAN_PACKAGE_PRIORITY optional)
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 # Loaded while running, so not found by looking at the program: Wayland, the pictures of the help, a place for the password,
-# and what lets the graphics chip decode video (a fresh Ubuntu has none for Intel).
-set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, qt6-image-formats-plugins, gnome-keyring | org.freedesktop.secrets | kwalletmanager, va-driver-all | va-driver")
+# and what lets the graphics chip decode video (a fresh Ubuntu has none for Intel). Without
+# "| va-driver": Mesa counts as one on Ubuntu, but it has nothing for Intel.
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, qt6-image-formats-plugins, gnome-keyring | org.freedesktop.secrets | kwalletmanager, va-driver-all")
 set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
 set(CPACK_STRIP_FILES ON)
 

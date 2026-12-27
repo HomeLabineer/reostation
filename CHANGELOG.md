@@ -12,6 +12,7 @@ Every version lists what was **added**, **changed**, **fixed** or **removed**, a
 ### Fixed
 
 - Saving a motion zone no longer changes the zones for people, vehicles and animals. Some recorders copied it to all of them. If you've saved a motion zone before, check the other three
+- The .deb package brings Intel's video driver on Ubuntu, too
 
 ## 0.35.0 (2026-12-27)
 
