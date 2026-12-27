@@ -85,6 +85,7 @@ Settings Settings::load()
     s.recentCameras = numbers(QStringLiteral("recent/cameras"));
     s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
     s.recent = f.value(QStringLiteral("recent/on"), s.recent).toBool();
+    s.recentFull = f.value(QStringLiteral("recent/full"), s.recent).toBool(); // it was one setting once
     s.recentKinds = f.value(QStringLiteral("recent/kinds"), s.recentKinds).toInt() & (Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Motion);
     for (const QString &k : f.childGroups())
         if (bool ok = false; k.startsWith(u"group")) {
@@ -153,6 +154,7 @@ void Settings::save() const
     f.setValue(QStringLiteral("buttons/noLight"), text(noLight));
     f.setValue(QStringLiteral("events/cameras"), text(eventCameras));
     f.setValue(QStringLiteral("recent/on"), recent);
+    f.setValue(QStringLiteral("recent/full"), recentFull);
     f.setValue(QStringLiteral("recent/kinds"), recentKinds);
     f.setValue(QStringLiteral("recent/onScreen"), recentOnScreen);
     f.setValue(QStringLiteral("recent/cameras"), text(recentCameras));

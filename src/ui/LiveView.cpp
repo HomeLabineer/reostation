@@ -53,8 +53,8 @@ public:
         auto *row = new QHBoxLayout(this);
         row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(0);
-        back->setIcon(theme::icon(QStringLiteral("left"), onPicture ? QColor(Qt::white) : QColor()));
-        next->setIcon(theme::icon(QStringLiteral("right"), onPicture ? QColor(Qt::white) : QColor()));
+        back->setIcon(onPicture ? theme::icon(QStringLiteral("left"), Qt::white) : theme::icon(QStringLiteral("left"), back));
+        next->setIcon(onPicture ? theme::icon(QStringLiteral("right"), Qt::white) : theme::icon(QStringLiteral("right"), next));
         back->setToolTip(LiveView::tr("Previous page (Page Up)"));
         next->setToolTip(LiveView::tr("Next page (Page Down)"));
         text->setPopupMode(QToolButton::InstantPopup);
@@ -467,16 +467,13 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     box->setSpacing(10);
     box->addWidget(m_bar);
     box->addWidget(m_editPanel);
-    m_row = new QHBoxLayout;
-    m_row->setSpacing(10);
     auto *pictures = new QVBoxLayout;
     pictures->setSpacing(10);
     pictures->addWidget(m_canvas, 1);
     m_strip = new Timeline;
     m_strip->hide();
     pictures->addWidget(m_strip);
-    m_row->addLayout(pictures, 1);
-    box->addLayout(m_row, 1);
+    box->addLayout(pictures, 1);
     connect(m_strip, &Timeline::timePicked, this, [this](const QDateTime &at) {
         if (m_single >= 0 && at < QDateTime::currentDateTime().addSecs(-5))
             emit recordingRequested(m_single, at);
@@ -958,7 +955,8 @@ void LiveView::updateTileBar(Tile &t)
     t.volume->setVisible(Volumes::all().on() && on && hasSound);
     t.bar->setVisible((t.bar->property("hover").toBool() || on) && t.stream != Stream::None && m_editor->isHidden());
     t.bar->adjustSize();
-    t.bar->move(qMax(0, t.view->width() - t.bar->width() - 6), 6);
+    const int free = t.view->geometry().right() >= m_canvas->width() - 2 ? m_free : 0;
+    t.bar->move(qMax(0, t.view->width() - t.bar->width() - 6 - free), 6);
 }
 
 void LiveView::updateBar()
@@ -1019,10 +1017,13 @@ void LiveView::addTool(QAction *a)
     bar->insertWidget(bar->indexOf(m_full), b);
 }
 
-void LiveView::setBeside(QWidget *w)
+void LiveView::setBeside(QWidget *w) { m_beside = w; }
+
+void LiveView::setFree(int right)
 {
-    m_beside = w;
-    m_row->addWidget(w);
+    if (std::exchange(m_free, right) != right)
+        for (Tile *t : std::as_const(m_tiles))
+            updateTileBar(*t);
 }
 
 // Which cameras these are doesn't change while one is open or the layout is edited.

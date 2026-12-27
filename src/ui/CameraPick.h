@@ -29,6 +29,7 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent *e) override;
+    void changeEvent(QEvent *e) override;
 
 private:
     void pick(int what);

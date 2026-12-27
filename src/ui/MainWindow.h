@@ -35,6 +35,7 @@ class QCheckBox;
 class RecorderCard;
 class QVBoxLayout;
 class RecentAlerts;
+class Sidebar;
 class RecorderPage;
 class SettingsPage;
 
@@ -56,8 +57,11 @@ public:
     EventsPage *events() const { return m_events; }
     void showRecorder(int number = -1); // -1: the first
     void showSettings();
-    void setRecent(bool on); // the latest alerts beside live video
+    void setRecent(bool on); // the latest alerts beside live video; like setSidebar()
+    bool recentOn() const { return m_full ? m_settings.recentFull : m_settings.recent; }
     RecentAlerts *recent() const { return m_recent; }
+    Sidebar *navigation() const { return m_nav; }
+    Sidebar *alerts() const { return m_alerts; } // with recent() in it
     void toFront(); // from the tray, or when ReoStation is started again
     void quit();
     AlertSettings *alertSettings() const { return m_alertSettings; }
@@ -102,6 +106,8 @@ protected:
     void resizeEvent(QResizeEvent *) override;
     void changeEvent(QEvent *) override;
     void closeEvent(QCloseEvent *) override;
+    bool eventFilter(QObject *o, QEvent *e) override;
+    bool focusNextPrevChild(bool next) override;
 
 private:
     // The dialog for a new recorder, or for one there is.
@@ -141,7 +147,8 @@ private:
     void note(const QString &text, const QString &action = {}, const std::function<void()> &run = {});
     void placeToast();
     void applyFull();
-    void applySidebar();
+    void applySidebars(); // shows what is wanted, as far as there is room
+    void applyNight();
     void feedRecent();
     void setIdle(bool on);
     void updateList();
@@ -253,8 +260,8 @@ private:
     QLabel *m_toastText;
     QPushButton *m_toastAction;
     QTimer *m_toastTimer, *m_mouseTimer;
-    QWidget *m_side;
-    QPushButton *m_sideHandle;
+    Sidebar *m_nav, *m_alerts = nullptr;
+    Sidebar *m_kept = nullptr; // the one that stays where there is no room for both
     QAction *m_names, *m_clock, *m_labels, *m_look;
     QAction *m_camerasWrite; // in the menu: how many write it themselves
     QLabel *m_labelNote;

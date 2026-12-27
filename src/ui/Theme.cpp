@@ -8,10 +8,12 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QStyleFactory>
 #include <QStyleHints>
 #include <QTextDocument>
+#include <QWidget>
 
 namespace theme {
 
@@ -33,14 +35,15 @@ static QString sheet(const Colours &c)
     QString s = QStringLiteral(R"(
 QWidget { color: @text; }
 QMainWindow, QDialog, #page, QMessageBox { background: @window; }
-#sidebar { background: @surface; border: none; border-right: 1px solid @border; }
+QWidget[side="left"], QWidget[side="right"] { background: @surface; border: none; }
+QWidget[side="left"] { border-right: 1px solid @border; }
+QWidget[side="right"] { border-left: 1px solid @border; }
 #card { background: @surface; border: 1px solid @border; border-radius: 12px; }
 #cardButton { background: @raised; border: 1px solid transparent; border-radius: 12px; text-align: left; }
 #cardButton:hover { background: @hover; }
 #cardButton:focus, #cardButton:checked { border-color: @accent; }
 #heading { font-size: 15pt; font-weight: 600; }
 #title { font-weight: 600; }
-#recentAlerts { background: @surface; border: 1px solid @border; border-radius: 12px; }
 #helpPanel { background: @surface; border: none; border-left: 1px solid @border; }
 #tip { background: @raised; border-radius: 10px; }
 #stepNumber { background: @accent; color: @onAccent; border-radius: 12px; font-weight: 600; }
@@ -117,8 +120,11 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QProgressBar { background: @raised; border: none; border-radius: 3px; min-height: 6px; max-height: 6px; }
 QProgressBar::chunk { background: @accent; border-radius: 3px; }
 QToolTip { background: @text; color: @surface; border: none; padding: 4px 7px; }
-#sideHandle { background: @accent; color: #231500; border: 1px solid #231500; border-left: none; font-weight: 800; border-radius: 0px; border-top-right-radius: 7px; border-bottom-right-radius: 7px; padding: 0px; font-size: 15px; }
-#sideHandle:hover { background: #ffc266; }
+QPushButton[handle="left"], QPushButton[handle="right"] { background: @accent; color: #231500; border: 1px solid #231500; border-radius: 0px; font-weight: 800; padding: 0px; font-size: 15px; }
+QPushButton[handle="left"] { border-left: none; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
+QPushButton[handle="right"] { border-right: none; border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
+QPushButton[handle="left"]:hover, QPushButton[handle="right"]:hover { background: #ffc266; }
+QPushButton[handle="left"]:focus, QPushButton[handle="right"]:focus { background: #231500; color: @accent; border-color: @accent; }
 #toast { background: @text; border-radius: 10px; }
 #toast QLabel { color: @surface; }
 #toast QPushButton { background: transparent; color: @toastLink; font-weight: 600; }
@@ -148,13 +154,8 @@ QCalendarWidget QAbstractItemView { background: @surface; border: none; outline:
     return out + s.sliced(at);
 }
 
-static void apply()
+static QPalette palette(const Colours &c)
 {
-    bool dark = s_mode == Mode::Dark;
-    if (s_mode == Mode::System)
-        dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
-    s_now = dark ? kDark : kLight;
-    const Colours &c = s_now;
     QPalette p;
     p.setColor(QPalette::Window, c.window);
     p.setColor(QPalette::WindowText, c.text);
@@ -172,8 +173,34 @@ static void apply()
     p.setColor(QPalette::Mid, c.border);
     for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
         p.setColor(QPalette::Disabled, role, c.muted);
-    QApplication::setPalette(p);
-    qApp->setStyleSheet(sheet(c));
+    return p;
+}
+
+void setNight(QWidget *w, bool on)
+{
+    if (w->property("night").toBool() == on)
+        return;
+    w->setProperty("night", on);
+    w->setPalette(on ? palette(kDark) : QPalette());
+    w->setStyleSheet(on ? sheet(kDark) : QString()); // goes before the one of the application, which may change meanwhile
+}
+
+const Colours &of(const QWidget *w)
+{
+    for (; w; w = w->parentWidget()) // a menu belongs to its button
+        if (w->property("night").toBool())
+            return kDark;
+    return s_now;
+}
+
+static void apply()
+{
+    bool dark = s_mode == Mode::Dark;
+    if (s_mode == Mode::System)
+        dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    s_now = dark ? kDark : kLight;
+    QApplication::setPalette(palette(s_now));
+    qApp->setStyleSheet(sheet(s_now));
 }
 
 void setMode(Mode m)
@@ -204,6 +231,7 @@ static QStringList drawing(const QString &name)
 {
     static const QHash<QString, QStringList> all{
         {QStringLiteral("sidebar"), {QStringLiteral("R 3 4.5 18 15 3"), QStringLiteral("M 9.5 4.5 L 9.5 19.5")}},
+        {QStringLiteral("sidebar-right"), {QStringLiteral("R 3 4.5 18 15 3"), QStringLiteral("M 14.5 4.5 L 14.5 19.5")}},
         {QStringLiteral("live"), {QStringLiteral("R 2.5 6 13 12 3"), QStringLiteral("M 15.5 10.5 L 21.5 7 L 21.5 17 L 15.5 13.5")}},
         {QStringLiteral("recordings"), {QStringLiteral("O 12 12 9"), QStringLiteral("M 12 7 L 12 12 L 15.5 14")}},
         {QStringLiteral("events"), {QStringLiteral("R 3 4 8 6.5 1.6"), QStringLiteral("R 3 13.5 8 6.5 1.6"), QStringLiteral("M 14.5 6 L 21 6"), QStringLiteral("M 14.5 9 L 18.5 9"), QStringLiteral("M 14.5 15.5 L 21 15.5"), QStringLiteral("M 14.5 18.5 L 18.5 18.5")}},
@@ -249,7 +277,6 @@ static QStringList drawing(const QString &name)
         {QStringLiteral("strip"), {QStringLiteral("R 3 4.5 18 8.5 2"), QStringLiteral("M 3 18.5 L 21 18.5"), QStringLiteral("M 8 16.5 L 8 20.5"), QStringLiteral("M 16 16.5 L 16 20.5")}},
         {QStringLiteral("say"), {QStringLiteral("M 5.5 4.5 L 18.5 4.5 C 19.9 4.5 20.5 5.3 20.5 6.5 L 20.5 14 C 20.5 15.3 19.9 16 18.5 16 L 11 16 L 6.5 20 L 6.5 16 L 5.5 16 C 4.1 16 3.5 15.3 3.5 14 L 3.5 6.5 C 3.5 5.3 4.1 4.5 5.5 4.5 Z"), QStringLiteral("M 10.3 7.8 L 14.5 10.2 L 10.3 12.7 Z")}},
         {QStringLiteral("camera"), {QStringLiteral("R 3 7 18 12.5 2.5"), QStringLiteral("O 12 13.2 3.6"), QStringLiteral("M 8.5 7 L 10 4.5 L 14 4.5 L 15.5 7")}},
-        {QStringLiteral("recent"), {QStringLiteral("R 3 4.5 18 15 3"), QStringLiteral("M 13.8 4.5 L 13.8 19.5"), QStringLiteral("F R 15.8 7.2 3.2 2.6 0.7"), QStringLiteral("F R 15.8 11.4 3.2 2.6 0.7")}},
         {QStringLiteral("person"), {QStringLiteral("F O 12 7.2 4.2"), QStringLiteral("F M 4 20.5 C 4 11 20 11 20 20.5 Z")}},
         {QStringLiteral("vehicle"), {QStringLiteral("F M 2.5 16.5 L 2.5 12.5 C 2.5 11.6 3 11 4 10.8 L 6 10.3 L 8 6.8 C 8.4 6.2 8.8 6 9.5 6 L 15 6 C 15.7 6 16.2 6.2 16.6 6.8 L 18.8 10.3 C 20.6 10.6 21.5 11.4 21.5 13 L 21.5 16.5 Z"), QStringLiteral("F O 7.2 17 2.4"), QStringLiteral("F O 16.8 17 2.4")}},
         {QStringLiteral("animal"), {QStringLiteral("F M 12 11.5 C 9 11.5 6.5 15.3 6.5 17.8 C 6.5 21.4 10 19.8 12 19.8 C 14 19.8 17.5 21.4 17.5 17.8 C 17.5 15.3 15 11.5 12 11.5 Z"), QStringLiteral("F O 4.8 11.6 2.1"), QStringLiteral("F O 9 6.4 2.3"), QStringLiteral("F O 15 6.4 2.3"), QStringLiteral("F O 19.2 11.6 2.1")}},
@@ -301,10 +328,11 @@ static void draw(QPainter &p, const QString &name, const QRectF &r, const QColor
 class Engine : public QIconEngine
 {
 public:
-    Engine(QString name, QColor fixed) : m_name(std::move(name)), m_fixed(fixed) {}
+    Engine(QString name, QColor fixed, const QWidget *on) : m_name(std::move(name)), m_fixed(fixed), m_on(on) {}
     void paint(QPainter *p, const QRect &r, QIcon::Mode mode, QIcon::State state) override
     {
-        QColor c = m_fixed.isValid() ? m_fixed : state == QIcon::On ? s_now.accentText : s_now.text;
+        const Colours &all = of(m_on);
+        QColor c = m_fixed.isValid() ? m_fixed : state == QIcon::On ? all.accentText : all.text;
         if (mode == QIcon::Disabled)
             c.setAlphaF(0.4f);
         draw(*p, m_name, r, c);
@@ -317,14 +345,16 @@ public:
         paint(&p, QRect(QPoint(), size), mode, state);
         return out;
     }
-    QIconEngine *clone() const override { return new Engine(m_name, m_fixed); }
+    QIconEngine *clone() const override { return new Engine(m_name, m_fixed, m_on); }
 
 private:
     QString m_name;
     QColor m_fixed;
+    QPointer<const QWidget> m_on;
 };
 
-QIcon icon(const QString &name, const QColor &fixed) { return QIcon(new Engine(name, fixed)); }
+QIcon icon(const QString &name, const QColor &fixed) { return QIcon(new Engine(name, fixed, nullptr)); }
+QIcon icon(const QString &name, const QWidget *on) { return QIcon(new Engine(name, {}, on)); }
 
 QString tip(const QString &text) { return Qt::mightBeRichText(text) ? QStringLiteral("<span>%1</span>").arg(text.toHtmlEscaped()) : text; }
 

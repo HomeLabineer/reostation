@@ -111,7 +111,7 @@ void CameraList::update(const Row &r)
     r.name->setChecked(in);
     r.add->setVisible(m_picking != Pick::None);
     r.add->setChecked(in);
-    r.add->setIcon(theme::icon(in ? QStringLiteral("check") : QStringLiteral("add")));
+    r.add->setIcon(theme::icon(in ? QStringLiteral("check") : QStringLiteral("add"), r.add));
     const QString tip = m_picking == Pick::Events ? (in ? tr("Hide events from %1").arg(r.text) : tr("Show events from %1").arg(r.text)) : in ? tr("Remove %1 from split screen").arg(r.text) : tr("Add %1 to split screen").arg(r.text);
     r.add->setToolTip(tip);
     r.add->setAccessibleName(tip);

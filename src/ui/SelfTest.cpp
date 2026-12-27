@@ -30,6 +30,7 @@
 #include "AlertList.h"
 #include "CameraPick.h"
 #include "RecentAlerts.h"
+#include "Sidebar.h"
 #include "Talker.h"
 #include "Theme.h"
 #include "RecorderPage.h"
@@ -1514,6 +1515,200 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(failures ? 1 : 0);
             return;
         }
+        if (part == u"sides") { // recent alerts work like the sidebar at the other edge: in a window, in a narrow one and in full screen
+            RecentAlerts *ra = w->recent();
+            const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
+            auto *menu = ra->findChild<QMenu *>(QStringLiteral("recentCameras"));
+            auto *pick = ra->findChild<QToolButton *>(QStringLiteral("recentCamerasButton"));
+            auto *tool = w->findChild<QAction *>(QStringLiteral("recentOn"));
+            QWidget *stage = live->findChild<QWidget *>(QStringLiteral("stage"));
+            RecentAlerts::clock = [] { return QDateTime::fromString(QStringLiteral("2026-12-24T14:26:00"), Qt::ISODate); };
+            Sidebar *nav = w->navigation(), *side = w->alerts();
+            const auto whole = [&] {
+                bool inside = true;
+                for (QWidget *b : live->findChildren<QAbstractButton *>())
+                    if (b->isVisible() && !b->parentWidget()->objectName().startsWith(u"tileBar"))
+                        inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
+                return inside;
+            };
+            const auto at = [&](const QWidget *x) { return QRect(x->mapTo(w, QPoint()), x->size()); };
+            const auto mirrored = [&](QRect r) { return QRect(w->width() - r.right() - 1, r.y(), r.width(), r.height()); };
+            const auto beside = [&] { // the edge of the window, all of its height, and the pictures right next to it
+                const QRect r = at(ra), other = at(nav->panel());
+                return r.height() == w->height() && r.width() == Sidebar::Width && (!nav->open() || r == mirrored(other));
+            };
+            const auto surfaces = [](const QImage &i) { // of the light theme: how many in a hundred pixels
+                const QList<QRgb> light{0xfff3f4f7, 0xffffffff, 0xffeef0f4, 0xffe4e7ee, 0xffd9dde5};
+                qint64 n = 0;
+                for (int y = 0; y < i.height(); ++y)
+                    for (int x = 0; x < i.width(); ++x)
+                        n += light.contains(i.pixel(x, y) | 0xff000000);
+                return 100.0 * double(n) / double(qMax(1, i.width() * i.height()));
+            };
+            const auto brightest = [](const QImage &i, const QRect &r) {
+                int most = 0;
+                for (int y = r.top(); y <= r.bottom(); ++y)
+                    for (int x = r.left(); x <= r.right(); ++x)
+                        most = qMax(most, qGray(i.pixel(x, y)));
+                return most;
+            };
+            const auto dark = [&](const QWidget *panel) { // on its own, and along all four of its edges
+                const QImage all = w->grab().toImage();
+                const QRect r = at(panel);
+                int edges = 0;
+                for (const QRect &line : {QRect(r.x(), r.y(), 2, r.height()), QRect(r.right() - 1, r.y(), 2, r.height()), QRect(r.x(), r.y(), r.width(), 2), QRect(r.x(), r.bottom() - 1, r.width(), 2)})
+                    edges = qMax(edges, brightest(all, line));
+                const double part = surfaces(all.copy(r));
+                std::printf("      light: %.2f %%, edges up to %d\n", part, edges);
+                return part < 1 && edges < 90;
+            };
+            // Neither handle covers a button, also none that comes with the pointer.
+            const auto clear = [&](const Sidebar *s) {
+                bool ok = s->handle()->isVisible();
+                for (const auto &c : w->cameras())
+                    if (QWidget *v = live->view(c.channel); v->isVisible() && v->width() > 10) {
+                        QEvent in(QEvent::Enter), out(QEvent::Leave);
+                        QCoreApplication::sendEvent(v, &in);
+                        for (auto *b : v->findChildren<QAbstractButton *>())
+                            ok &= !b->isVisible() || !at(b).intersects(at(s->handle()));
+                        QCoreApplication::sendEvent(v, &out);
+                    }
+                for (QWidget *b : w->findChildren<QAbstractButton *>())
+                    if (b != s->handle() && b->isVisible() && b->window() == w)
+                        ok &= !at(b).intersects(at(s->handle()));
+                return ok;
+            };
+            const auto edgeTest = [&](const QString &name) {
+                w->setRecent(true);
+                check("alerts are there", waitFor([&] { return ra->items().size() >= 4 && ra->hasPicture(0) && ra->hasPicture(1) && ra->hasPicture(2) && ra->hasPicture(3); }, 25000));
+                for (const char *t : {"light", "dark"}) {
+                    const auto called = [&](const char *what) { return QStringLiteral("%1-%2-%3").arg(name, QLatin1StringView(what), QLatin1StringView(t)); };
+                    w->setTheme(QLatin1StringView(t));
+                    w->setRecent(true);
+                    w->setSidebar(true);
+                    rest(500);
+                    check("as high as the window, and mirrored", beside() && mirrored(at(nav->hideButton())) == at(side->hideButton()) && !side->handle()->isVisible() && !nav->handle()->isVisible());
+                    shot(called("window"));
+                    side->hideButton()->click();
+                    nav->hideButton()->click();
+                    rest(400);
+                    check("the buttons in them put them away", !ra->isVisible() && !nav->panel()->isVisible() && !tool->isChecked());
+                    check("and there are two handles, a pair", clear(side) && clear(nav) && mirrored(at(nav->handle())) == at(side->handle()));
+                    shot(called("window-hidden"));
+                    side->handle()->click();
+                    nav->handle()->click();
+                    check("which bring them back", ra->isVisible() && nav->panel()->isVisible() && tool->isChecked());
+
+                    w->setFull(true);
+                    waitFor([&] { return w->isFullScreen(); }, 3000);
+                    w->setRecent(true); // whatever full screen had before
+                    w->setSidebar(true);
+                    rest(1200);
+                    const QRect pictures = at(stage), left = at(nav->edge() == Qt::LeftEdge ? nav->panel() : ra), right = at(nav->edge() == Qt::LeftEdge ? ra : nav->panel());
+                    check("in full screen, too, with nothing between them and the pictures", beside() && pictures.left() == left.right() + 1 && pictures.right() == right.left() - 1 && pictures.height() == w->height());
+                    check("both are dark there", dark(ra) && dark(nav->panel()));
+                    pick->showMenu();
+                    rest(300);
+                    const QImage m = menu->grab().toImage();
+                    menu->grab().save(dir + u'/' + called("full-menu") + QStringLiteral(".png"));
+                    check("and so is the menu", surfaces(m) < 3);
+                    menu->close();
+                    shot(called("full"));
+                    QPushButton *leave = nullptr;
+                    for (auto *b : w->findChildren<QPushButton *>())
+                        if (b->text() == MainWindow::tr("Exit full screen"))
+                            leave = b;
+                    check("beside the button to leave", leave && !at(leave).intersects(at(ra)) && !at(leave).intersects(at(nav->panel())) && at(leave).right() < right.left());
+                    w->setTheme(QStringLiteral("dark"));
+                    w->setTheme(QStringLiteral("light"));
+                    rest(300);
+                    check("another theme changes nothing now", dark(ra) && dark(nav->panel()));
+                    w->setTheme(QLatin1StringView(t));
+                    side->hideButton()->click();
+                    nav->hideButton()->click();
+                    QTest::mouseMove(w->windowHandle(), w->rect().center());
+                    rest(400);
+                    check("handles in full screen, with every button on the pictures free", clear(side) && clear(nav) && at(stage) == w->rect());
+                    shot(called("full-hidden"));
+                    check("they go with the pointer", waitFor([&] { return !side->handle()->isVisible() && !nav->handle()->isVisible(); }, 6000));
+                    QTest::mouseMove(w->windowHandle(), w->rect().center() + QPoint(40, 40));
+                    check("and come back with it", waitFor([&] { return side->handle()->isVisible() && nav->handle()->isVisible(); }, 2000));
+                    w->setFull(false);
+                    waitFor([&] { return !w->isFullScreen(); }, 3000);
+                    rest(600);
+                    check("the window still has them", ra->isVisible() && nav->panel()->isVisible());
+                    const QColor back = w->grab().toImage().pixelColor(at(ra).x() + 5, at(ra).y() + 5);
+                    check("in its own theme", back == theme::now().surface && theme::now().dark == (t == std::string_view("dark")));
+                    w->setFull(true);
+                    waitFor([&] { return w->isFullScreen(); }, 3000);
+                    rest(300);
+                    check("and full screen remembers that it has none", !ra->isVisible() && !nav->panel()->isVisible());
+                    w->setFull(false);
+                    waitFor([&] { return !w->isFullScreen(); }, 3000);
+                    rest(500);
+                }
+                // From one edge to the other with the keyboard.
+                w->setRecent(false);
+                w->activateWindow();
+                const auto place = [&](const QWidget *x) { return x == nav->handle() || nav->panel()->isAncestorOf(x) ? (nav->edge() == Qt::LeftEdge ? 0 : 2) : x == side->handle() ? (side->edge() == Qt::LeftEdge ? 0 : 2) : 1; };
+                live->setFocus();
+                QWidget *first = nullptr;
+                QList<int> way;
+                bool handled = false;
+                for (int i = 0; i < 80; ++i) {
+                    QTest::keyClick(w, Qt::Key_Tab);
+                    QWidget *f = w->focusWidget();
+                    if (!f || f == first)
+                        break;
+                    if (!first)
+                        first = f;
+                    handled |= f == side->handle();
+                    if (way.isEmpty() || way.last() != place(f))
+                        way << place(f);
+                }
+                check("Tab goes from left to right, and to the handle", handled && way == QList<int>({1, 2, 0})); // it began in the middle
+                side->handle()->setFocus(Qt::TabFocusReason);
+                rest(200);
+                shot(name + QStringLiteral("-focus"));
+                QTest::keyClick(side->handle(), Qt::Key_Space);
+                check("a key presses it", ra->isVisible());
+
+                // Too narrow for both: the one opened last stays.
+                const QSize size = w->size();
+                w->resize(900, 640);
+                rest(700);
+                std::printf("      narrow: %d x %d, pictures %d wide, live needs %d\n", w->width(), w->height(), stage->width(), live->minimumSizeHint().width());
+                const int narrow = w->width();
+                check("a narrow window keeps every button whole", narrow < 1300 && whole() && stage->width() >= 320);
+                check("one sidebar gives way", ra->isVisible() && !nav->panel()->isVisible() && nav->handle()->isVisible());
+                shot(name + QStringLiteral("-narrow"));
+                nav->handle()->click();
+                rest(300);
+                check("and its handle turns that round", !ra->isVisible() && !tool->isChecked() && nav->panel()->isVisible() && side->handle()->isVisible() && whole() && w->width() == narrow);
+                tool->trigger();
+                rest(300);
+                check("as the key does", ra->isVisible() && !nav->panel()->isVisible());
+                w->resize(size);
+                rest(400);
+                check("with room there are both again", ra->isVisible() && nav->panel()->isVisible());
+                w->setHelp(true);
+                rest(400);
+                check("help leaves them alone", !at(w->helpPanel()).intersects(at(ra)) && !at(w->helpPanel()).intersects(at(nav->panel())));
+                shot(name + QStringLiteral("-help"));
+                w->setHelp(false);
+                w->showEvents();
+                rest(300);
+                check("on other pages there is neither the list nor its handle", !ra->isVisible() && !side->handle()->isVisible() && nav->panel()->isVisible());
+                shot(name + QStringLiteral("-events"));
+                w->showLive();
+                waitFor([&] { return live->playing() >= online && ra->isVisible(); }, 15000);
+            };
+            edgeTest(part);
+            RecentAlerts::clock = {};
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         if (part == u"sidebar") { // the latest alerts beside live video; the tests decide what time it is
             RecentAlerts *ra = w->recent();
             AlertList *list = ra->list();
@@ -1536,13 +1731,6 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             };
             const auto flip = [&](int kind) { entry(CameraPick::Kinds + kind)->trigger(); };
             const auto pictures = [&](int rows) { return waitFor([&] { for (int i = 0; i < rows; ++i) if (!ra->hasPicture(i)) return false; return ra->items().size() >= rows; }, 25000); };
-            const auto whole = [&] {
-                bool inside = true;
-                for (QWidget *b : live->findChildren<QAbstractButton *>())
-                    if (b->isVisible() && !b->parentWidget()->objectName().startsWith(u"tileBar"))
-                        inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
-                return inside;
-            };
             QDateTime base = QDateTime::fromString(QStringLiteral("2026-12-24T14:26:00"), Qt::ISODate);
             QElapsedTimer since;
             since.start();
@@ -1554,8 +1742,10 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QWidget *stage = live->findChild<QWidget *>(QStringLiteral("stage"));
             const int wide = stage->width();
             check("it is off at first, and asks for nothing", !ra->isVisible() && !tool()->isChecked() && ra->asked() == 0);
-            tool()->trigger();
-            check("one click shows it beside the pictures", waitFor([&] { return ra->isVisible() && stage->width() == wide - RecentAlerts::Width - 10; }, 1000) && tool()->isChecked());
+            check("the toolbar has no button for it", std::ranges::none_of(live->findChildren<QToolButton *>(), [&](const QToolButton *b) { return b->defaultAction() == tool(); }));
+            check("but its handle is there", w->alerts()->handle()->isVisible());
+            w->alerts()->handle()->click();
+            check("which shows it beside the pictures", waitFor([&] { return ra->isVisible() && stage->width() == wide - Sidebar::Width; }, 1000) && tool()->isChecked());
             check("alerts are found", waitFor([&] { return ra->items().size() == 4; }, 15000));
             bool order4 = true;
             for (int i = 1; i < ra->items().size(); ++i)
@@ -1706,28 +1896,6 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             w->showLive();
             waitFor([&] { return live->playing() >= online; }, 15000);
 
-            // A narrow window, and full screen
-            const QSize size = w->size();
-            w->resize(900, 640);
-            rest(700);
-            std::printf("      narrow: %d x %d, pictures %d wide, live needs %d\n", w->width(), w->height(), stage->width(), live->minimumSizeHint().width());
-            check("a narrow window keeps every button whole", whole() && stage->width() >= 320);
-            shot(QStringLiteral("sidebar-narrow"));
-            w->resize(size);
-            rest(400);
-
-            w->setFull(true);
-            check("it is there in full screen", waitFor([&] { return w->isFullScreen() && ra->isVisible() && ra->mapTo(w, QPoint(ra->width(), 0)).x() <= w->width(); }, 3000));
-            rest(1500);
-            QPushButton *leave = nullptr;
-            for (auto *b : w->findChildren<QPushButton *>())
-                if (b->text() == MainWindow::tr("Exit full screen"))
-                    leave = b;
-            check("beside the button to leave", leave && !QRect(leave->mapTo(w, QPoint()), leave->size()).intersects(QRect(ra->mapTo(w, QPoint()), ra->size())));
-            shot(QStringLiteral("sidebar-full"));
-            w->setFull(false);
-            waitFor([&] { return !w->isFullScreen(); }, 3000);
-            rest(500);
             // Other days
             setTime("2026-12-25T00:10:00");
             ra->setButtons(ra->buttons());
