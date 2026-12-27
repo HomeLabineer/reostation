@@ -63,6 +63,7 @@ Settings Settings::load()
         if (const QTime t = QTime::fromString(f.value(key).toString(), QStringLiteral("HH:mm")); t.isValid())
             *time = t;
     s.tray = f.value(QStringLiteral("view/tray"), s.tray).toBool();
+    s.startFull = f.value(QStringLiteral("view/startFull"), s.startFull).toBool();
     s.trayTold = f.value(QStringLiteral("view/trayTold"), s.trayTold).toBool();
     s.light = f.value(QStringLiteral("buttons/light"), s.light).toBool();
     s.siren = f.value(QStringLiteral("buttons/siren"), s.siren).toBool();
@@ -81,6 +82,13 @@ Settings Settings::load()
     s.noLight = numbers(QStringLiteral("buttons/noLight"));
     s.eventCameras = numbers(QStringLiteral("events/cameras"));
     s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
+    for (const QString &k : f.childGroups())
+        if (bool ok = false; k.startsWith(u"group")) {
+            const CameraGroup g{k.mid(5).toInt(&ok), f.value(k + QStringLiteral("/name")).toString().simplified(), numbers(k + QStringLiteral("/cameras"))};
+            if (ok && g.id > 0 && !g.name.isEmpty() && !g.cameras.isEmpty())
+                s.groups << g;
+        }
+    std::sort(s.groups.begin(), s.groups.end(), [](const CameraGroup &a, const CameraGroup &b) { return a.id < b.id; });
     for (const QString &k : f.childGroups())
         if (bool ok = false; k.startsWith(u"camera"))
             if (const int ch = k.mid(6).toInt(&ok); ok && ch >= 0)
@@ -122,6 +130,7 @@ void Settings::save() const
     f.setValue(QStringLiteral("alerts/to"), alerts.to.toString(QStringLiteral("HH:mm")));
     f.setValue(QStringLiteral("view/tray"), tray);
     f.setValue(QStringLiteral("view/trayTold"), trayTold);
+    f.setValue(QStringLiteral("view/startFull"), startFull);
     f.setValue(QStringLiteral("buttons/light"), light);
     f.setValue(QStringLiteral("buttons/siren"), siren);
     f.setValue(QStringLiteral("buttons/lightPin"), lightPin);
@@ -143,6 +152,13 @@ void Settings::save() const
     for (auto i = direct.cbegin(); i != direct.cend(); ++i) {
         f.setValue(QStringLiteral("camera%1/host").arg(i.key()), i->host);
         f.setValue(QStringLiteral("camera%1/user").arg(i.key()), i->user);
+    }
+    for (const QString &k : f.childGroups())
+        if (k.startsWith(u"group") && !groups::find(groups, k.mid(5).toInt()))
+            f.remove(k);
+    for (const CameraGroup &g : groups) {
+        f.setValue(QStringLiteral("group%1/name").arg(g.id), g.name);
+        f.setValue(QStringLiteral("group%1/cameras").arg(g.id), text(g.cameras));
     }
     pin.isEmpty() ? f.remove(QStringLiteral("view/pin")) : f.setValue(QStringLiteral("view/pin"), pin);
     for (const QString &g : f.childGroups())

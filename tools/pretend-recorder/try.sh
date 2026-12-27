@@ -52,7 +52,8 @@ if [ -n "${CAMERA:-}" ]; then
 fi
 # BATTERY=2 makes that camera a battery camera, OLD=1 gives the recorder firmware with outdated encryption.
 # PTZ=1 gives the last camera a motor and a second lens. SINGLE=3 is that camera without a recorder instead, with its web access still off, as new ones come.
-"$root/build/pretend-recorder" "$footage" ${SINGLE:+--single $SINGLE --web-off} ${PTZ:+--ptz} ${BATTERY:+--battery $BATTERY} ${OLD:+--old --web-off} ${CLOCK:+--clock $CLOCK} ${LINGER:+--linger $LINGER} --answers "$root/tests/data/recorder.json" --port "$port" --web-port "$web" --rtsp-port "$rtsp" --time "${TIME:-day}" <&0 &
+late=0; [ "${RECORDERS:-1}" = 2 ] || late=${LATE:-0} # with a single recorder it is that one
+(sleep "$late"; exec "$root/build/pretend-recorder" "$footage" ${SINGLE:+--single $SINGLE --web-off} ${PTZ:+--ptz} ${BATTERY:+--battery $BATTERY} ${OLD:+--old --web-off} ${CLOCK:+--clock $CLOCK} ${LINGER:+--linger $LINGER} --answers "$root/tests/data/recorder.json" --port "$port" --web-port "$web" --rtsp-port "$rtsp" --time "${TIME:-day}" <&0) <&0 &
 recorder=$!
 trap 'kill $recorder ${second:-} 2>/dev/null || true' EXIT INT TERM
 sleep 1

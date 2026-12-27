@@ -39,6 +39,10 @@ QMainWindow, QDialog, #page, QMessageBox { background: @window; }
 #cardButton:focus, #cardButton:checked { border-color: @accent; }
 #heading { font-size: 15pt; font-weight: 600; }
 #title { font-weight: 600; }
+#helpPanel { background: @surface; border: none; border-left: 1px solid @border; }
+#tip { background: @raised; border-radius: 10px; }
+#stepNumber { background: @accent; color: @onAccent; border-radius: 12px; font-weight: 600; }
+#key { background: @raised; border: 1px solid @border; border-radius: 5px; padding: 1px 7px; font-weight: 600; }
 #big { font-size: 20pt; font-weight: 600; }
 #muted, #section, #followText { color: @muted; }
 #section { font-size: 8.5pt; font-weight: 600; }
@@ -228,6 +232,8 @@ static QStringList drawing(const QString &name)
         {QStringLiteral("full"), {QStringLiteral("M 4 9 L 4 4 L 9 4"), QStringLiteral("M 15 4 L 20 4 L 20 9"), QStringLiteral("M 20 15 L 20 20 L 15 20"), QStringLiteral("M 9 20 L 4 20 L 4 15")}},
         {QStringLiteral("mic"), {QStringLiteral("F M 12 3 C 9.8 3 9 4.6 9 6 L 9 11 C 9 12.6 10 14 12 14 C 14 14 15 12.6 15 11 L 15 6 C 15 4.6 14.2 3 12 3 Z"), QStringLiteral("M 5.5 11 C 5.5 15 8 17.5 12 17.5 C 16 17.5 18.5 15 18.5 11"), QStringLiteral("M 12 17.5 L 12 21")}},
         {QStringLiteral("about"), {QStringLiteral("O 12 12 9"), QStringLiteral("M 12 11 L 12 16.5"), QStringLiteral("F O 12 7.8 1.2")}},
+        {QStringLiteral("help"), {QStringLiteral("O 12 12 9"), QStringLiteral("M 9.4 9.6 C 9.4 8.1 10.5 7.1 12 7.1 C 13.5 7.1 14.6 8.1 14.6 9.5 C 14.6 11.3 12 11.5 12 13.6"), QStringLiteral("F O 12 16.7 1.2")}},
+        {QStringLiteral("close"), {QStringLiteral("M 6.5 6.5 L 17.5 17.5"), QStringLiteral("M 17.5 6.5 L 6.5 17.5")}},
         {QStringLiteral("follow"), {QStringLiteral("O 12 12 7"), QStringLiteral("F O 12 12 2.2"), QStringLiteral("M 12 2 L 12 6"), QStringLiteral("M 12 18 L 12 22"), QStringLiteral("M 2 12 L 6 12"), QStringLiteral("M 18 12 L 22 12")}},
         {QStringLiteral("left"), {QStringLiteral("M 14.5 6 L 8.5 12 L 14.5 18")}},
         {QStringLiteral("right"), {QStringLiteral("M 9.5 6 L 15.5 12 L 9.5 18")}},

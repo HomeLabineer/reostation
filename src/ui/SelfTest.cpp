@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "Autostart.h"
 #include "SelfTest.h"
 #include "CameraList.h"
 #include "CameraWindow.h"
@@ -18,6 +19,7 @@
 #include "CutSave.h"
 #include "EventsPage.h"
 #include "DayCalendar.h"
+#include "Help.h"
 #include "LiveView.h"
 #include "LayoutEditor.h"
 #include "MainWindow.h"
@@ -50,11 +52,13 @@
 #include <QImage>
 #include <QLineEdit>
 #include <QPainter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QPlainTextEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QTimer>
 #include <QToolButton>
@@ -158,6 +162,16 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 }
             }
         }
+        const auto asking = [&] {
+            const auto all = w->findChildren<QDialog *>();
+            return std::any_of(all.begin(), all.end(), [](QDialog *d) { return d->isVisible(); });
+        };
+        if (part == u"full") { // LATE=10 try.sh -- --full-screen ...: a wall computer that is faster than its recorder
+            check("it opens in full screen", waitFor([&] { return w->isFullScreen(); }, 3000));
+            check("and says that the recorder isn't there yet", waitFor([&] { return w->toastText().startsWith(QStringLiteral("Can't reach")) && w->toastShown(); }, 9000) && !w->connected());
+            check("without a question nobody may be there to answer", !asking());
+            check("it goes on trying", waitFor([&] { return w->connected(); }, 60000));
+        }
         check("connects", waitFor([&] { return w->connected(); }, 15000));
         if (!w->connected()) {
             std::printf("      %s\n", qPrintable(w->lastError()));
@@ -170,6 +184,67 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         check("every online camera shows live video", waitFor([&] { return w->live()->playing() >= online; }, 20000));
         waitFor([] { return false; }, 1500);
         shot(QStringLiteral("1-live"));
+        if (part == u"full") {
+            check("and shows the cameras, still in full screen", w->isFullScreen() && !asking() && w->live()->isVisible() && w->live()->maximised() < 0);
+            w->setFull(false);
+            check("full screen can be left", waitFor([&] { return !w->isFullScreen(); }, 3000));
+            check("for a window that is smaller", waitFor([&] { return w->width() < w->screen()->size().width() && w->height() < w->screen()->size().height(); }, 3000));
+            w->startedAgain("-");
+            waitFor([] { return false; }, 500);
+            check("the desktop starting it again changes nothing", !w->isFullScreen());
+            w->startedAgain("");
+            waitFor([] { return false; }, 500);
+            check("somebody doing so only brings it to the front", !w->isFullScreen() && w->isVisible());
+            w->startedAgain("+");
+            check("and asking for full screen gives that", waitFor([&] { return w->isFullScreen(); }, 3000));
+            waitFor([] { return false; }, 1000); // the desktop has to agree first
+            w->setFull(false);
+            waitFor([] { return false; }, 1000);
+            check("and it can be left once more", !w->isFullScreen() && w->width() < w->screen()->size().width());
+            using Opens = Settings::Opens;
+            Settings s;
+            check("with nothing set up there is a question first", s.opens(false, true) == Opens::Window);
+            Settings::Recorder r;
+            r.host = QStringLiteral("a");
+            s.put(r);
+            s.tray = true;
+            check("the desktop starts it in the tray", s.opens(true, false) == Opens::Tray && s.opens(false, false) == Opens::Window && s.opens(true, true) == Opens::Full);
+            s.startFull = true;
+            check("or in full screen, if it opens like that", s.opens(true, false) == Opens::Full && s.opens(false, false) == Opens::Full);
+            auto *box = w->findChild<QCheckBox *>(QStringLiteral("startFull"));
+            w->showSettings();
+            w->settingsPage()->open(SettingsPage::Program);
+            waitFor([] { return false; }, 500);
+            if (auto *area = w->settingsPage()->findChild<QScrollArea *>())
+                area->ensureWidgetVisible(box, 0, 200);
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("full-settings"));
+            if (!NvrHttp::readOnly) { // only with settings of its own
+                QCheckBox *tray = nullptr, *sign = nullptr;
+                for (auto *b : w->findChildren<QCheckBox *>()) {
+                    if (b->text().startsWith(QStringLiteral("Keep ReoStation running")))
+                        tray = b;
+                    if (b->text() == QStringLiteral("Start ReoStation when I sign in"))
+                        sign = b;
+                }
+                autostart::set(false);
+                w->setTray(false);
+                box->setChecked(false);
+                sign->setChecked(false);
+                sign->click();
+                check("starting at sign-in needs the tray", autostart::on() && tray->isChecked());
+                box->click();
+                tray->click();
+                check("but not in full screen", autostart::on() && sign->isChecked() && !tray->isChecked());
+                box->click();
+                check("and without that it does again", autostart::on() && tray->isChecked());
+                tray->click();
+                check("no tray, no start", !autostart::on() && !sign->isChecked());
+            }
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         const QDateTime when = QDateTime::fromString(at, Qt::ISODate);
         if (part == u"single") {
             // RTSP is off, so even Fluent has come over the native protocol.
@@ -1254,6 +1329,75 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(0);
             return;
         }
+        if (part == u"help") {
+            const auto shows = [&](const QString &id) { return waitFor([&] { return !w->helpPanel()->isHidden() && w->helpPanel()->topic() == id; }, 2000); };
+            auto *button = w->findChild<QToolButton *>(QStringLiteral("helpButton"));
+            for (QStackedWidget *all = w->findChild<QStackedWidget *>(); int i : {0, 1, 2, 3, 4, 5, 6})
+                std::printf("      %s needs %d\n", all->widget(i)->metaObject()->className(), all->widget(i)->minimumSizeHint().width());
+            w->resize(1600, 900);
+            waitFor([] { return false; }, 400);
+            const int before = w->findChild<QStackedWidget *>()->width();
+            button->click();
+            check("help opens beside the live view", shows(QStringLiteral("live")));
+            check("and leaves room for it", waitFor([&] { return w->findChild<QStackedWidget *>()->width() == before - HelpPanel::Width; }, 1000) && live->playing() == online);
+            shot(QStringLiteral("help-live"));
+            live->maximise(w->cameras().first().channel);
+            check("it follows to a single camera", shows(QStringLiteral("talk")));
+            live->maximise(-1);
+            check("and back", shows(QStringLiteral("live")));
+            live->edit();
+            check("to the layouts", shows(QStringLiteral("layouts")));
+            live->escape();
+            w->showEvents();
+            w->events()->setDay(when.date());
+            check("to the events", shows(QStringLiteral("events")));
+            waitFor([&] { return w->events()->loaded(); }, 15000);
+            waitFor([] { return false; }, 1500);
+            shot(QStringLiteral("help-events"));
+            check("the window keeps its size", w->width() == 1600);
+            w->showPlayback(first);
+            check("to the recordings", shows(QStringLiteral("recordings")));
+            w->showSettings();
+            w->settingsPage()->open(SettingsPage::Program);
+            check("to the settings", shows(QStringLiteral("settings")));
+            w->settingsPage()->open(first);
+            check("of a camera, too", shows(QStringLiteral("camera-settings")));
+            w->resize(1010, 760);
+            waitFor([] { return false; }, 500);
+            const QRect panel = w->helpPanel()->geometry(), all = w->centralWidget()->rect();
+            check("in a small window it lies over the page", all.contains(panel) && panel.right() == all.right());
+            shot(QStringLiteral("help-small"));
+            w->resize(1440, 880);
+            w->findChild<QPushButton *>(QStringLiteral("allHelp"))->click();
+            HelpPage *page = w->helpPage();
+            check("all topics open where the panel was", w->helpPanel()->isHidden() && page->isVisible() && page->topic() == u"camera-settings");
+            check("every topic has a title and a summary", !help::topics().isEmpty() && std::all_of(help::topics().begin(), help::topics().end(), [](const auto &t) { return !t.title.isEmpty() && !t.summary.isEmpty() && !t.brief.isEmpty(); }));
+            page->open(QStringLiteral("cutting"));
+            waitFor([] { return false; }, 400);
+            shot(QStringLiteral("help-page"));
+            page->searchBox()->setText(QStringLiteral("zone"));
+            check("search finds the zones first", page->list()->count() > 0 && page->list()->item(0)->data(Qt::UserRole).toString() == u"zones");
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("help-search"));
+            QTest::keyClick(page->searchBox(), Qt::Key_Return);
+            check("and Enter opens it", page->topic() == u"zones");
+            page->searchBox()->setText(QStringLiteral("qqqq"));
+            check("nothing is said to be nothing", page->list()->isHidden());
+            page->searchBox()->clear();
+            theme::setMode(theme::Mode::Light);
+            waitFor([] { return false; }, 500);
+            page->open(QStringLiteral("shortcuts"));
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("help-light"));
+            theme::setMode(theme::Mode::Dark);
+            w->showLive();
+            w->resize(1600, 900);
+            button->click();
+            shows(QStringLiteral("live"));
+            QTest::keyClick(w, Qt::Key_Escape);
+            check("Esc closes the panel", waitFor([&] { return w->helpPanel()->isHidden() && !button->isChecked(); }, 1000));
+            check("and gives the room back", waitFor([&] { return w->findChild<QStackedWidget *>()->width() == before; }, 1000));
+        }
         if (part == u"updates") { // asks a page of this test's own, never GitHub
             QTcpServer web;
             web.listen(QHostAddress::LocalHost);
@@ -1352,6 +1496,117 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             std::printf("%d failure(s)\n", failures);
             QApplication::exit(failures ? 1 : 0);
             return;
+        }
+        if (part == u"groups") {
+            EventsPage *ev = w->events();
+            auto *button = live->findChild<QToolButton *>(QStringLiteral("liveGroup"));
+            auto *cameras = ev->findChild<QMenu *>(QStringLiteral("eventCameras"));
+            auto *chosen = ev->findChild<QToolButton *>(QStringLiteral("eventCamerasButton"));
+            const auto entry = [](QMenu *m, const QString &text) -> QAction * {
+                for (QAction *x : m->actions())
+                    if (x->text() == text)
+                        return x;
+                return nullptr;
+            };
+            const auto dialog = [&](const QString &name) {
+                QDialog *d = nullptr;
+                waitFor([&] {
+                    for (auto *x : w->findChildren<QDialog *>(name))
+                        if (x->isVisible())
+                            d = x;
+                    return d != nullptr;
+                }, 2000);
+                return d;
+            };
+            const auto press = [](QDialog *d, QDialogButtonBox::StandardButton b) { d->findChild<QDialogButtonBox *>()->button(b)->click(); };
+            const QString everyone = QStringLiteral("All cameras"), save = QStringLiteral("Save as group…"), change = QStringLiteral("Edit groups…"), front = QStringLiteral("Front of house");
+            check("without groups the live view has nothing new", button->isHidden() && live->group() == 0);
+            w->showEvents();
+            ev->setDay(when.date());
+            waitFor([&] { return ev->loaded(); }, 15000);
+            check("and the events only a way to make one", entry(cameras, save) && !entry(cameras, save)->isEnabled() && !entry(cameras, change));
+            w->cameraList()->toggle(0);
+            w->cameraList()->toggle(1);
+            check("some cameras can be saved", entry(cameras, save)->isEnabled());
+            entry(cameras, save)->trigger();
+            if (QDialog *d = dialog(QStringLiteral("groupDialog"))) {
+                auto *ok = d->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+                check("a group needs a name", !ok->isEnabled());
+                d->findChild<QLineEdit *>()->setText(front);
+                d->grab().save(dir + QStringLiteral("/groups-save.png"));
+                press(d, QDialogButtonBox::Save);
+            }
+            check("the group is there and shown", waitFor([&] { return chosen->text().startsWith(front); }, 1000) && entry(cameras, front) && entry(cameras, front)->isChecked());
+            cameras->grab().save(dir + QStringLiteral("/groups-menu.png"));
+            entry(cameras, everyone)->trigger();
+            check("all come back", ev->chosen().isEmpty() && !entry(cameras, front)->isChecked());
+            entry(cameras, front)->trigger();
+            check("one click shows only the group", ev->chosen() == QSet<int>{0, 1} && std::all_of(ev->list()->items().begin(), ev->list()->items().end(), [](const auto &i) { return i.channel < 2; }));
+            waitFor([] { return false; }, 400);
+            shot(QStringLiteral("groups-events"));
+            // The same group with other cameras.
+            w->cameraList()->toggle(2);
+            entry(cameras, save)->trigger();
+            if (QDialog *d = dialog(QStringLiteral("groupDialog"))) {
+                check("its name is suggested", d->findChild<QLineEdit *>()->text() == front);
+                press(d, QDialogButtonBox::Save);
+            }
+            check("and it has three cameras now", waitFor([&] { return chosen->text().startsWith(front); }, 1000) && ev->chosen() == QSet<int>{0, 1, 2});
+
+            w->showLive();
+            waitFor([&] { return live->playing() == online; }, 12000);
+            check("the live view offers it", !button->isHidden() && button->text().startsWith(everyone) && live->shown() == online);
+            entry(button->menu(), front)->trigger();
+            check("and shows only its cameras", waitFor([&] { return live->playing() == 3 && live->shown() == 3; }, 8000) && !live->showsNow(3) && button->text().startsWith(front));
+            waitFor([] { return false; }, 400);
+            shot(QStringLiteral("groups-live"));
+            live->setLayoutKey(QStringLiteral("pages-2"));
+            check("in pages, too", live->pageCount() == 2);
+            live->setLayoutKey(QStringLiteral("one-large"));
+            live->setFollow(true);
+            live->see({3, Detection::Visitor});
+            waitFor([] { return false; }, 700);
+            check("nobody follows a camera outside of it", live->followed() == -1 && !live->showsNow(3));
+            live->see({2, Detection::Person});
+            check("but one of its own", waitFor([&] { return live->largest() == 2; }, 3000));
+            live->setFollow(false);
+            live->maximise(3);
+            check("any camera still opens alone", waitFor([&] { return live->playing() == 1; }, 8000));
+            live->maximise(-1);
+            check("and goes back to the group", live->group() > 0 && waitFor([&] { return live->playing() == 3; }, 8000));
+            // A layout of one's own says itself which cameras it has.
+            live->setLayoutKey(QStringLiteral("fitted"));
+            live->edit();
+            live->editor()->setTiles({{0, QRectF(0, 0, 0.5, 1)}, {3, QRectF(0.5, 0, 0.5, 1)}});
+            check("an own layout keeps its cameras", live->saveEdit(QStringLiteral("Mine")) && button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == 2 && live->showsNow(3); }, 8000));
+            live->setLayoutKey(QStringLiteral("fitted"));
+            check("a ready-made one has the group again", !button->isHidden() && waitFor([&] { return live->playing() == 3 && !live->showsNow(3); }, 8000));
+            // A group whose recorder is away.
+            const int id = live->group();
+            const CameraGroup far{id + 1, QStringLiteral("Cabin"), {devices::base(5)}}, near{id, front, {0, 1, 2}};
+            live->setGroups({near, far});
+            check("a group nobody of is there can't be picked", !entry(button->menu(), far.name)->isEnabled());
+            live->setGroup(far.id);
+            check("and hides nobody", live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000));
+            live->setGroups({near});
+            live->setGroup(id);
+
+            entry(button->menu(), change)->trigger();
+            if (QDialog *d = dialog(QStringLiteral("groupsDialog"))) {
+                d->findChild<QLineEdit *>()->setText(QStringLiteral("Street & yard"));
+                waitFor([] { return false; }, 200);
+                d->grab().save(dir + QStringLiteral("/groups-edit.png"));
+                press(d, QDialogButtonBox::Save);
+            }
+            check("a new name changes nothing else", live->group() == id && button->text().startsWith(QStringLiteral("Street && yard")) && live->shown() == 3 && chosen->text().startsWith(QStringLiteral("Street && yard")));
+            entry(button->menu(), change)->trigger();
+            if (QDialog *d = dialog(QStringLiteral("groupsDialog"))) {
+                for (auto *b : d->findChildren<QToolButton *>())
+                    if (b->property("group").isValid())
+                        b->click();
+                press(d, QDialogButtonBox::Save);
+            }
+            check("without the group all are back", button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000) && !entry(cameras, change));
         }
         if (part == u"extras") { // BATTERY=2 tools/pretend-recorder/try.sh
             check("this is the pretend recorder", !NvrHttp::readOnly);

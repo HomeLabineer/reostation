@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "Alerts.h"
+#include "Groups.h"
 #include "Secrets.h"
 #include <QSet>
 #include <functional>
@@ -36,6 +37,13 @@ struct Settings {
     bool ownVolume = false; // per camera, on top of the system's
     QHash<int, int> volumes; // percent; those not in here are at 100
     bool offline = true; // say when a camera or recorder goes away, and when it is back
+    bool startFull = false; // open in full screen, for a computer that only shows cameras
+    enum class Opens { Window, Full, Tray };
+    // byDesktop: at sign-in. full: asked for on the command line. With nothing set up yet there is a question to answer first.
+    Opens opens(bool byDesktop, bool full) const
+    {
+        return (full || startFull) && !recorders.isEmpty() ? Opens::Full : byDesktop && tray ? Opens::Tray : Opens::Window;
+    }
     bool tray = false, trayTold = false; // keep running when the window is closed; and whether that was explained
     // The buttons for a camera's light and siren: whether they work here, and whether they want the PIN.
     bool light = true, siren = true, lightPin = false, sirenPin = false;
@@ -48,6 +56,7 @@ struct Settings {
     bool checkUpdates = false; // once a day, by asking GitHub
     QDateTime checkedUpdates; // when that was
     QString toldUpdate; // the version it told about, so it does that once
+    QList<CameraGroup> groups;
     QSet<int> eventCameras; // shown on the events page; empty for all
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests

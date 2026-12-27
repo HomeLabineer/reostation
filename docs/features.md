@@ -23,6 +23,7 @@ The long list. It will move to the docs website later.
 - Several cameras side by side, in sync, with sound from all of them or only some.
 - Boxes around people, vehicles and animals, for a single camera in Clear.
 - Events from all cameras or only the ones you pick; the choice is remembered.
+- Camera groups, such as "Front of house": save the cameras you picked on the Events page, then show only them there or in live view with one click. A group can have cameras of several recorders.
 - Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reostation/events`, 500 MB at most.
 - Clips are always saved in Clear, exactly as recorded, with optional notes.
 - Cuts of up to 30 minutes: split, remove parts, zoom, switch cameras or show them side by side. Save each camera's original parts, or one finished video. Your last cut is kept.
@@ -34,6 +35,12 @@ The long list. It will move to the docs website later.
 - A click within 30 seconds shows the camera live, later it opens the recording. The alert has buttons for both.
 - Runs in the tray without loading video, and can start when you sign in. GNOME needs the AppIndicator extension for the tray.
 - Tells you when a camera or recorder goes offline and when it's back.
+
+## A screen that only shows cameras
+
+- Under Settings > ReoStation, turn on *Start ReoStation when I sign in* and *Open in full screen*. ReoStation then comes up with your last layout and keeps trying until the recorder answers.
+- `reostation --full-screen` does it once. `Esc` or `F` leaves full screen.
+- Your desktop's own power settings decide when the screen turns off.
 
 ## Settings
 
@@ -51,6 +58,11 @@ The long list. It will move to the docs website later.
 
 - Check for a new version by hand on the About page, or once a day. The daily check is off until you turn it on in the settings.
 - ReoStation only tells you, with the command that fits how you installed it. It never downloads or installs anything.
+
+## Help
+
+- Press `F1` or click *?* for a panel about the screen you're on. It stays open while you work and follows you to other pages.
+- The Help page has every topic and a search. The same text is in [docs/help](help/README.md).
 
 ## When something goes wrong
 

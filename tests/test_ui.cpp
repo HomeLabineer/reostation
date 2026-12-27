@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "AlertSettings.h"
 #include "CutLanes.h"
+#include "Help.h"
 #include "OnlyOne.h"
 #include <QCheckBox>
 #include "EventList.h"
@@ -13,6 +14,9 @@
 #include "SaveDialog.h"
 #include "Timeline.h"
 #include "Autostart.h"
+#include "Groups.h"
+#include "Settings.h"
+#include "Devices.h"
 #include "WeekEditor.h"
 #include "ZoneEditor.h"
 #include <QSignalSpy>
@@ -26,6 +30,83 @@ class TestUi : public QObject
     Q_OBJECT
     const QDate day{2025, 3, 12};
 private slots:
+    void groupsOfCameras()
+    {
+        QList<CameraGroup> all;
+        const int front = groups::put(all, "  Front of   house ", {0, 1, 1002}), back = groups::put(all, "Back & yard", {3});
+        QVERIFY(front != back && all.size() == 2 && all[0].name == "Front of house");
+        QCOMPARE(groups::put(all, "FRONT of house", {0, 1}), front); // the same one, with other cameras
+        QVERIFY(all.size() == 2 && all[0].name == "FRONT of house" && all[0].cameras == (QSet<int>{0, 1}));
+        groups::put(all, "front of house", {0, 1, 1002, 1003});
+        QVERIFY(groups::named(all, " front of house ") && !groups::named(all, "front"));
+
+        // Only what is there now counts, and a second lens goes with its camera.
+        Camera a, b, lens;
+        a.channel = 0;
+        b.channel = 3;
+        lens.channel = devices::Lens;
+        QCOMPARE(groups::there(all[0], {a, b, lens}), QSet<int>{0});
+        QVERIFY(groups::there(all[0], {b}).isEmpty());
+
+        // Kept in the settings, whatever the names have in them.
+        QTemporaryDir dir;
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        Settings s = Settings::load();
+        QVERIFY(s.groups.isEmpty());
+        all[1].name = "Back, yard; \"100%\" / 2 = é";
+        s.groups = all;
+        s.save();
+        QCOMPARE(Settings::load().groups, all);
+        s.groups.removeFirst();
+        s.save();
+        QVERIFY(Settings::load().groups.size() == 1 && Settings::load().groups[0].id == back);
+
+        // A recorder is removed.
+        groups::forget(all, 1);
+        QVERIFY(all.size() == 2 && all[0].cameras == (QSet<int>{0, 1}));
+        groups::forget(all, 0);
+        QVERIFY(all.isEmpty());
+
+        layouts::State l;
+        l.group = 7;
+        QVERIFY(l.save(dir.filePath("layouts.json")));
+        QCOMPARE(layouts::State::load(dir.filePath("layouts.json")).group, 7);
+    }
+
+    // The help, from the files themselves: what the app can't read, nobody would see.
+    void helpFiles()
+    {
+        const QString folder = QStringLiteral(SOURCE_DIR "/docs/help/");
+        const auto text = [&](const QString &name) { QFile f(folder + name); return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString(); };
+        QStringList listed;
+        for (const auto &g : help::readGroups(text("README.md")))
+            listed << g.topics;
+        QStringList there = QDir(folder).entryList({"*.md"}, QDir::Files);
+        there.removeAll("README.md");
+        QStringList names = listed;
+        for (QString &n : names)
+            n += ".md";
+        names.sort();
+        there.sort();
+        QCOMPARE(names, there); // each in the list, once
+        static const QRegularExpression link("\\]\\(([^)]+)\\)");
+        for (const QString &id : std::as_const(listed)) {
+            const QString all = text(id + ".md");
+            const help::Topic t = help::read(id, all);
+            QVERIFY2(!t.title.isEmpty() && !t.summary.isEmpty() && !t.brief.isEmpty(), qPrintable(id));
+            const auto count = [&](help::Block::Kind k) { return std::count_if(t.brief.begin(), t.brief.end(), [k](const auto &b) { return b.kind == k; }); };
+            QVERIFY2(count(help::Block::Step) <= 6 && count(help::Block::Point) <= 4, qPrintable(id + " is too long for the panel"));
+            for (auto m = link.globalMatch(all); m.hasNext();) {
+                const QString to = m.next().captured(1);
+                QVERIFY2(QFile::exists(folder + to), qPrintable(id + " links to " + to));
+            }
+            QVERIFY2(all.count("**") % 2 == 0 && all.count('`') % 2 == 0, qPrintable(id));
+        }
+        QCOMPARE(help::html("Click **Save & go** or `Ctrl+S`, see [Clips](clips.md) <x>"),
+                 QString("Click <b>Save &amp; go</b> or <b>Ctrl+S</b>, see <a href=\"clips\">Clips</a> &lt;x&gt;"));
+        QCOMPARE(help::plain("**A** [b](c.md) `d`"), QString("A b d"));
+    }
+
     void labelsStayInTheirCorner()
     {
         const QSize label(100, 20);

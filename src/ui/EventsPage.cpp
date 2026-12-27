@@ -508,48 +508,96 @@ void EventsPage::fillCameras()
     for (const Camera &c : std::as_const(m_cams))
         if (some.contains(c.channel))
             names << c.name;
-    const QString what = names.isEmpty() ? tr("All cameras") : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
+    const CameraGroup *group = nullptr;
+    for (const CameraGroup &g : std::as_const(m_groups))
+        if (!group && !some.isEmpty() && thereOf(g) == some)
+            group = &g;
+    const QString what = group ? fontMetrics().elidedText(group->name, Qt::ElideRight, 150) : names.isEmpty() ? tr("All cameras") : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
     m_cameraButton->setText(QString(what).replace(u'&', QStringLiteral("&&")) + QStringLiteral("  ▾"));
     const QString tip = names.size() > 1 ? tr("Events from: %1").arg(names.join(QStringLiteral(", "))) : tr("Choose which cameras to show events from");
     m_cameraButton->setToolTip(tip);
     m_cameraButton->setAccessibleName(QStringLiteral("%1. %2").arg(what, tip));
     // The menu can be open while this runs, so its entries stay unless the cameras are others now.
-    QList<int> now{-1};
+    enum { Everyone = -1, SaveGroup = -2, EditGroups = -3, Groups = -10 }; // groups count down from there; a line is 0 with a separator
+    QList<int> now{Everyone};
+    for (const CameraGroup &g : std::as_const(m_groups))
+        now << Groups - g.id;
+    const qsizetype cameras = now.size();
     for (const Camera &c : std::as_const(m_cams))
         now << c.channel;
+    const qsizetype tools = now.size();
+    now << SaveGroup;
+    if (!m_groups.isEmpty())
+        now << EditGroups;
     QList<int> before;
     for (const QAction *a : m_cameraMenu->actions())
         if (!a->isSeparator())
             before << a->data().toInt();
     if (now != before) {
         m_cameraMenu->clear();
-        for (int ch : std::as_const(now)) {
+        for (qsizetype i = 0; i < now.size(); ++i) {
+            if (i == 1 || i == cameras || i == tools)
+                m_cameraMenu->addSeparator(); // two in a row look like one
+            const int what = now[i];
             auto *a = m_cameraMenu->addAction(QString());
-            a->setCheckable(true);
-            a->setData(ch);
-            connect(a, &QAction::triggered, this, [this, ch] {
-                if (ch >= 0) {
-                    toggleCamera(ch);
-                    return;
+            a->setCheckable(what >= 0 || what == Everyone || what <= Groups);
+            a->setData(what);
+            connect(a, &QAction::triggered, this, [this, what] {
+                if (what >= 0) {
+                    toggleCamera(what);
+                } else if (what == Everyone) {
+                    choose({});
+                    emit chosenByHand({});
+                } else if (what == SaveGroup) {
+                    emit groupWanted(m_chosen, groups::named(m_groups, m_picked) ? m_picked : QString());
+                } else if (what == EditGroups) {
+                    emit groupsWanted();
+                } else if (const CameraGroup *g = groups::find(m_groups, Groups - what)) {
+                    m_picked = g->name;
+                    const auto its = g->cameras; // choosing may change the list
+                    choose(its);
+                    emit chosenByHand(its);
                 }
-                choose({});
-                emit chosenByHand({});
             });
-            if (ch < 0)
-                m_cameraMenu->addSeparator();
         }
     }
     for (QAction *a : m_cameraMenu->actions()) {
         if (a->isSeparator())
             continue;
-        const int ch = a->data().toInt();
-        a->setChecked(ch < 0 ? some.isEmpty() : some.contains(ch));
-        if (ch < 0)
+        const int what = a->data().toInt();
+        if (what == Everyone) {
             a->setText(tr("All cameras"));
-        for (const Camera &c : std::as_const(m_cams))
-            if (c.channel == ch)
-                a->setText(QString(c.online ? c.name : tr("%1 (offline)").arg(c.name)).replace(u'&', QStringLiteral("&&")));
+            a->setChecked(some.isEmpty());
+        } else if (what == SaveGroup) {
+            a->setText(tr("Save as group…"));
+            a->setEnabled(!some.isEmpty());
+            a->setToolTip(tr("Choose some of the cameras first"));
+        } else if (what == EditGroups) {
+            a->setText(tr("Edit groups…"));
+        } else if (what <= Groups) {
+            const CameraGroup *g = groups::find(m_groups, Groups - what);
+            a->setText(QString(g->name).replace(u'&', QStringLiteral("&&")));
+            a->setChecked(group && group->id == g->id);
+            a->setEnabled(!groups::there(*g, m_cams).isEmpty());
+        } else {
+            a->setChecked(some.contains(what));
+            for (const Camera &c : std::as_const(m_cams))
+                if (c.channel == what)
+                    a->setText(QString(c.online ? c.name : tr("%1 (offline)").arg(c.name)).replace(u'&', QStringLiteral("&&")));
+        }
     }
+}
+
+QSet<int> EventsPage::thereOf(const CameraGroup &g) const
+{
+    const auto out = groups::there(g, m_cams);
+    return out.size() == m_cams.size() ? QSet<int>() : out;
+}
+
+void EventsPage::setGroups(const QList<CameraGroup> &all)
+{
+    m_groups = all;
+    fillCameras();
 }
 
 int EventsPage::kindMask() const
