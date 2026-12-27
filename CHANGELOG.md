@@ -2,6 +2,21 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.37.0 (2026-12-27)
+
+### Added
+
+- Swap the sidebars, in the settings or with a right-click on one of them
+
+### Changed
+
+- Recent alerts are a sidebar of full height now, with a handle at the window's edge like the other one instead of a button above the video. Full screen remembers separately whether they're open
+- Help opens on the side opposite the navigation, in the place of the recent alerts while it's open
+
+### Fixed
+
+- Sidebars are dark in full screen with the light theme, too
+
 ## 0.36.0 (2026-12-27)
 
 ### Changed
