@@ -60,6 +60,8 @@ struct Settings {
     QSet<int> eventCameras; // shown on the events page; empty for all
     bool recent = false; // the latest alerts beside live video
     int recentKinds = Detection::Person | Detection::Vehicle | Detection::Animal; // of those with a button there
+    bool recentOnScreen = true; // of the cameras on screen, or else of these; empty for all
+    QSet<int> recentCameras;
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
     static Settings load();

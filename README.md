@@ -1,6 +1,13 @@
 <p align="center"><img src="packaging/icon-128.png" width="96" alt=""></p>
 <h1 align="center">ReoStation</h1>
 <p align="center">A native Linux app for Reolink cameras and recorders.<br><sub>Not affiliated with Reolink.</sub></p>
+<p align="center">
+<a href="https://github.com/HomeLabineer/reostation/releases/latest"><img src="https://img.shields.io/github/v/release/HomeLabineer/reostation?label=version&color=e8a33d" alt="Latest version"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-2ea44f" alt="License: GPL 3.0 or later"></a>
+<a href="#install"><img src="https://img.shields.io/badge/platform-Linux-1793d1?logo=linux&logoColor=white" alt="Platform: Linux"></a>
+<a href="https://github.com/HomeLabineer/reostation/actions/workflows/gitleaks.yml"><img src="https://github.com/HomeLabineer/reostation/actions/workflows/gitleaks.yml/badge.svg?branch=main" alt="Secret scan"></a>
+<a href="https://ko-fi.com/homelabineer"><img src="https://img.shields.io/badge/Ko--fi-leave%20a%20tip-ff5e5b?logo=kofi&logoColor=white" alt="Leave a tip on Ko-fi"></a>
+</p>
 <p align="center"><a href="docs/help/README.md">Help</a> · <a href="../../issues">Report a problem</a></p>
 
 ![Demo: a courier rings the doorbell and is answered, the events of a day and a night are looked through, and a recording of the dog is trimmed](docs/images/demo.gif)

@@ -10,6 +10,7 @@
 #include <QWidget>
 #include <memory>
 
+class CameraPick;
 class EventBar;
 class EventJob;
 class MpvWidget;
@@ -79,7 +80,6 @@ private:
     int kindMask() const;
     bool shows(int channel) const;
     void fillCameras();
-    QSet<int> thereOf(const CameraGroup &g) const; // as chosen() would say it
     void markDays(); // in the calendar, and looks up what is missing while it is open
     QString monthKey(int channel) const;
     void shape();
@@ -93,7 +93,6 @@ private:
     QDate m_day, m_today;
     QSet<int> m_chosen; // may name cameras that aren't there right now
     QList<CameraGroup> m_groups;
-    QString m_picked; // the last group picked
     QHash<int, QList<Detection>> m_found; // of the day, by camera
     QHash<int, qint64> m_foundAt;
     QHash<int, int> m_able;
@@ -116,8 +115,7 @@ private:
     EventBar *m_bar;
     DayCalendar *m_calendar;
     QToolButton *m_dayButton, *m_later, *m_play, *m_sound;
-    QToolButton *m_cameraButton;
-    QMenu *m_cameraMenu;
+    CameraPick *m_cameraButton;
     QComboBox *m_step;
     QList<QToolButton *> m_kinds;
     QLabel *m_count, *m_clock, *m_title, *m_about;

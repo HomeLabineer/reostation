@@ -31,9 +31,10 @@ Watch all your cameras at once, or open one to see it large.
 
 ## Recent alerts
 
-The list on the right shows the latest alerts of the cameras on screen, with the best view of each. If you show a group or a page, it shows only the alerts of those cameras. It works in full screen, too, and ReoStation remembers whether it was on.
+The list on the right shows the latest alerts, with the best view of each. At first it follows the cameras on screen: if you show a group or a page, you see only the alerts of those cameras. It works in full screen, too, and ReoStation remembers whether it was on.
 
-- **People, Vehicles, Animals and Motion** at the top choose what is in the list. They don't change the filters on the Events page. **People** includes the doorbell. Packages, lines and zones are always shown.
+- **The menu at the top** chooses what is in the list, and the colored lights on it show which kinds of alerts are on. **People** includes the doorbell. Packages, lines and zones are always shown.
+- **Whose alerts?** In the same menu, pick **Cameras on screen**, **All cameras**, single cameras or one of your groups. None of this changes the filters on the Events page.
 - **Click an alert** to play it on the Events page. If your filters or cameras there would hide it, it's shown anyway, and your choices stay as they are.
 - **No picture yet?** ReoStation makes it from the recording once the event is over. That can take a moment, because it asks the recorder for one thing at a time.
 - **Older alerts?** The list goes back up to seven days and holds 40 alerts. Everything else is on the Events page.
