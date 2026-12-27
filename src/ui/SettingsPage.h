@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Settings of the program, the recorder and each camera. Nothing reaches a device before Save.
 #pragma once
 #include "DeviceSettings.h"

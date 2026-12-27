@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Writes name, date and time into live video the way a camera does. Live footage is a few seconds that
 // go round and round, so its pictures are opened and packed again, one group at a time.
 #pragma once

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The cameras in the side bar. While looking at recordings or events each one also has a button
 // that adds it to those on screen or takes it out again.
 #pragma once

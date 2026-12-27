@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Writes a finished cut: every camera's originals, or one movie.
 #pragma once
 #include "Movie.h"

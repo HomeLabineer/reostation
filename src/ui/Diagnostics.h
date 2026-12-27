@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The text for a bug report: which system, which recorders and cameras, what is switched on and what went
 // wrong lately. Without names, addresses, serial numbers and passwords.
 #pragma once

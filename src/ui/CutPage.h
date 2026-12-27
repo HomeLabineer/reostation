@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Cutting: trim, leave parts out and switch cameras, on a local copy of the footage in Clear.
 #pragma once
 #include "CutLanes.h"

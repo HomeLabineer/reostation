@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "Updates.h"
 #include "NvrHttp.h"
 
@@ -11,8 +13,8 @@
 #include <QTimer>
 #include <QVersionNumber>
 
-#ifndef REOVIEWER_CHANNEL
-#define REOVIEWER_CHANNEL "source"
+#ifndef REOSTATION_CHANNEL
+#define REOSTATION_CHANNEL "source"
 #endif
 
 namespace updates {
@@ -55,7 +57,7 @@ Release latest()
     QNetworkRequest q(address);
     q.setTransferTimeout(10000);
     q.setRawHeader("Accept", "application/vnd.github+json");
-    q.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("ReoViewer")); // GitHub wants one; it says nothing else
+    q.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("ReoStation")); // GitHub wants one; it says nothing else
     q.setRawHeader("Accept-Language", "en"); // not the user's own
     q.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply *reply = net.get(q);
@@ -81,18 +83,18 @@ Release latest()
 Channel channelOf(const QString &built, bool flatpak)
 {
     if (flatpak)
-        return Channel::Flatpak;
+        return built == u"file" ? Channel::File : Channel::Flatpak;
     return built == u"dnf" ? Channel::Dnf : built == u"apt" ? Channel::Apt : built == u"source" || built.isEmpty() ? Channel::Source : Channel::Package;
 }
 
-Channel channel() { return channelOf(QStringLiteral(REOVIEWER_CHANNEL), QFile::exists(QStringLiteral("/.flatpak-info"))); }
+Channel channel() { return channelOf(QStringLiteral(REOSTATION_CHANNEL), QFile::exists(QStringLiteral("/.flatpak-info"))); }
 
 QString command(Channel c)
 {
     switch (c) {
-    case Channel::Flatpak: return QStringLiteral("flatpak update io.github.homelabineer.ReoViewer");
-    case Channel::Dnf: return QStringLiteral("sudo dnf upgrade reoviewer");
-    case Channel::Apt: return QStringLiteral("sudo apt update && sudo apt install --only-upgrade reoviewer");
+    case Channel::Flatpak: return QStringLiteral("flatpak update io.github.homelabineer.ReoStation");
+    case Channel::Dnf: return QStringLiteral("sudo dnf upgrade reostation");
+    case Channel::Apt: return QStringLiteral("sudo apt update && sudo apt install --only-upgrade reostation");
     default: return {};
     }
 }

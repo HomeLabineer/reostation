@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Runs a command on a desktop of its own that nobody sees: a virtual screen, its own message bus and its own
 # settings. For self-tests, so that they neither pop up nor take the keyboard from whoever is at the computer.
 set -eu
@@ -21,4 +23,4 @@ for i in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/$name" ] && break; sleep 0.1; don
 [ -S "$XDG_RUNTIME_DIR/$name" ] || { echo "The hidden desktop didn't start" >&2; tail -5 "$config/kwin.log" >&2; exit 1; }
 env -u DISPLAY WAYLAND_DISPLAY="$name" QT_QPA_PLATFORM=wayland "$@"
 SH
-dbus-run-session --config-file="$dir/bus.conf" -- sh "$dir/run.sh" "reoviewer-test-$$" "$dir" "$(cd "$(dirname "$0")" && pwd)" "$@"
+dbus-run-session --config-file="$dir/bus.conf" -- sh "$dir/run.sh" "reostation-test-$$" "$dir" "$(cd "$(dirname "$0")" && pwd)" "$@"

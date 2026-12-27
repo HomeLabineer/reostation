@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.27.0 (2026-12-27)
+
+- ReoViewer is now called ReoStation, with a new icon. It does a lot more than view
+
+## 0.26.0 (2026-12-27)
+
+- The calendars on the Events and Recordings pages show a dot under days with recordings and dim the others
+- ReoViewer can be built as a Flatpak. Start at sign-in, the single window, crash notes and update advice work inside its sandbox
+- README: a new demo and a gallery of pictures
+
+## 0.25.1 (2026-12-27)
+
+- ReoViewer is now under the GNU General Public License, version 3 or later
+
 ## 0.25.0 (2026-12-27)
 
 - Check for a new version of ReoViewer on the About page, or once a day if you turn that on in the settings. It tells you how to update and never installs anything

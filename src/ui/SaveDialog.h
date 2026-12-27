@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Saves a stretch of time from one or more cameras into a named folder.
 #pragma once
 #include "Recordings.h"

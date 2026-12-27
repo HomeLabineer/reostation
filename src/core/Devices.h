@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The recorders in use, and cameras without one, which count as a recorder with a single camera. A camera's number says which one it is on: those of recorder 0 count from 0,
 // those of recorder 1 from 1000 and so on. Only what goes to a device uses its own numbers, see wire().
 #pragma once

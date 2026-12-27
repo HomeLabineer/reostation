@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // One blocking connection to a device over its native protocol.
 // Use a session from the thread that created it; cancel() may be called from any thread.
 #pragma once

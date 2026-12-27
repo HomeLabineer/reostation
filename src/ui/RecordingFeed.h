@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Downloads a stretch of recording, or live video, in the background and hands it to the player.
 #pragma once
 #include "Boxes.h"

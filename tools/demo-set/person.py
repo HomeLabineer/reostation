@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """A walking person, made of simple shapes and moved by hand-written bones. Everything in metres."""
 import math
 import bpy

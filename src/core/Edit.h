@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // What a cut consists of: a stretch of real time in pieces, each showing one camera or all of them,
 // or left out. Times are ms since the epoch. Nothing here touches the footage.
 #pragma once

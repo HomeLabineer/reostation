@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // A bounded pipe between the thread that downloads and the one that plays.
 #pragma once
 #include <QByteArray>

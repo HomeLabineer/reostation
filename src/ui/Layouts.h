@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Where each camera goes on the live page. Plain arithmetic, no widgets.
 #pragma once
 #include <QHash>

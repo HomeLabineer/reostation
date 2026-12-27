@@ -1,9 +1,9 @@
 <p align="center"><img src="packaging/icon-128.png" width="96" alt=""></p>
-<h1 align="center">ReoViewer</h1>
-<p align="center">A native Linux app for Reolink cameras and recorders.</p>
+<h1 align="center">ReoStation</h1>
+<p align="center">A native Linux app for Reolink cameras and recorders.<br><sub>Not affiliated with Reolink.</sub></p>
 <p align="center">Docs (<i>coming soon</i>) · Tutorials (<i>coming soon</i>) · <a href="../../issues">Report a problem</a></p>
 
-![Demo: someone rings the doorbell, one click answers it, and the recording is found and saved](docs/images/demo.gif)
+![Demo: a courier rings the doorbell and is answered, the events of a day and a night are looked through, and a recording of the dog is trimmed](docs/images/demo.gif)
 
 > **Early beta.** So far it has only been tried with one recorder and five camera models. [Tell us about yours.](../../issues)
 
@@ -17,31 +17,47 @@
 
 It works with several recorders at once, and with cameras that don't have one.
 
-| Events | Cutting |
-|---|---|
-| ![The events page: a dog in the yard and a delivery, each with three pictures](docs/images/events.webp) | ![The cutting page with one lane for each camera](docs/images/cut-light.webp) |
+Click a picture to see it larger.
+
+<table>
+<tr>
+<td align="center" width="33%"><a href="docs/images/layouts.webp"><img src="docs/images/layouts.webp" alt="The layout editor, with one camera being resized"></a><br>Arrange your own layout</td>
+<td align="center" width="33%"><a href="docs/images/two-recorders.webp"><img src="docs/images/two-recorders.webp" alt="Eight cameras from two recorders, four of them at night"></a><br>Two recorders at once</td>
+<td align="center" width="33%"><a href="docs/images/ptz.webp"><img src="docs/images/ptz.webp" alt="A single camera with its controls"></a><br>Pan, tilt and zoom</td>
+</tr>
+<tr>
+<td align="center" width="33%"><a href="docs/images/cutting.webp"><img src="docs/images/cutting.webp" alt="The cutting page with a lane for each camera"></a><br>Cut several cameras together</td>
+<td align="center" width="33%"><a href="docs/images/light-theme.webp"><img src="docs/images/light-theme.webp" alt="Three cameras playing back in sync, in the light theme"></a><br>Side by side, in light</td>
+<td align="center" width="33%"><a href="docs/images/alerts.webp"><img src="docs/images/alerts.webp" alt="Alert settings for each camera"></a><br>Choose your alerts</td>
+</tr>
+<tr>
+<td align="center" width="33%"><a href="docs/images/zones.webp"><img src="docs/images/zones.webp" alt="The zone editor, with part of the picture striped"></a><br>Draw detection zones</td>
+<td align="center" width="33%"><a href="docs/images/camera-settings.webp"><img src="docs/images/camera-settings.webp" alt="Picture and name settings of a camera"></a><br>Change camera settings</td>
+<td align="center" width="33%"><a href="docs/images/recorder.webp"><img src="docs/images/recorder.webp" alt="Disk, network and camera status of a recorder"></a><br>Check on your recorder</td>
+</tr>
+</table>
 
 ## Install
 
 - **Flatpak:** *coming soon*
-- **From source:** four commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build)
+- **From source:** five commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build)
 
-ReoViewer runs on Wayland and X11. When it starts, enter your recorder's address, or let it find Reolink devices on your network.
+ReoStation runs on Wayland and X11. When it starts, enter your recorder's address, or let it find Reolink devices on your network.
 
 ## Tested with
 
 | | On real devices | Only on a simulated one |
 |---|---|---|
-| **Recorders** | RLN36 | Several recorders at once |
-| **Cameras** | Duo 2 PoE, Duo Floodlight PoE, RLC-520, RLC-520A, Video Doorbell PoE | PTZ and dual-lens cameras, Duo 3, battery cameras, cameras without a recorder |
-| **Desktop** | Fedora 45 with KDE Plasma 6.8, on Wayland | |
-| **Graphics** | Intel Arc integrated graphics (Meteor Lake) with Mesa 26.3 and Intel's media driver | |
+| **Recorders** | <ul><li>RLN36</li></ul> | <ul><li>Several recorders at once</li></ul> |
+| **Cameras** | <ul><li>Duo 2 PoE</li><li>Duo Floodlight PoE</li><li>RLC-520</li><li>RLC-520A</li><li>Video Doorbell PoE</li></ul> | <ul><li>PTZ cameras</li><li>Dual-lens cameras</li><li>Duo 3</li><li>Battery cameras</li><li>Cameras without a recorder</li></ul> |
+| **Desktop** | <ul><li>Fedora 45 with KDE Plasma 6.8, on Wayland</li></ul> |  |
+| **Graphics** | <ul><li>Intel Arc integrated graphics (Meteor Lake) with Mesa 26.3 and Intel's media driver</li></ul> |  |
 
 Battery cameras need a recorder or a hub. Not tried at all yet: the Home Hub, AMD and NVIDIA graphics, and other desktops such as GNOME. If you have one, or anything from the right-hand column, we'd love to hear how it goes.
 
 ## Privacy
 
-ReoViewer talks to your own devices, and to nothing outside your network unless you ask it to. Two things can reach out, both your choice:
+ReoStation talks to your own devices, and to nothing outside your network unless you ask it to. Two things can reach out, both your choice:
 
 - **Checking for updates** asks GitHub for the latest version number. It happens when you click the button, or once a day if you turn that on. It's off by default.
 - **Reporting a problem** opens GitHub in your browser. You post the report yourself, after reading it. It leaves out names, addresses and passwords.
@@ -50,15 +66,25 @@ Your password stays in your desktop's keyring, and nothing on a device changes u
 
 ## Help
 
-- **Something's wrong?** In ReoViewer, open About and choose *Report a problem*, then [open an issue](../../issues).
+- **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues).
 - **Shortcuts and details:** [keyboard and mouse](docs/keyboard-and-mouse.md) · [all features and known limits](docs/features.md)
 - **Support the project:** *coming soon*
 - **Want to help?** See [CONTRIBUTING.md](CONTRIBUTING.md). What's new is in [CHANGELOG.md](CHANGELOG.md).
 
+## Built with AI
+
+AI wrote nearly all of ReoStation's code and text, directed by HomeLabineer and tested on real cameras.
+
+- **Claude Opus 5.6** (Claude Code): design, code, tests, docs and the demo house
+- **Claude Haiku 5.5** (Claude Code): looking things up in protocol documentation
+- **GPT-6.3-Astra** (Codex): independent reviews of the code and the wording
+
 ## License and credits
 
-License: *coming soon*.
+Copyright © 2026 HomeLabineer and contributors.
 
-ReoViewer is built with [Qt](https://www.qt.io), [mpv](https://mpv.io) and [FFmpeg](https://ffmpeg.org). Much of what it knows about Reolink's protocol comes from [reolink_aio](https://github.com/starkillerOG/reolink_aio). See [THIRD_PARTY.md](THIRD_PARTY.md).
+ReoStation is free software under the [GNU General Public License](LICENSE), version 3 or any later version. You may use, change and share it. If you pass on a changed version, share its source under the same terms. It comes without any warranty.
+
+ReoStation is built with [Qt](https://www.qt.io), [mpv](https://mpv.io) and [FFmpeg](https://ffmpeg.org). Much of what it knows about Reolink's protocol comes from [reolink_aio](https://github.com/starkillerOG/reolink_aio). See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Not affiliated with Reolink.

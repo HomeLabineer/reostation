@@ -1,5 +1,7 @@
 #!/bin/sh
-# Opens ReoViewer on the pretend recorder: try.sh [FOOTAGE] [-- what ReoViewer should get]
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Opens ReoStation on the pretend recorder: try.sh [FOOTAGE] [-- what ReoStation should get]
 # It keeps settings, layouts and cuts of its own in FOOTAGE/app, away from yours.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -8,8 +10,8 @@ if [ $# -gt 0 ] && [ "$1" != -- ]; then footage=$(cd "$1" && pwd); shift; fi
 if [ "${1:-}" = -- ]; then shift; fi
 app=$footage/app
 port=${PORT:-9000} web=${WEB_PORT:-8443} rtsp=${RTSP_PORT:-8554}
-mkdir -p "$app/config/reoviewer" "$app/cache" "$app/clips"
-[ -e "$app/config/reoviewer/reoviewer.ini" ] || cat > "$app/config/reoviewer/reoviewer.ini" <<INI
+mkdir -p "$app/config/reostation" "$app/cache" "$app/clips"
+[ -e "$app/config/reostation/reostation.ini" ] || cat > "$app/config/reostation/reostation.ini" <<INI
 [device]
 host=127.0.0.1
 user=admin
@@ -23,7 +25,7 @@ theme=dark
 INI
 # RECORDERS=2 adds a second one with the same footage, and a third that never answers.
 if [ "${RECORDERS:-1}" = 2 ]; then
-    grep -q '^\[device1\]' "$app/config/reoviewer/reoviewer.ini" || cat >> "$app/config/reoviewer/reoviewer.ini" <<INI
+    grep -q '^\[device1\]' "$app/config/reostation/reostation.ini" || cat >> "$app/config/reostation/reostation.ini" <<INI
 [device1]
 host=127.0.0.1
 user=admin
@@ -55,7 +57,8 @@ recorder=$!
 trap 'kill $recorder ${second:-} 2>/dev/null || true' EXIT INT TERM
 sleep 1
 kill -0 $recorder
+# APP="flatpak run …" tries another build than the one in build/.
 # Self-tests get a hidden desktop, so they don't get in the way of whoever is at the computer. SHOW=1 shows them.
 hidden=
 case " $* " in *" --self-test "*) [ -n "${SHOW:-}${QT_QPA_PLATFORM:-}" ] || hidden="$root/tools/pretend-recorder/hidden.sh" ;; esac
-$hidden env XDG_CONFIG_HOME=$app/config XDG_CACHE_HOME=$app/cache REOVIEWER_DEMO_PASSWORD=demo "$root/build/reoviewer" "$@"
+$hidden env XDG_CONFIG_HOME=$app/config XDG_CACHE_HOME=$app/cache REOSTATION_DEMO_PASSWORD=demo ${APP:-"$root/build/reostation"} "$@"

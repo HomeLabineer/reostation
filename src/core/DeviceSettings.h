@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // What can be set on the recorder and its cameras. The device says which values it allows, so a page
 // is built from its answers: a setting it doesn't mention isn't offered. Blocking, like NvrHttp.
 #pragma once

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The controls for a camera that turns, drawn over its picture.
 #pragma once
 #include "Ptz.h"

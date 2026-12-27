@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Speaking through a camera: ability (command 10), start (201), sound (202), stop (11).
 #pragma once
 #include <QByteArray>

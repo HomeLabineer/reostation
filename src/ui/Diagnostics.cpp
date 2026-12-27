@@ -1,6 +1,12 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "Diagnostics.h"
 #include "Async.h"
 #include "DeviceSettings.h"
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 #include <QCheckBox>
 #include <QClipboard>
@@ -24,12 +30,10 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <mpv/client.h>
-#include <signal.h>
-#include <unistd.h>
 
 namespace diagnostics {
 
-const char *const kIssues = "https://github.com/HomeLabineer/reoviewer/issues/new?template=bug_report.yml";
+const char *const kIssues = "https://github.com/HomeLabineer/reostation/issues/new?template=bug_report.yml";
 
 static bool s_crashed = false;
 
@@ -40,19 +44,33 @@ static QString marker()
     return dir + QStringLiteral("/running");
 }
 
+static int s_marker = -1;
+
+// Held for as long as it runs. A process number wouldn't do: in a Flatpak it is nearly always the same one.
 void begin()
 {
-    QFile f(marker());
-    if (f.open(QIODevice::ReadOnly)) {
-        const qint64 pid = f.readAll().trimmed().toLongLong();
-        s_crashed = pid > 0 && pid != getpid() && ::kill(pid_t(pid), 0) != 0; // still running is no crash
-        f.close();
+    const int fd = ::open(QFile::encodeName(marker()).constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return;
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) { // another one is running, and that is no crash
+        ::close(fd);
+        return;
     }
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        f.write(QByteArray::number(qint64(getpid())));
+    char c;
+    s_crashed = ::read(fd, &c, 1) == 1;
+    const QByteArray pid = QByteArray::number(qint64(getpid()));
+    [[maybe_unused]] const bool ok = ::ftruncate(fd, 0) == 0 && ::pwrite(fd, pid.constData(), size_t(pid.size()), 0) == pid.size();
+    s_marker = fd;
 }
 
-void end() { QFile::remove(marker()); }
+void end()
+{
+    if (s_marker < 0)
+        return;
+    QFile::remove(marker());
+    ::close(s_marker);
+    s_marker = -1;
+}
 
 static QtMessageHandler s_before = nullptr;
 
@@ -70,7 +88,7 @@ static QString line(const QString &what, const QString &is) { return QStringLite
 
 QString system()
 {
-    QString out = line(QStringLiteral("ReoViewer"), QStringLiteral(REOVIEWER_VERSION) + (QFile::exists(QStringLiteral("/.flatpak-info")) ? QStringLiteral(" (Flatpak)") : QString()));
+    QString out = line(QStringLiteral("ReoStation"), QStringLiteral(REOSTATION_VERSION) + (QFile::exists(QStringLiteral("/.flatpak-info")) ? QStringLiteral(" (Flatpak)") : QString()));
     if (s_crashed)
         out += line(QStringLiteral("Last run"), QStringLiteral("ended unexpectedly"));
     out += line(QStringLiteral("System"), QStringLiteral("%1, %2 %3, %4").arg(QSysInfo::prettyProductName(), QSysInfo::kernelType(), QSysInfo::kernelVersion(), QSysInfo::currentCpuArchitecture()));
@@ -245,7 +263,7 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
         QDesktopServices::openUrl(QUrl(QString::fromLatin1(diagnostics::kIssues))); // the text itself stays out of the address
     });
     connect(save, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getSaveFileName(this, tr("Save the report"), QDir::homePath() + QStringLiteral("/reoviewer-report.txt"));
+        const QString path = QFileDialog::getSaveFileName(this, tr("Save the report"), QDir::homePath() + QStringLiteral("/reostation-report.txt"));
         if (path.isEmpty())
             return;
         QFile f(path);

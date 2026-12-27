@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "Devices.h"
 #include "NvrHttp.h"
@@ -51,7 +53,7 @@ public:
     EventsPage *events() const { return m_events; }
     void showRecorder(int number = -1); // -1: the first
     void showSettings();
-    void toFront(); // from the tray, or when ReoViewer is started again
+    void toFront(); // from the tray, or when ReoStation is started again
     void quit();
     AlertSettings *alertSettings() const { return m_alertSettings; }
     void setTray(bool on); // here and in the settings
@@ -110,6 +112,7 @@ private:
     void missed(int number);
     void tellPresence(int key, const QString &title, const QString &text);
     void setAutostart(bool on);
+    void autostartChanged(bool on);
     void askPin(const QString &why, const std::function<void()> &run); // for the PIN that is set
     void applyButtons(); // light and siren
     void fillDeterrents();

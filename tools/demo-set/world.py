@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The place: one made-up house, its neighbours and four cameras. It never changes by itself.
 
 Tutorials reuse the same footage for years, so nothing here may move. What happens goes into

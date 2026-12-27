@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Which of the things the cameras see are worth telling someone about.
 #pragma once
 #include "Recordings.h"

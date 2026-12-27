@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """A four-legged animal that stands, trots and gallops. Everything in metres; it faces +y.
 
 shape: what differs from a medium-sized dog, as {joint: place}. Legs are given for the right side.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "MpvWidget.h"
 #include "Report.h"
 #include "Layouts.h"
@@ -138,9 +140,9 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     set("osc", "no");
     set("osd-level", "0");
     set("load-scripts", "no");
-    set("clipboard-backends", ""); // a camera viewer has no business reading the clipboard
+    set("clipboard-backends", ""); // a camera app has no business reading the clipboard
     set("ytdl", "no");
-    set("audio-client-name", "ReoViewer");
+    set("audio-client-name", "ReoStation");
     if (silent)
         set("ao", "null");
     set("keep-open", "yes");
@@ -171,7 +173,7 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
         mpv_destroy(m_mpv);
         throw std::runtime_error("Could not start the video player");
     }
-    mpv_stream_cb_add_ro(m_mpv, "reoviewer", this, &MpvCallbacks::open);
+    mpv_stream_cb_add_ro(m_mpv, "reostation", this, &MpvCallbacks::open);
     mpv_request_log_messages(m_mpv, "error");
     mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, 0, "eof-reached", MPV_FORMAT_FLAG);
@@ -312,7 +314,7 @@ void MpvWidget::playQueue(std::shared_ptr<ByteQueue> queue)
         if (m_queue)
             m_queue->abort();
         m_queue = std::move(queue);
-        m_queueUrl = "reoviewer://" + QByteArray::number(++m_queueCount);
+        m_queueUrl = "reostation://" + QByteArray::number(++m_queueCount);
     }
     m_position = 0;
     load(m_queueUrl);

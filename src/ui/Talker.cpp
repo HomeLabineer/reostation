@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "Talker.h"
 #include "Talk.h"
 
@@ -20,7 +22,7 @@ static QByteArray defaultSource()
 {
     QByteArray name;
     pa_mainloop *loop = pa_mainloop_new();
-    pa_context *c = pa_context_new(pa_mainloop_get_api(loop), "ReoViewer");
+    pa_context *c = pa_context_new(pa_mainloop_get_api(loop), "ReoStation");
     bool done = false;
     struct Answer {
         QByteArray *name;
@@ -60,7 +62,7 @@ std::function<Talker::Read(int, int)> Talker::microphone = [](int rate, int byte
     const pa_sample_spec spec{PA_SAMPLE_S16LE, uint32_t(rate), 1};
     pa_buffer_attr buffer{uint32_t(-1), uint32_t(-1), uint32_t(-1), uint32_t(-1), uint32_t(bytes)};
     int error = 0;
-    std::shared_ptr<pa_simple> in(pa_simple_new(nullptr, "ReoViewer", PA_STREAM_RECORD, nullptr, "Talking through a camera", &spec, nullptr, &buffer, &error),
+    std::shared_ptr<pa_simple> in(pa_simple_new(nullptr, "ReoStation", PA_STREAM_RECORD, nullptr, "Talking through a camera", &spec, nullptr, &buffer, &error),
                                   [](pa_simple *p) { if (p) pa_simple_free(p); });
     if (!in)
         throw bc::Error(Talker::tr("Couldn't use the microphone. Check your sound settings. %1").arg(QString::fromUtf8(pa_strerror(error))));

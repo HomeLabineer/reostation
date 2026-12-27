@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "Settings.h"
 
 #include <QRegularExpression>
@@ -7,7 +9,7 @@
 
 static QSettings file()
 {
-    return QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reoviewer"), QStringLiteral("reoviewer"));
+    return QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reostation"), QStringLiteral("reostation"));
 }
 
 Settings Settings::load()
@@ -37,7 +39,7 @@ Settings Settings::load()
     }
     s.next = qMax(s.next, f.value(QStringLiteral("devices/next")).toInt());
     s.clipFolder = f.value(QStringLiteral("clips/folder"),
-                           QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/ReoViewer")).toString();
+                           QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/ReoStation")).toString();
     s.theme = f.value(QStringLiteral("view/theme"), s.theme).toString();
     s.checkUpdates = f.value(QStringLiteral("updates/daily"), s.checkUpdates).toBool();
     s.checkedUpdates = QDateTime::fromString(f.value(QStringLiteral("updates/checked")).toString(), Qt::ISODate);

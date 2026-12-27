@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "LiveView.h"
 #include "Async.h"
 #include "Devices.h"
@@ -91,7 +93,7 @@ struct LiveView::Tile {
 static QString stateFile()
 {
     return LiveView::statePath.isEmpty()
-        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/reoviewer/layouts.json")
+        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/reostation/layouts.json")
         : LiveView::statePath;
 }
 
@@ -1306,7 +1308,7 @@ void LiveView::updateDeter()
         askDeter(all);
     }
     static const QColor grey(0x7c, 0x83, 0x8d), amber(0xf2, 0xa8, 0x3b);
-    const QString off = tr("Turned off in ReoViewer's settings"), nobody = tr("No cameras are selected for this. Check ReoViewer's settings");
+    const QString off = tr("Turned off in ReoStation's settings"), nobody = tr("No cameras are selected for this. Check ReoStation's settings");
     // On the open camera
     const Tile *t = tile(m_single);
     const int ch = t && t->cam.online && m_active ? devices::firstLens(m_single) : -1;

@@ -1,5 +1,5 @@
-ReoViewer's knowledge of the Reolink native protocol comes from studying reolink_aio
-(https://github.com/starkillerOG/reolink_aio), used under this licence:
+ReoStation's knowledge of the Reolink native protocol comes from studying reolink_aio
+(https://github.com/starkillerOG/reolink_aio), used under this license:
 
 MIT License
 
@@ -26,7 +26,7 @@ SOFTWARE.
 ---
 
 What it knows about talking through a camera comes from studying ha-reolink-talk
-(https://github.com/matthewholm/ha-reolink-talk), used under this licence:
+(https://github.com/matthewholm/ha-reolink-talk), used under this license:
 
 MIT License
 

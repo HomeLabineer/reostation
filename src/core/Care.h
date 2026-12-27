@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Looking after the recorder: who may use it, its disks, its firmware, and restarting it.
 // Blocking, like NvrHttp. Everything but users() and findUpdate() changes something.
 #pragma once
@@ -8,7 +10,7 @@ namespace care {
 struct User {
     QString name;
     bool admin = false; // or may only watch
-    bool self = false;  // the one ReoViewer signs in with
+    bool self = false;  // the one ReoStation signs in with
 };
 QList<User> users(NvrHttp &http, const QString &self);
 QString nameProblem(const QString &name, const QList<User> &there); // empty if it is fine

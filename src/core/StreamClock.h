@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Works out when a picture was taken. Key frames carry the time cut to whole seconds, while their
 // positions are exact: together they pin the time down closer with every key frame. A recording is
 // made of files, and between two of them time can jump, by hours or by just a second.

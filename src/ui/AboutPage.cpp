@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "AboutPage.h"
 #include "Async.h"
 
@@ -64,8 +66,8 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     top->addWidget(logo);
     auto *words = new QVBoxLayout;
     words->setSpacing(3);
-    words->addWidget(label(tr("ReoViewer"), "big"));
-    auto *version = label(tr("Version %1 (early beta)").arg(QStringLiteral(REOVIEWER_VERSION)));
+    words->addWidget(label(tr("ReoStation"), "big"));
+    auto *version = label(tr("Version %1 (early beta)").arg(QStringLiteral(REOSTATION_VERSION)));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse);
     version->setAccessibleName(tr("Version"));
     words->addWidget(version);
@@ -76,7 +78,7 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
 
     auto *fresh = card(all, tr("Updates"));
     auto *ask = new QHBoxLayout;
-    m_update = label(tr("ReoViewer asks GitHub for the latest version. Nothing is installed."), "muted");
+    m_update = label(tr("ReoStation asks GitHub for the latest version. Nothing is installed."), "muted");
     m_update->setObjectName(QStringLiteral("updateText"));
     ask->addWidget(m_update, 1);
     m_copy = new QPushButton(tr("Copy command"));
@@ -139,11 +141,20 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     help->addWidget(report);
     trouble->addLayout(help);
 
+    auto *rights = card(all, tr("License"));
+    auto *free = new QHBoxLayout;
+    free->addWidget(label(tr("Copyright © 2026 HomeLabineer and contributors. Free software under the GNU General Public License, version 3 or later. You may use, change and share it. It comes without any warranty."), "muted"), 1);
+    auto *full = new QPushButton(tr("Read the license…"));
+    full->setObjectName(QStringLiteral("license"));
+    connect(full, &QPushButton::clicked, this, [this] { showText(tr("License"), QStringLiteral(":/LICENSE")); });
+    free->addWidget(full);
+    rights->addLayout(free);
+
     auto *thanks = card(all, tr("Built with"));
     auto *line = new QHBoxLayout;
-    line->addWidget(label(tr("Qt %1, mpv and FFmpeg. Much of what ReoViewer knows about Reolink's protocol comes from the reolink_aio project.").arg(QString::fromLatin1(qVersion())), "muted"), 1);
+    line->addWidget(label(tr("Qt %1, mpv and FFmpeg. Much of what ReoStation knows about Reolink's protocol comes from the reolink_aio project.").arg(QString::fromLatin1(qVersion())), "muted"), 1);
     auto *licences = new QPushButton(tr("Licenses…"));
-    connect(licences, &QPushButton::clicked, this, &AboutPage::showLicences);
+    connect(licences, &QPushButton::clicked, this, [this] { showText(tr("Licenses"), QStringLiteral(":/THIRD_PARTY.md")); });
     line->addWidget(licences);
     thanks->addLayout(line);
 
@@ -180,7 +191,7 @@ void AboutPage::show(const updates::Release &r)
 {
     m_check->setEnabled(true);
     m_found = r;
-    const bool there = updates::newer(r.version, QStringLiteral(REOVIEWER_VERSION));
+    const bool there = updates::newer(r.version, QStringLiteral(REOSTATION_VERSION));
     m_get->setVisible(there);
     m_copy->setText(tr("Copy command"));
     const QString command = there ? updates::command(updates::channel()) : QString();
@@ -196,22 +207,23 @@ void AboutPage::show(const updates::Release &r)
     QString how;
     switch (updates::channel()) {
     case updates::Channel::Source: how = tr("You built this one from source: get the new source and build it again."); break;
+    case updates::Channel::File: how = tr("Download the new Flatpak file from its page and open it to install it."); break;
     case updates::Channel::Package: how = tr("Update it with your package manager."); break;
     default: how = tr("Update it in your software center, or with: %1").arg(command);
     }
-    m_update->setText(tr("ReoViewer %1 is available.").arg(r.version) + u' ' + how);
+    m_update->setText(tr("ReoStation %1 is available.").arg(r.version) + u' ' + how);
 }
 
-void AboutPage::showLicences()
+void AboutPage::showText(const QString &title, const QString &file)
 {
     auto *d = new QDialog(this);
     d->setAttribute(Qt::WA_DeleteOnClose);
-    d->setWindowTitle(tr("Licenses"));
+    d->setWindowTitle(title);
     d->resize(640, 480);
     auto *box = new QVBoxLayout(d);
     auto *text = new QPlainTextEdit;
     text->setReadOnly(true);
-    QFile f(QStringLiteral(":/THIRD_PARTY.md"));
+    QFile f(file);
     if (f.open(QIODevice::ReadOnly))
         text->setPlainText(QString::fromUtf8(f.readAll()));
     box->addWidget(text);

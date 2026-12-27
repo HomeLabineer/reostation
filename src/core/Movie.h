@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Reads saved footage picture by picture, and writes from it: parts of the originals untouched,
 // or one finished movie. Blocking; use a worker thread. Errors are std::runtime_error.
 #pragma once

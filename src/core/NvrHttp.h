@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The recorder's web API: cameras, which days have footage, and settings.
 // Blocking; call from a worker thread. Only write() changes anything on the device.
 #pragma once

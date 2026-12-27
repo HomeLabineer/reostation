@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "Alerts.h"
 #include "Care.h"
 #include "Deter.h"
@@ -623,18 +625,20 @@ private slots:
         for (const char *no : {"0.25.0", "v0.24.9", "", "latest", "1", "v1.0-beta", "1.0.0; rm"})
             QVERIFY2(!updates::newer(no, "0.25.0"), no);
         const auto answer = [](const QByteArray &page) { return QJsonDocument(QJsonObject{{"tag_name", "v1.2.0"}, {"html_url", QString::fromLatin1(page)}}).toJson(); };
-        const auto r = updates::read(answer("https://github.com/HomeLabineer/reoviewer/releases/tag/v1.2.0"));
+        const auto r = updates::read(answer("https://github.com/HomeLabineer/reostation/releases/tag/v1.2.0"));
         QCOMPARE(r.version, "1.2.0");
         QVERIFY(r.page.toString().endsWith("/tag/v1.2.0"));
-        for (const char *page : {"https://evil.example/x", "file:///bin/sh", "https://github.com/HomeLabineer/reoviewer/releasesX"})
+        for (const char *page : {"https://evil.example/x", "file:///bin/sh", "https://github.com/HomeLabineer/reostation/releasesX"})
             QCOMPARE(updates::read(answer(page)).page, QUrl(updates::home));
         QVERIFY_THROWS_EXCEPTION(bc::Error, updates::read("[]"));
         using updates::Channel;
         QCOMPARE(int(updates::channelOf("source", true)), int(Channel::Flatpak));
+        QCOMPARE(int(updates::channelOf("file", true)), int(Channel::File));
+        QVERIFY(updates::command(Channel::File).isEmpty());
         QCOMPARE(int(updates::channelOf("dnf", false)), int(Channel::Dnf));
         QCOMPARE(int(updates::channelOf("aur", false)), int(Channel::Package));
         QVERIFY(updates::command(Channel::Source).isEmpty());
-        QVERIFY(updates::command(Channel::Flatpak).contains("io.github.homelabineer.ReoViewer"));
+        QVERIFY(updates::command(Channel::Flatpak).contains("io.github.homelabineer.ReoStation"));
     }
     void networksToSearch()
     {

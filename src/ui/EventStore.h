@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The pictures of detections, kept on disk so that each has to be fetched only once.
 #pragma once
 #include "EventPictures.h"

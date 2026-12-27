@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Splits a device's media stream into video and audio frames.
 #pragma once
 #include <QByteArray>
