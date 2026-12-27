@@ -71,6 +71,7 @@ private:
     void getPictures(const EventList::Wanted &w);
     void cancel();
     void fill();
+    void nameDay(); // "Today" is another day after midnight
     int kindMask() const;
     bool shows(int channel) const;
     void fillCameras();
@@ -82,7 +83,7 @@ private:
     void stopPlayer();
 
     QList<Camera> m_cams;
-    QDate m_day;
+    QDate m_day, m_today;
     QSet<int> m_chosen; // may name cameras that aren't there right now
     QList<CameraGroup> m_groups;
     QString m_picked; // the last group picked

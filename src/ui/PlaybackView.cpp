@@ -185,7 +185,6 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     left->addWidget(m_timelineCard);
 
     m_calendar = new DayCalendar;
-    m_calendar->setMaximumDate(QDate::currentDate());
     // Wide enough for all seven days, whatever the desktop's font and style.
     const int sideWidth = qMax(280, qMax(m_calendar->sizeHint().width(), m_calendar->minimumSizeHint().width()));
     connect(m_calendar, &QCalendarWidget::clicked, this, &PlaybackView::loadDay);
@@ -717,7 +716,7 @@ void PlaybackView::setClear(bool on)
         m_boxes = false;
         emit boxesChanged(false);
     }
-    was != on ? restart() : updateControls();
+    was != on && isVisible() ? restart() : updateControls(); // otherwise on coming back
 }
 
 void PlaybackView::setBoxes(bool on)
@@ -731,7 +730,7 @@ void PlaybackView::setBoxes(bool on)
         for (Pane *p : std::as_const(m_panes))
             p->view->setBoxes({});
     }
-    !was && onScreen().size() == 1 ? restart() : updateControls();
+    !was && onScreen().size() == 1 && isVisible() ? restart() : updateControls(); // otherwise on coming back
 }
 
 void PlaybackView::addTool(QAction *a)
@@ -874,6 +873,7 @@ void PlaybackView::paintMonth()
 void PlaybackView::loadDay(const QDate &day)
 {
     if (m_day != day) {
+        cancelSearch(); // what it finds belongs to the day before
         m_sync->stop();
         for (Pane *p : std::as_const(m_panes)) {
             p->feed->stop();
@@ -1042,7 +1042,7 @@ void PlaybackView::fillEvents()
             text += QStringLiteral("  ·  ") + nameOf(m_events[i].channel);
         auto *item = new QListWidgetItem(Timeline::dot(Timeline::colour(Timeline::mainKind(d.kinds))), text, m_list);
         item->setData(Qt::UserRole, i);
-        item->setToolTip(tr("%1, lasted %2 s").arg(nameOf(m_events[i].channel)).arg(d.start.secsTo(d.end)));
+        item->setToolTip(theme::tip(tr("%1, lasted %2 s").arg(nameOf(m_events[i].channel)).arg(d.start.secsTo(d.end))));
     }
     const int n = m_list->count();
     const QString count = n == 1 ? tr("1 detection") : tr("%1 detections").arg(n);

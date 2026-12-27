@@ -6,6 +6,7 @@
 #include <QEvent>
 #include <QPainter>
 #include <QTextCharFormat>
+#include <QTimer>
 #include <QToolButton>
 
 DayCalendar::DayCalendar(QWidget *parent) : QCalendarWidget(parent)
@@ -17,6 +18,25 @@ DayCalendar::DayCalendar(QWidget *parent) : QCalendarWidget(parent)
         if (auto *b = findChild<QToolButton *>(QString::fromLatin1(button)))
             b->setIcon(theme::icon(QString::fromLatin1(icon)));
     format();
+    untilToday();
+    auto *clock = new QTimer(this);
+    connect(clock, &QTimer::timeout, this, &DayCalendar::untilToday);
+    clock->start(60000);
+}
+
+void DayCalendar::untilToday()
+{
+    const QDate today = QDate::currentDate();
+    if (maximumDate() == today)
+        return;
+    setMaximumDate(today);
+    emit currentPageChanged(yearShown(), monthShown()); // whether the new day has recordings isn't known yet
+}
+
+void DayCalendar::showEvent(QShowEvent *e)
+{
+    untilToday();
+    QCalendarWidget::showEvent(e);
 }
 
 void DayCalendar::setRecorded(const QSet<int> &days, bool complete)

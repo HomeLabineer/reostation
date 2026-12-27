@@ -142,7 +142,7 @@ void edit(QWidget *parent, const QList<CameraGroup> &all, const QList<Camera> &c
         auto *who = muted(names.join(QStringLiteral(", ")));
         auto *away = new QToolButton;
         away->setIcon(theme::icon(QStringLiteral("trash")));
-        away->setToolTip(QObject::tr("Delete the group “%1”. The cameras stay").arg(g.name));
+        away->setToolTip(theme::tip(QObject::tr("Delete the group “%1”. The cameras stay").arg(g.name)));
         away->setAccessibleName(away->toolTip());
         away->setProperty("group", g.id);
         const int at = rows->rowCount();

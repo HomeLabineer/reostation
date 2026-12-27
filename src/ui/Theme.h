@@ -24,4 +24,7 @@ Mode fromName(const QString &s);
 // Follows the theme, and turns to the accent colour when its button is checked; `fixed` overrides both.
 QIcon icon(const QString &name, const QColor &fixed = {});
 
+// For tooltips with names or messages from devices: shown as they are, never read as HTML.
+QString tip(const QString &text);
+
 } // namespace theme

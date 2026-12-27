@@ -246,8 +246,10 @@ bool SettingsPage::leave()
     if (m_saving)
         return false;
     if (locked()) { // whoever can't open it can still go elsewhere; what was typed is dropped
-        m_changes.clear();
-        show(m_page);
+        if (changes()) {
+            m_changes.clear();
+            show(m_page);
+        }
         return true;
     }
     if (changes()
@@ -263,13 +265,18 @@ bool SettingsPage::leave()
 
 CarePanel *SettingsPage::care() const { return m_scroll->widget() ? m_scroll->widget()->findChild<CarePanel *>() : nullptr; }
 
+void SettingsPage::takeProgram()
+{
+    if (m_scroll->widget() != m_program)
+        return;
+    m_scroll->takeWidget();
+    m_program->setParent(this);
+    m_program->hide();
+}
+
 void SettingsPage::say(const QString &t)
 {
-    if (m_scroll->widget() == m_program) {
-        m_scroll->takeWidget();
-        m_program->setParent(this);
-        m_program->hide();
-    }
+    takeProgram();
     auto *l = text(t, "muted");
     l->setAlignment(Qt::AlignCenter);
     m_scroll->setWidget(l);
@@ -408,6 +415,7 @@ void SettingsPage::show(const device::Page &page)
         all->addWidget(card);
     }
     all->addStretch();
+    takeProgram();
     m_scroll->setWidget(body);
     body->show();
     QMetaObject::invokeMethod(body, [this, scrolled] { m_scroll->verticalScrollBar()->setValue(scrolled); }, Qt::QueuedConnection);

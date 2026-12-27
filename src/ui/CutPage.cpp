@@ -876,6 +876,11 @@ void CutPage::leave()
         m_storeLater->stop();
         store();
     }
+    // Nothing came for this one: make room for the last one, which is still there.
+    if (isOpen() && !m_ready && std::all_of(m_panes.begin(), m_panes.end(), [](const Pane *p) { return p->done && !p->problem.isEmpty(); })) {
+        close();
+        emit openChanged();
+    }
 }
 
 bool CutPage::eventFilter(QObject *o, QEvent *e)

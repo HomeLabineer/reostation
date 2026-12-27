@@ -70,7 +70,7 @@ void CameraList::setCameras(const QList<Camera> &given)
         r.name->setIcon(light(c.online));
         r.name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         r.name->setText(r.text);
-        r.name->setToolTip(c.online ? c.name : tr("%1 is offline").arg(c.name));
+        r.name->setToolTip(theme::tip(c.online ? c.name : tr("%1 is offline").arg(c.name)));
         r.add->setFocusPolicy(Qt::TabFocus);
         r.add->setCheckable(true);
         r.add->setIconSize({16, 16});
