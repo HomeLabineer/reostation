@@ -36,14 +36,14 @@ QSlider *Volumes::slider(int channel, QWidget *parent)
     s->setRange(0, 100);
     s->setFixedWidth(90);
     s->setCursor(Qt::ArrowCursor);
-    s->setAccessibleName(tr("Volume of this camera"));
+    s->setAccessibleName(tr("Camera volume"));
     s->setStyleSheet(QStringLiteral("QSlider{background:transparent;margin:0 6px}QSlider::groove:horizontal{height:4px;border-radius:2px;background:rgba(255,255,255,70)}"
                                     "QSlider::sub-page:horizontal{border-radius:2px;background:white}"
                                     "QSlider::handle:horizontal{width:12px;height:12px;margin:-4px 0;border-radius:6px;background:white}QSlider::handle:horizontal:focus{background:#f2a83b}"));
     const auto show = [s, channel] {
         const QSignalBlocker quiet(s);
         s->setValue(all().of(channel));
-        s->setToolTip(tr("Volume of this camera: %1 %").arg(s->value()));
+        s->setToolTip(tr("Camera volume: %1%").arg(s->value()));
     };
     show();
     QObject::connect(&all(), &Volumes::changed, s, show);

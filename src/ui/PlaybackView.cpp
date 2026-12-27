@@ -57,7 +57,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     m_canvas->setAttribute(Qt::WA_StyledBackground);
     m_canvas->setStyleSheet(QStringLiteral("#stage{background:#0b0c0f}"));
     m_canvas->installEventFilter(this);
-    m_empty = new QLabel(tr("Pick a time on the timeline, or a detection from the list"), m_canvas);
+    m_empty = new QLabel(tr("Click a time on the timeline or a detection in the list"), m_canvas);
     m_empty->setStyleSheet(QStringLiteral("color:#aab1bd"));
     m_empty->setAlignment(Qt::AlignCenter);
     m_timeline = new Timeline;
@@ -90,7 +90,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
         return l;
     };
     QHBoxLayout *controls = part(m_transport), *options = part(m_options), *actions = part(m_actions);
-    m_back = button(QStringLiteral("grid"), tr("Back to all chosen cameras (Esc)"), [this] { enlarge(-1); });
+    m_back = button(QStringLiteral("grid"), tr("Back to all selected cameras (Esc)"), [this] { enlarge(-1); });
     controls->addWidget(m_back);
     controls->addWidget(button(QStringLiteral("previous"), tr("Previous detection (P)"), [this] { jumpEvent(-1); }));
     controls->addWidget(button(QStringLiteral("back"), tr("Back 10 seconds (Left)"), [this] { step(-10); }));
@@ -100,7 +100,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     controls->addWidget(m_play);
     controls->addWidget(button(QStringLiteral("forward"), tr("Forward 10 seconds (Right)"), [this] { step(10); }));
     controls->addWidget(button(QStringLiteral("next"), tr("Next detection (N)"), [this] { jumpEvent(1); }));
-    m_mute = button(QStringLiteral("sound"), tr("All sound on or off (M)"), [this] {
+    m_mute = button(QStringLiteral("sound"), tr("Mute or unmute all cameras (M)"), [this] {
         m_muted = !m_muted;
         applySound();
     });
@@ -120,7 +120,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     m_speed->setCurrentIndex(2);
     connect(m_speed, &QComboBox::currentIndexChanged, this, &PlaybackView::applySpeed);
     options->addWidget(m_speed);
-    m_boxButton = button(QStringLiteral("boxes"), tr("Show what the camera recognised (B)"), [this] {
+    m_boxButton = button(QStringLiteral("boxes"), tr("Show detection boxes (B)"), [this] {
         setBoxes(!m_boxes);
         emit boxesChanged(m_boxes);
     });
@@ -144,24 +144,24 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
         connect(b, &QToolButton::clicked, this, [this, clear] { setClear(clear); });
         return b;
     };
-    m_fluentButton = choice(tr("Fluent"), tr("Loads faster. Clips are always saved in Clear."), false);
+    m_fluentButton = choice(tr("Fluent"), tr("Lower quality, loads faster. Clips are always saved in Clear"), false);
     m_clearButton = choice(tr("Clear"), tr("Full quality"), true);
     options->addWidget(m_quality);
     options->addWidget(button(QStringLiteral("full"), tr("Full screen (F)"), [this] { emit fullScreenRequested(); }));
     m_save = new QPushButton(tr("Save clip"));
     m_save->setIcon(theme::icon(QStringLiteral("save"), QColor(0x231500)));
     m_save->setProperty("primary", true);
-    m_save->setToolTip(tr("Shift+drag on the timeline picks the range, or mark it with I and O (S)"));
+    m_save->setToolTip(tr("Save the selected range (S). To select one, Shift+drag on the timeline or press I and O"));
     m_cut = new QPushButton(tr("Cut"));
     m_cut->setIcon(theme::icon(QStringLiteral("cut")));
-    m_cut->setToolTip(tr("Trim, leave parts out, switch between cameras (C)"));
+    m_cut->setToolTip(tr("Trim, remove parts and switch between cameras (C)"));
     const auto use = [this](auto signal) {
         QDateTime a, b;
         clipRange(a, b);
         if (a.isValid())
             emit(this->*signal)(m_single >= 0 ? QList<int>{m_single} : m_shown, a, b);
         else
-            emit message(tr("Pick a time first"));
+            emit message(tr("Select a time first"));
     };
     connect(m_save, &QPushButton::clicked, this, [use] { use(&PlaybackView::saveRequested); });
     connect(m_cut, &QPushButton::clicked, this, [use] { use(&PlaybackView::cutRequested); });
@@ -199,7 +199,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     auto *filters = new QGridLayout;
     filters->setSpacing(6);
     const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")},
-                                             {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, zones")}};
+                                             {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, lines and zones")}};
     for (const auto &[kind, name] : kinds) {
         auto *b = new QToolButton;
         b->setIcon(Timeline::dot(Timeline::colour(kind)));
@@ -324,7 +324,7 @@ PlaybackView::Pane *PlaybackView::addPane(const Camera &cam)
     }
     connect(&Volumes::all(), &Volumes::changed, p->view, [this, p] { updateBar(p); });
     p->large->setText(tr("Open"));
-    p->large->setToolTip(tr("Only this camera, with Clear, zoom and detection boxes"));
+    p->large->setToolTip(tr("Show only this camera, with Clear, zoom and detection boxes"));
     p->bar->hide();
     const int ch = cam.channel;
     connect(p->large, &QToolButton::clicked, this, [this, ch] { enlarge(ch); });
@@ -357,7 +357,7 @@ PlaybackView::Pane *PlaybackView::addPane(const Camera &cam)
         for (const Span &s : m_footage.value(ch))
             exists = exists || (m_now >= s.start && m_now < s.end);
         const bool refused = e.contains(QStringLiteral("refused the recording"));
-        p->view->setMessage(refused && !exists ? tr("No recording at this time") : tr("The recorder is too busy"));
+        p->view->setMessage(refused && !exists ? tr("No recording at this time") : tr("Couldn't play the recording. Try again in a moment"));
         if (!refused || exists)
             emit message(tr("%1: %2").arg(p->cam.name, e));
         picturesFirst();
@@ -441,7 +441,7 @@ void PlaybackView::updateBar(Pane *p)
     p->speaker->setIcon(theme::icon(quiet || !sound ? QStringLiteral("muted") : QStringLiteral("sound"), Qt::white));
     p->speaker->setIconSize({18, 18});
     p->speaker->setEnabled(sound);
-    const QString tip = !sound ? tr("This camera recorded no sound") : p->muted ? tr("Hear this camera") : tr("Mute this camera");
+    const QString tip = !sound ? tr("This recording has no sound") : p->muted ? tr("Unmute this camera") : tr("Mute this camera");
     p->speaker->setToolTip(tip);
     p->speaker->setAccessibleName(tip);
     p->large->setVisible(p->hover && several);
@@ -460,7 +460,7 @@ void PlaybackView::updateControls()
     m_quality->setVisible(one);
     m_boxButton->setEnabled(one);
     m_boxButton->setChecked(m_boxes && one);
-    m_boxButton->setToolTip(one ? tr("Show what the camera recognised (B)") : tr("Open one camera to see what it recognised"));
+    m_boxButton->setToolTip(one ? tr("Show detection boxes (B)") : tr("Open a single camera to see detection boxes"));
     (m_clear || m_boxes ? m_clearButton : m_fluentButton)->setChecked(true);
     m_back->setVisible(m_single >= 0);
     m_mute->setIcon(theme::icon(m_muted ? QStringLiteral("muted") : QStringLiteral("sound")));
@@ -639,7 +639,7 @@ void PlaybackView::keepTogether()
         if (later != p->later) {
             p->later = later;
             p->view->setCovered(later);
-            p->view->setMessage(later ? tr("Nothing recorded until %1").arg(p->now.toString(QStringLiteral("HH:mm:ss"))) : QString());
+            p->view->setMessage(later ? tr("Next recording starts at %1").arg(p->now.toString(QStringLiteral("HH:mm:ss"))) : QString());
             applySound();
         }
     }
@@ -768,7 +768,7 @@ QList<PlaybackView::Still> PlaybackView::stills() const
     QList<Still> out;
     for (Pane *p : onScreen())
         if (p->view->hasPicture())
-            out << Still{p->view, p->cam.name, p->now};
+            out << Still{p->view, p->cam.name, p->now.isValid() ? p->now : m_now}; // right at the start its clock isn't known yet
     return out;
 }
 

@@ -339,7 +339,7 @@ private slots:
 
         nvr.deaf = true;
         find(page, "osdChannel.enable", &g);
-        QCOMPARE(device::save(http, *g, {{"osdChannel.enable", 0}}), QStringList{"Write the name on the picture"});
+        QCOMPARE(device::save(http, *g, {{"osdChannel.enable", 0}}), QStringList{"Show camera name on video"});
         NvrHttp::readOnly = true;
         const auto sent = nvr.sent.size();
         QVERIFY_THROWS_EXCEPTION(bc::Error, device::save(http, *g, {{"osdChannel.enable", 0}}));
@@ -735,13 +735,13 @@ private slots:
         const auto put = nvr.replies["GetMask-7"];
         device::save(http, *g, {{"area", QJsonArray{two[0], two[0]}}, {"enable", 1}});
         nvr.deaf = true;
-        QCOMPARE(device::save(http, *g, {{"area", two}}), QStringList{"Hidden"});
+        QCOMPARE(device::save(http, *g, {{"area", two}}), QStringList{"Masked areas"});
         nvr.deaf = false;
         device::save(http, *g, {{"area", QJsonArray{QJsonArray{0.27, 0.5, 0.1, 0.2}}}});
         nvr.deaf = true;
-        QCOMPARE(device::save(http, *g, {{"area", QJsonArray{two[0]}}}), QStringList{"Hidden"});
+        QCOMPARE(device::save(http, *g, {{"area", QJsonArray{two[0]}}}), QStringList{"Masked areas"});
         nvr.replies["GetMask-7"] = put;
-        QCOMPARE(device::save(http, *g, {{"area", QJsonArray{two[0]}}}), QStringList{"Hidden"});
+        QCOMPARE(device::save(http, *g, {{"area", QJsonArray{two[0]}}}), QStringList{"Masked areas"});
     }
     void anotherSizeBringsItsRates()
     {

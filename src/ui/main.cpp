@@ -112,6 +112,7 @@ int main(int argc, char **argv)
         if (args.isSet(self))
             runSelfTest(&w, args.value(self), args.positionalArguments().value(0), args.positionalArguments().value(1));
         result = QApplication::exec();
+        one.release(); // the window is about to go
     }
     NvrHttp::closing = true;
     QThreadPool::globalInstance()->waitForDone(5000);

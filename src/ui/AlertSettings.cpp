@@ -21,7 +21,7 @@ AlertSettings::AlertSettings(const alerts::Rules &rules, QWidget *parent) : QWid
     auto *all = new QVBoxLayout(this);
     all->setContentsMargins(0, 0, 0, 0);
     all->setSpacing(10);
-    m_on = new QCheckBox(tr("Tell me when a camera sees something"));
+    m_on = new QCheckBox(tr("Alert me when a camera detects activity"));
     all->addWidget(m_on);
     m_details = new QWidget;
     auto *box = new QVBoxLayout(m_details);
@@ -30,7 +30,7 @@ AlertSettings::AlertSettings(const alerts::Rules &rules, QWidget *parent) : QWid
     all->addWidget(m_details);
 
     auto *line = new QHBoxLayout;
-    line->addWidget(label(tr("Same thing on the same camera: at most once every")));
+    line->addWidget(label(tr("Repeat alerts for the same activity on one camera at most once every")));
     m_gap = new QComboBox;
     m_gap->setAccessibleName(tr("Time between alerts"));
     for (int s : {30, 60, 120, 300, 900, 1800, 3600})
@@ -48,11 +48,11 @@ AlertSettings::AlertSettings(const alerts::Rules &rules, QWidget *parent) : QWid
     line->addWidget(label(tr("to")));
     line->addWidget(m_to);
     line->addStretch();
-    auto *example = new QPushButton(tr("Show an example"));
+    auto *example = new QPushButton(tr("Show a sample alert"));
     line->addWidget(example);
     box->addLayout(line);
-    m_from->setAccessibleName(tr("Quiet from"));
-    m_to->setAccessibleName(tr("Quiet until"));
+    m_from->setAccessibleName(tr("Quiet hours start"));
+    m_to->setAccessibleName(tr("Quiet hours end"));
     for (QTimeEdit *t : {m_from, m_to})
         t->setDisplayFormat(QStringLiteral("HH:mm"));
     // Scrolling past must not change them.
@@ -60,7 +60,7 @@ AlertSettings::AlertSettings(const alerts::Rules &rules, QWidget *parent) : QWid
         w->setFocusPolicy(Qt::StrongFocus);
         w->installEventFilter(this);
     }
-    m_special = new QCheckBox(tr("Also for packages, and for lines and zones set up on a camera"));
+    m_special = new QCheckBox(tr("Include packages, and any lines or zones set up on a camera"));
     box->insertWidget(0, m_special);
     connect(m_special, &QCheckBox::clicked, this, [this](bool on) {
         m_rules.special = on;
@@ -148,7 +148,7 @@ void AlertSettings::fill()
             if (!can) {
                 blind = true;
                 auto *none = label(QStringLiteral("–"));
-                none->setToolTip(tr("%1 can't recognise this").arg(c.name));
+                none->setToolTip(tr("%1 can't detect this type of activity").arg(c.name));
                 grid->addWidget(none, row, at, Qt::AlignHCenter);
                 continue;
             }
@@ -165,7 +165,7 @@ void AlertSettings::fill()
         ++row;
     }
     if (blind) {
-        auto *l = label(tr("– means the camera can't recognise it. Any motion works on every camera, but wind and rain set it off, too."));
+        auto *l = label(tr("A dash (–) means the camera can't detect that type of activity. Any motion works on every camera, but wind and rain can trigger it too."));
         l->setWordWrap(true);
         grid->addWidget(l, row, 0, 1, 6);
     }

@@ -11,4 +11,7 @@ public:
     static bool wake(const QString &name, const QByteArray &token);
     // token: lets the window come to the front on Wayland; can be empty.
     bool claim(const QString &name, const std::function<void(const QByteArray &token)> &woken);
+    // Before the window goes: saying goodbye to the recorder takes seconds, and whoever starts ReoViewer
+    // meanwhile must get a new one instead of waking this.
+    void release();
 };

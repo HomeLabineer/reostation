@@ -14,6 +14,7 @@
 #include "WeekEditor.h"
 #include "ZoneEditor.h"
 #include <QSignalSpy>
+#include <QLocalSocket>
 #include <QWheelEvent>
 #include <QtTest>
 #include <thread>
@@ -425,6 +426,32 @@ private slots:
             QFile left(name); // as after a crash
             QVERIFY(left.open(QIODevice::WriteOnly));
         }
+    }
+    void nobodyWakesOneThatIsLeaving()
+    {
+        QTemporaryDir dir;
+        const QString name = dir.filePath("one");
+        OnlyOne one;
+        int calls = 0;
+        QVERIFY(one.claim(name, [&](const QByteArray &) { ++calls; }));
+        QLocalSocket late; // got in just before, and asks only afterwards
+        late.connectToServer(name);
+        QVERIFY(late.waitForConnected(500));
+        QTest::qWait(50);
+        one.release();
+        late.write("show token\n");
+        late.flush();
+        QVERIFY(!OnlyOne::wake(name, "token"));
+        QTest::qWait(200);
+        QCOMPARE(calls, 0);
+        OnlyOne next;
+        QVERIFY(next.claim(name, [&](const QByteArray &) { calls += 10; }));
+        bool woke = false;
+        std::thread other([&] { woke = OnlyOne::wake(name, {}); });
+        QTRY_COMPARE(calls, 10);
+        QTest::qWait(100);
+        other.join();
+        QVERIFY(woke);
     }
     void clocksChange()
     {

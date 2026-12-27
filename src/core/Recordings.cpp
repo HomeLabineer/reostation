@@ -198,7 +198,7 @@ Clip save(const bc::Endpoint &ep, const Camera &cam, const QDateTime &start, con
     }
     if (!QFile::rename(part, path)) {
         QFile::remove(part);
-        throw bc::Error(QStringLiteral("Could not write %1").arg(path));
+        throw bc::Error(QStringLiteral("Couldn't save %1. Check your free disk space and folder permissions.").arg(path));
     }
     return clip;
 }

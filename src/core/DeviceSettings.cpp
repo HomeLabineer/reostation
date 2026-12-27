@@ -104,45 +104,45 @@ static Group group(const char *title, const char *command, const char *key, Grou
 
 static QList<Group> cameraGroups()
 {
-    static const char *stops = "Pictures from this camera stop for a moment while it changes.";
+    static const char *stops = "This camera's video will pause for a moment.";
     QList<Group> all{
-        group("Name and labels", "Osd", "Osd", Group::Whole, {
+        group("Name and on-screen text", "Osd", "Osd", Group::Whole, {
             {"osdChannel.name", "Camera name", "osd"},
-            {"osdChannel.enable", "Write the name on the picture", "osd", "Burned into recordings as well."},
+            {"osdChannel.enable", "Show camera name on video", "osd", "The name becomes a permanent part of every recording."},
             {"osdChannel.pos", "Name position", "osd"},
-            {"osdTime.enable", "Write the date and time on the picture", "osd", nullptr, "Recordings made from now on won't show when they were made.", true},
-            {"osdTime.pos", "Date position", "osd"},
-            {"watermark", "Reolink logo", "waterMark"}}),
+            {"osdTime.enable", "Show date and time on video", "osd", nullptr, "New recordings won't show the date and time.", true},
+            {"osdTime.pos", "Date and time position", "osd"},
+            {"watermark", "Show Reolink logo", "waterMark"}}),
         group("Picture", "Image", "Image", Group::Whole, {
-            {"bright", "Brightness", "ispBright"}, {"contrast", "Contrast", "ispContrast"}, {"saturation", "Colour", "ispSatruation"},
+            {"bright", "Brightness", "ispBright"}, {"contrast", "Contrast", "ispContrast"}, {"saturation", "Color intensity", "ispSatruation"},
             {"hue", "Hue", "ispHue"}, {"sharpen", "Sharpness", "ispSharpen"}}),
         group("Picture", "Isp", "Isp", Group::Whole, {
-            {"dayNight", "Day and night", "ispDayNight"},
-            {"dayNightThreshold", "Switch to night at", "ispDayNight", "Higher switches to black and white while there is still more light."},
-            {"exposure", "Exposure", "ispExposureMode"}, {"hdr", "HDR"}, {"backLight", "Against the light", "ispBackLight"},
-            {"antiFlicker", "Flicker from lamps", "ispAntiFlick"}, {"nr3d", "Reduce noise", "isp3Dnr"},
-            {"mirroring", "Mirror left and right", "ispMirror"}, {"rotation", "Turn upside down", "ispFlip"}}),
+            {"dayNight", "Day/night mode", "ispDayNight"},
+            {"dayNightThreshold", "Night mode threshold", "ispDayNight", "Higher values switch to black and white while it's still brighter outside."},
+            {"exposure", "Exposure", "ispExposureMode"}, {"hdr", "HDR"}, {"backLight", "Backlight", "ispBackLight"},
+            {"antiFlicker", "Flicker reduction", "ispAntiFlick"}, {"nr3d", "Noise reduction", "isp3Dnr"},
+            {"mirroring", "Flip horizontally", "ispMirror"}, {"rotation", "Flip vertically", "ispFlip"}}),
         group("Clear video", "Enc", "Enc", Group::Whole, {
-            {"mainStream.size", "Size", "enc", nullptr, stops}, {"mainStream.frameRate", "Pictures a second", "enc", nullptr, stops},
-            {"mainStream.bitRate", "Data rate", "enc", "More looks better and fills the disks sooner.", stops},
-            {"audio", "Record sound", "enc", nullptr, "Recordings from this camera will have no sound.", true}}),
+            {"mainStream.size", "Resolution", "enc", nullptr, stops}, {"mainStream.frameRate", "Frames per second", "enc", nullptr, stops},
+            {"mainStream.bitRate", "Bitrate", "enc", "Higher values look better but use more storage.", stops},
+            {"audio", "Record sound", "enc", nullptr, "New recordings from this camera will have no sound.", true}}),
         group("Fluent video", "Enc", "Enc", Group::Whole, {
-            {"subStream.size", "Size", "enc", nullptr, stops}, {"subStream.frameRate", "Pictures a second", "enc", nullptr, stops},
-            {"subStream.bitRate", "Data rate", "enc", nullptr, stops}}),
-        group("Lights", "IrLights", "IrLights", Group::Parts, {{"state", "Infrared light", "ledControl"}}),
+            {"subStream.size", "Resolution", "enc", nullptr, stops}, {"subStream.frameRate", "Frames per second", "enc", nullptr, stops},
+            {"subStream.bitRate", "Bitrate", "enc", nullptr, stops}}),
+        group("Lights", "IrLights", "IrLights", Group::Parts, {{"state", "Infrared lights", "ledControl"}}),
         group("Lights", "WhiteLed", "WhiteLed", Group::Parts, {
-            {"mode", "Spotlight at night", "floodLight"}, {"bright", "Spotlight brightness", "supportFLBrightness"},
-            {"LightingSchedule.StartHour", "Spotlight on from", "supportFLSchedule", "Used when it follows a schedule."},
-            {"LightingSchedule.EndHour", "Spotlight on until", "supportFLSchedule"},
-            {"wlAiDetectType.people", "Light up for people", "floodLight"}, {"wlAiDetectType.vehicle", "Light up for vehicles", "floodLight"},
-            {"wlAiDetectType.dog_cat", "Light up for animals", "floodLight"}}),
-        group("Lights", "PowerLed", "PowerLed", Group::Leaves, {{"state", "Status light", "ledControl"}, {"eDoorbellLightState", "Button light", "supportDoorbellLight"}}),
-        group("Detection", "MdAlarm", "MdAlarm", Group::Leaves, {{"newSens.sensDef", "Motion sensitivity", "supportMd", "Higher notices smaller movements."}}),
+            {"mode", "Floodlight at night", "floodLight"}, {"bright", "Floodlight brightness", "supportFLBrightness"},
+            {"LightingSchedule.StartHour", "Floodlight schedule: start", "supportFLSchedule", "Only used when the floodlight is set to a schedule."},
+            {"LightingSchedule.EndHour", "Floodlight schedule: end", "supportFLSchedule"},
+            {"wlAiDetectType.people", "Turn on for people", "floodLight"}, {"wlAiDetectType.vehicle", "Turn on for vehicles", "floodLight"},
+            {"wlAiDetectType.dog_cat", "Turn on for animals", "floodLight"}}),
+        group("Lights", "PowerLed", "PowerLed", Group::Leaves, {{"state", "Status light", "ledControl"}, {"eDoorbellLightState", "Doorbell button light", "supportDoorbellLight"}}),
+        group("Detection", "MdAlarm", "MdAlarm", Group::Leaves, {{"newSens.sensDef", "Motion sensitivity", "supportMd", "Higher values pick up smaller movements."}}),
     };
     const struct { const char *type, *ability, *sens, *stay; } kinds[] = {
-        {"people", "supportAiPeople", "People: sensitivity", "People: seconds before it counts"},
-        {"vehicle", "supportAiVehicle", "Vehicles: sensitivity", "Vehicles: seconds before it counts"},
-        {"dog_cat", "supportAiDogCat", "Animals: sensitivity", "Animals: seconds before it counts"}};
+        {"people", "supportAiPeople", "People: sensitivity", "People: detection delay (seconds)"},
+        {"vehicle", "supportAiVehicle", "Vehicles: sensitivity", "Vehicles: detection delay (seconds)"},
+        {"dog_cat", "supportAiDogCat", "Animals: sensitivity", "Animals: detection delay (seconds)"}};
     for (const auto &k : kinds) {
         Group g = group("Detection", "AiAlarm", "AiAlarm", Group::Leaves, {{"sensitivity", k.sens, k.ability}, {"stay_time", k.stay, k.ability}});
         g.aiType = QString::fromLatin1(k.type);
@@ -150,8 +150,8 @@ static QList<Group> cameraGroups()
     }
     // Drawn on the picture, see ZoneEditor.
     all << group("Doorbell", "AutoReply", "AutoReply", Group::Leaves, {
-        {"fileId", "Answer by itself", "supportAutoReply", "Plays this message when nobody answers the bell."},
-        {"timeout", "Seconds before it does", "supportAutoReply"}});
+        {"fileId", "Automatic reply", "supportAutoReply", "Plays this message if no one answers the doorbell."},
+        {"timeout", "Reply delay (seconds)", "supportAutoReply"}});
     all << group("Detection zones", "MdAlarm", "MdAlarm", Group::Leaves, {{"scope.table", "Motion", "supportMd", nullptr, nullptr, false, Field::Zone}});
     const struct { const char *type, *ability, *label; } zones[] = {
         {"people", "supportAiPeople", "People"}, {"vehicle", "supportAiVehicle", "Vehicles"}, {"dog_cat", "supportAiDogCat", "Animals"}};
@@ -161,65 +161,65 @@ static QList<Group> cameraGroups()
         all << g;
     }
     all << group("Privacy masks", "Mask", "Mask", Group::Whole, {
-        {"enable", "Hide parts of the picture", "mask"},
-        {"area", "Hidden", "mask", nullptr, "What you hide is missing from live video and from all recordings from now on. It can't be brought back later.", false, Field::Masks}});
+        {"enable", "Use privacy masks", "mask"},
+        {"area", "Masked areas", "mask", nullptr, "Masked areas are hidden in live video and all new recordings. You can't recover what's behind a mask later.", false, Field::Masks}});
     all << group("Recording", "RecV20", "Rec", Group::Whole, {
-               {"scheduleEnable", "Record this camera", "recSchedule", nullptr, "The recorder stops recording this camera.", true},
-               {"postRec", "Keep recording after movement for", "recCfg"},
-               {"schedule.table.*", "Record", "recSchedule", nullptr, "Footage from the hours you take away won't be recorded."}})
-        << group("Alerts", "PushV20", "Push", Group::Parts, {{"scheduleEnable", "Send to phones"}, {"schedule.table.*", "Phone"}})
-        << group("Alerts", "EmailV20", "Email", Group::Parts, {{"scheduleEnable", "Send emails"}, {"schedule.table.*", "Email"}})
-        << group("Alerts", "FtpV20", "Ftp", Group::Parts, {{"scheduleEnable", "Upload by FTP"}, {"schedule.table.*", "FTP"}})
-        << group("Alerts", "BuzzerAlarmV20", "Buzzer", Group::Parts, {{"scheduleEnable", "Beep the recorder"}, {"schedule.table.*", "Beep"}})
+               {"scheduleEnable", "Record this camera", "recSchedule", nullptr, "The recorder will stop recording this camera.", true},
+               {"postRec", "Recording time after motion stops", "recCfg"},
+               {"schedule.table.*", "Record", "recSchedule", nullptr, "Nothing will be recorded during the hours you remove."}})
+        << group("Alerts", "PushV20", "Push", Group::Parts, {{"scheduleEnable", "Phone notifications"}, {"schedule.table.*", "Phone"}})
+        << group("Alerts", "EmailV20", "Email", Group::Parts, {{"scheduleEnable", "Email alerts"}, {"schedule.table.*", "Email"}})
+        << group("Alerts", "FtpV20", "Ftp", Group::Parts, {{"scheduleEnable", "FTP uploads"}, {"schedule.table.*", "FTP"}})
+        << group("Alerts", "BuzzerAlarmV20", "Buzzer", Group::Parts, {{"scheduleEnable", "Beep on the recorder"}, {"schedule.table.*", "Beep"}})
         << group("Alerts", "AudioAlarmV20", "Audio", Group::Parts, {
-               {"enable", "Sound the camera's siren", "supportAudioAlarm"}, {"schedule.table.*", "Siren", "supportAudioAlarm"}});
+               {"enable", "Camera siren", "supportAudioAlarm"}, {"schedule.table.*", "Siren", "supportAudioAlarm"}});
     return all;
 }
 
 static QList<Group> recorderGroups()
 {
-    static const char *kAddressRisk = "The recorder moves to another address. Everything that reaches it by the old one has to be changed: ReoViewer, Home Assistant and the like. With a wrong address it can only be reached with a screen and mouse on the recorder itself.";
-    static const char *others = "Other programs that reach your cameras this way, such as Home Assistant, lose them.";
+    static const char *kAddressRisk = "The recorder's address will change. You'll need to update everything that connects to it, such as ReoViewer and Home Assistant. If the address is wrong, you can only fix it with a monitor and mouse connected to the recorder.";
+    static const char *others = "Other programs that use this, such as Home Assistant, will lose access to your cameras.";
     QList<Group> all{
         group("Recording", "RecV20", "Rec", Group::Parts, {
-            {"enable", "Record cameras", nullptr, "The switch for the whole recorder.", "The recorder stops recording every camera.", true},
-            {"packTime", "Length of each recorded file"}}),
+            {"enable", "Record cameras", nullptr, "Turns recording on or off for all cameras.", "The recorder will stop recording all cameras.", true},
+            {"packTime", "Recording file length"}}),
         group("Clock", "Time", "", Group::Whole, {
-            {"Time.timeZone", "Time zone", nullptr, nullptr, "New recordings get the new time. Older ones keep theirs."},
-            {"Dst.enable", "Summer time", nullptr, nullptr, "New recordings get the new time. Older ones keep theirs."},
-            {"Time.timeFmt", "Date format"}, {"Time.hourFmt", "Clock"}}),
-        group("Clock", "Ntp", "Ntp", Group::Whole, {{"enable", "Set the clock from the internet"}, {"server", "Time server"}, {"interval", "Minutes between checks"}}),
-        group("Alerts by email", "EmailV20", "Email", Group::Parts, {
-            {"enable", "Send emails"}, {"smtpServer", "Mail server"}, {"smtpPort", "Port"}, {"ssl", "Encrypt"},
-            {"userName", "Sender's address"}, {"password", "Password", nullptr, nullptr, nullptr, false, Field::Secret}, {"nickName", "Sender's name"},
-            {"addr1", "Send to"}, {"addr2", "Also to"}, {"addr3", "Also to"}, {"interval", "At most one every"}}),
-        group("Upload by FTP", "FtpV20", "Ftp", Group::Parts, {
-            {"enable", "Upload recordings"}, {"server", "Server"}, {"port", "Port"}, {"anonymous", "Without signing in"},
-            {"userName", "User"}, {"password", "Password", nullptr, nullptr, nullptr, false, Field::Secret}, {"remoteDir", "Folder"}, {"maxSize", "Largest file, MB"}}),
-        group("Alerts elsewhere", "PushV20", "Push", Group::Parts, {{"enable", "Send to phones"}}),
-        group("Alerts elsewhere", "BuzzerAlarmV20", "Buzzer", Group::Parts, {
-            {"enable", "Beep for detections"}, {"diskErrorAlert", "Beep when a disk fails"}, {"diskFullAlert", "Beep when the disks are full"},
-            {"nvrDisconnectAlert", "Beep when the network is gone"}, {"ipConflictAlert", "Beep when another device uses its address"}}),
-        group("Care", "AutoMaint", "AutoMaint", Group::Whole, {
-            {"enable", "Restart by itself", nullptr, "Once in a while does it good. It stops recording for about two minutes."},
-            {"weekDay", "On"}, {"hour", "At"}}),
-        group("Care", "AutoUpgrade", "AutoUpgrade", Group::Whole, {{"enable", "Install new firmware by itself"}}),
+            {"Time.timeZone", "Time zone", nullptr, nullptr, "New recordings will use the new time. Older ones keep their original time."},
+            {"Dst.enable", "Daylight saving time", nullptr, nullptr, "New recordings will use the new time. Older ones keep their original time."},
+            {"Time.timeFmt", "Date format"}, {"Time.hourFmt", "Time format"}}),
+        group("Clock", "Ntp", "Ntp", Group::Whole, {{"enable", "Set the clock automatically"}, {"server", "Time server"}, {"interval", "Time check interval (minutes)"}}),
+        group("Email alerts", "EmailV20", "Email", Group::Parts, {
+            {"enable", "Email alerts"}, {"smtpServer", "Mail server"}, {"smtpPort", "Port"}, {"ssl", "Encrypt the connection"},
+            {"userName", "From address"}, {"password", "Password", nullptr, nullptr, nullptr, false, Field::Secret}, {"nickName", "From name"},
+            {"addr1", "To"}, {"addr2", "Additional recipient"}, {"addr3", "Additional recipient"}, {"interval", "Minimum time between emails"}}),
+        group("FTP uploads", "FtpV20", "Ftp", Group::Parts, {
+            {"enable", "Upload recordings"}, {"server", "Server"}, {"port", "Port"}, {"anonymous", "Allow anonymous uploads"},
+            {"userName", "Username"}, {"password", "Password", nullptr, nullptr, nullptr, false, Field::Secret}, {"remoteDir", "Folder"}, {"maxSize", "Maximum file size (MB)"}}),
+        group("Other alerts", "PushV20", "Push", Group::Parts, {{"enable", "Phone notifications"}}),
+        group("Other alerts", "BuzzerAlarmV20", "Buzzer", Group::Parts, {
+            {"enable", "Beep on detections"}, {"diskErrorAlert", "Beep when a disk fails"}, {"diskFullAlert", "Beep when disks are full"},
+            {"nvrDisconnectAlert", "Beep if the network connection drops"}, {"ipConflictAlert", "Beep if another device uses the same IP address"}}),
+        group("Maintenance", "AutoMaint", "AutoMaint", Group::Whole, {
+            {"enable", "Restart automatically", nullptr, "Recording stops for about two minutes during each restart."},
+            {"weekDay", "Restart day"}, {"hour", "Restart time"}}),
+        group("Maintenance", "AutoUpgrade", "AutoUpgrade", Group::Whole, {{"enable", "Install firmware updates automatically"}}),
         group("Network", "LocalLink", "LocalLink", Group::Whole, {
-            {"type", "Address", nullptr, nullptr, kAddressRisk},
+            {"type", "IP address assignment", nullptr, nullptr, kAddressRisk},
             {"static.ip", "IP address", nullptr, nullptr, kAddressRisk, false, Field::Address},
             {"static.mask", "Subnet mask", nullptr, nullptr, kAddressRisk, false, Field::Address},
             {"static.gateway", "Router", nullptr, nullptr, kAddressRisk, false, Field::Address},
-            {"dns.auto", "Get name servers from the router"},
-            {"dns.dns1", "Name server", nullptr, nullptr, nullptr, false, Field::Address}, {"dns.dns2", "Second name server", nullptr, nullptr, nullptr, false, Field::Address}}),
+            {"dns.auto", "Get DNS servers from the router"},
+            {"dns.dns1", "Primary DNS server", nullptr, nullptr, nullptr, false, Field::Address}, {"dns.dns2", "Secondary DNS server", nullptr, nullptr, nullptr, false, Field::Address}}),
         group("Network", "P2p", "P2p", Group::Whole, {
-            {"enable", "Reach it through Reolink", nullptr, "Lets the Reolink app find the recorder when you are away.", "The Reolink app can no longer reach the recorder from outside your home.", true}}),
+            {"enable", "Allow remote access through Reolink", nullptr, "Lets the Reolink app connect when you're away from home.", "The Reolink app won't be able to connect when you're away from home.", true}}),
         group("Network", "Upnp", "Upnp", Group::Whole, {
-            {"enable", "Open ports in the router (UPnP)", nullptr, "Safer off: it can make the recorder reachable from the internet."}}),
+            {"enable", "Open router ports automatically (UPnP)", nullptr, "Leave this off for better security. Turning it on can expose the recorder to the internet."}}),
         group("Network", "NetPort", "NetPort", Group::Whole, {
-            {"rtspEnable", "RTSP", nullptr, "Video for other programs.", others, true}, {"rtspPort", "RTSP port", nullptr, nullptr, others},
-            {"onvifEnable", "ONVIF", nullptr, "Lets other brands' software find the cameras.", others, true}, {"onvifPort", "ONVIF port", nullptr, nullptr, others},
+            {"rtspEnable", "RTSP", nullptr, "Lets other programs, such as Home Assistant, stream your video.", others, true}, {"rtspPort", "RTSP port", nullptr, nullptr, others},
+            {"onvifEnable", "ONVIF", nullptr, "Lets software from other brands find your cameras.", others, true}, {"onvifPort", "ONVIF port", nullptr, nullptr, others},
             {"rtmpEnable", "RTMP", nullptr, nullptr, others, true}, {"rtmpPort", "RTMP port", nullptr, nullptr, others},
-            {"httpEnable", "Web page without encryption (HTTP)", nullptr, "The encrypted one stays on: ReoViewer needs it.", others, true}}),
+            {"httpEnable", "Unencrypted web access (HTTP)", nullptr, "Encrypted access (HTTPS) stays on because ReoViewer needs it.", others, true}}),
     };
     for (Group &g : all)
         g.wide = true;
@@ -242,15 +242,15 @@ static QString zoneText(int seconds) // the recorder counts westwards
 static QString choiceText(const QString &command, const QString &path, const QJsonValue &v)
 {
     static const QHash<QString, const char *> words{
-        {QStringLiteral("Auto"), "Automatic"}, {QStringLiteral("Color"), "Always colour"}, {QStringLiteral("Black&White"), "Always black and white"},
+        {QStringLiteral("Auto"), "Automatic"}, {QStringLiteral("Color"), "Always color"}, {QStringLiteral("Black&White"), "Always black and white"},
         {QStringLiteral("LowNoise"), "Less noise"}, {QStringLiteral("Anti-Smearing"), "Less motion blur"},
-        {QStringLiteral("BackLightControl"), "Brighten what is in front"}, {QStringLiteral("DynamicRangeControl"), "Even out light and dark"},
-        {QStringLiteral("Upper Left"), "Top left"}, {QStringLiteral("Top Center"), "Top centre"}, {QStringLiteral("Upper Right"), "Top right"},
-        {QStringLiteral("Lower Left"), "Bottom left"}, {QStringLiteral("Bottom Center"), "Bottom centre"}, {QStringLiteral("Lower Right"), "Bottom right"},
+        {QStringLiteral("BackLightControl"), "Brighten the foreground"}, {QStringLiteral("DynamicRangeControl"), "Balance light and dark areas"},
+        {QStringLiteral("Upper Left"), "Top left"}, {QStringLiteral("Top Center"), "Top center"}, {QStringLiteral("Upper Right"), "Top right"},
+        {QStringLiteral("Lower Left"), "Bottom left"}, {QStringLiteral("Bottom Center"), "Bottom center"}, {QStringLiteral("Lower Right"), "Bottom right"},
         {QStringLiteral("50HZ"), "50 Hz"}, {QStringLiteral("60HZ"), "60 Hz"}, {QStringLiteral("Other"), "Outdoors"}};
     if (path == u"eDoorbellLightState") {
         const QString s = v.toString();
-        return s == u"KeepOff" ? tr("Always off") : s == u"KeepOn" ? tr("Always on") : s == u"On" ? tr("On at night") : s == u"Off" ? tr("Automatic") : s;
+        return s == u"KeepOff" ? tr("Always off") : s == u"KeepOn" ? tr("Always on") : s == u"On" ? tr("On at night only") : s == u"Off" ? tr("Automatic") : s;
     }
     if (path.endsWith(u"bitRate"))
         return QStringLiteral("%1 kbit/s").arg(v.toInt());
@@ -298,7 +298,7 @@ static bool fillField(Field &f, const Group &g, const QJsonValue &range, const Q
         return f.value.isString();
     if (g.command == u"LocalLink" && f.path == u"type") {
         f.kind = Field::Choice;
-        f.choices = {{QStringLiteral("DHCP"), tr("From the router")}, {QStringLiteral("Static"), tr("Always the same")}};
+        f.choices = {{QStringLiteral("DHCP"), tr("Automatic (DHCP)")}, {QStringLiteral("Static"), tr("Manual (static IP)")}};
         return true;
     }
     if (g.command == u"AutoMaint" && f.path == u"weekDay") {
@@ -338,7 +338,7 @@ static bool fillField(Field &f, const Group &g, const QJsonValue &range, const Q
         for (int s = hi; s >= lo; s -= 1800)
             f.choices << std::pair(QJsonValue(s), zoneText(s));
     } else if (f.path == u"Time.hourFmt") {
-        choose({{0, "24 hours"}, {1, "12 hours"}});
+        choose({{0, "24-hour clock"}, {1, "12-hour clock"}});
     } else if (g.command == u"WhiteLed" && f.path == u"mode") {
         choose({{0, "Off"}});
         if (hasAbility(abilities, QStringLiteral("supportFLIntelligent")))
@@ -402,9 +402,9 @@ static bool fillField(Field &f, const Group &g, const QJsonValue &range, const Q
 
 static QString tableName(const QString &k)
 {
-    static const QHash<QString, const char *> names{{QStringLiteral("TIMING"), "all the time"}, {QStringLiteral("MD"), "for any movement"}, {QStringLiteral("AI_PEOPLE"), "for people"},
-        {QStringLiteral("AI_VEHICLE"), "for vehicles"}, {QStringLiteral("AI_DOG_CAT"), "for animals"}, {QStringLiteral("VISITOR"), "for the doorbell button"}, {QStringLiteral("AI_FACE"), "for faces"},
-        {QStringLiteral("AI_PACKAGE"), "for parcels"}};
+    static const QHash<QString, const char *> names{{QStringLiteral("TIMING"), "all the time"}, {QStringLiteral("MD"), "for any motion"}, {QStringLiteral("AI_PEOPLE"), "for people"},
+        {QStringLiteral("AI_VEHICLE"), "for vehicles"}, {QStringLiteral("AI_DOG_CAT"), "for animals"}, {QStringLiteral("VISITOR"), "when the doorbell rings"}, {QStringLiteral("AI_FACE"), "for faces"},
+        {QStringLiteral("AI_PACKAGE"), "for packages"}};
     const char *n = names.value(k);
     return n ? tr(n) : QString();
 }
@@ -656,7 +656,7 @@ static void replies(NvrHttp &http, Group &g, const QJsonObject &now)
     }
     for (Field &f : g.fields)
         if (f.path == u"fileId") {
-            f.choices = {{QJsonValue(-1), tr("No")}};
+            f.choices = {{QJsonValue(-1), tr("Off")}};
             for (const auto &v : std::as_const(all)) {
                 const QJsonObject o = v.toObject();
                 const QString name = o.value(QStringLiteral("fileName")).toString();
@@ -666,7 +666,7 @@ static void replies(NvrHttp &http, Group &g, const QJsonObject &now)
             f.value = now.value(QStringLiteral("enable")).toInt() ? now.value(QStringLiteral("fileId")) : QJsonValue(-1);
             if (all.isEmpty()) {
                 f.kind = Field::Info;
-                f.value = tr("No messages yet. Record them in the Reolink app, in the doorbell's settings.");
+                f.value = tr("No messages yet. To record one, open the doorbell's settings in the Reolink app.");
             }
         }
     if (all.isEmpty())
@@ -676,7 +676,10 @@ static void replies(NvrHttp &http, Group &g, const QJsonObject &now)
 QString called(QString t, bool single)
 {
     if (single)
-        t.replace(QStringLiteral("Record cameras"), QStringLiteral("Record")).replace(QStringLiteral("The switch for the whole recorder."), QStringLiteral("Onto its memory card.")).replace(QStringLiteral("recording every camera"), QStringLiteral("recording")).replace(QStringLiteral("whole recorder"), QStringLiteral("whole camera")).replace(QStringLiteral("the recorder"), QStringLiteral("the camera")).replace(QStringLiteral("The recorder"), QStringLiteral("The camera"));
+        for (const auto &[many, one] : {std::pair("Record cameras", "Record"), {"Turns recording on or off for all cameras.", "Saves recordings to the camera's memory card."}, {"recording all cameras", "recording"},
+                                        {"you can only fix it with a monitor and mouse connected to the recorder", "you may have to reset the camera to reach it again"},
+                                        {"whole recorder", "whole camera"}, {"the recorder", "the camera"}, {"The recorder", "The camera"}, {"your recorder", "your camera"}})
+            t.replace(QLatin1StringView(many), QLatin1StringView(one));
     return t;
 }
 

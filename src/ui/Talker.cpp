@@ -56,18 +56,18 @@ bool Talker::isMicrophone(const QByteArray &source) { return !source.endsWith(".
 // PulseAudio's own interface, which PipeWire answers too, so it works on nearly every desktop.
 std::function<Talker::Read(int, int)> Talker::microphone = [](int rate, int bytes) -> Read {
     if (!isMicrophone(defaultSource())) // what the computer plays would go out through the camera
-        throw bc::Error(Talker::tr("No microphone is connected."));
+        throw bc::Error(Talker::tr("Connect a microphone to talk through the camera."));
     const pa_sample_spec spec{PA_SAMPLE_S16LE, uint32_t(rate), 1};
     pa_buffer_attr buffer{uint32_t(-1), uint32_t(-1), uint32_t(-1), uint32_t(-1), uint32_t(bytes)};
     int error = 0;
     std::shared_ptr<pa_simple> in(pa_simple_new(nullptr, "ReoViewer", PA_STREAM_RECORD, nullptr, "Talking through a camera", &spec, nullptr, &buffer, &error),
                                   [](pa_simple *p) { if (p) pa_simple_free(p); });
     if (!in)
-        throw bc::Error(Talker::tr("No microphone: %1").arg(QString::fromUtf8(pa_strerror(error))));
+        throw bc::Error(Talker::tr("Couldn't use the microphone. Check your sound settings. %1").arg(QString::fromUtf8(pa_strerror(error))));
     return [in](QByteArray &to) {
         int e = 0;
         if (pa_simple_read(in.get(), to.data(), size_t(to.size()), &e) < 0)
-            throw bc::Error(Talker::tr("The microphone stopped: %1").arg(QString::fromUtf8(pa_strerror(e))));
+            throw bc::Error(Talker::tr("The microphone stopped working. %1").arg(QString::fromUtf8(pa_strerror(e))));
     };
 };
 
@@ -184,7 +184,7 @@ void Talker::run(const std::shared_ptr<Job> &job)
                 try {
                     s.request(201, job->channel, talk::startMessage(job->channel, a), 5000);
                 } catch (const bc::Refused &) {
-                    throw bc::Error(tr("The camera won't let you talk right now. Someone else may be talking through it."));
+                    throw bc::Error(tr("You can't talk through this camera right now. Someone else may be using it. Try again in a moment."));
                 }
             }
             // From here on the camera must be told when it's over, whatever happens.
@@ -208,7 +208,7 @@ void Talker::run(const std::shared_ptr<Job> &job)
             clock.start();
             while (job->on()) {
                 if (clock.hasExpired(kLongest))
-                    throw bc::Error(tr("Stopped talking after two minutes"));
+                    throw bc::Error(tr("Talking is limited to two minutes at a time. Hold to talk again"));
                 read(sound);
                 if (!job->on()) // let go meanwhile
                     break;

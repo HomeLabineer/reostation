@@ -74,6 +74,10 @@ Settings Settings::load()
     };
     s.noLight = numbers(QStringLiteral("buttons/noLight"));
     s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
+    for (const QString &k : f.childGroups())
+        if (bool ok = false; k.startsWith(u"camera"))
+            if (const int ch = k.mid(6).toInt(&ok); ok && ch >= 0)
+                s.direct[ch] = {f.value(k + QStringLiteral("/host")).toString(), f.value(k + QStringLiteral("/user")).toString()};
     s.pin = f.value(QStringLiteral("view/pin")).toString();
     s.clock = f.value(QStringLiteral("view/clock"), s.clock).toBool();
     s.names = f.value(QStringLiteral("view/names"), s.names).toBool();
@@ -125,6 +129,10 @@ void Settings::save() const
     };
     f.setValue(QStringLiteral("buttons/noLight"), text(noLight));
     f.setValue(QStringLiteral("buttons/noSiren"), text(noSiren));
+    for (auto i = direct.cbegin(); i != direct.cend(); ++i) {
+        f.setValue(QStringLiteral("camera%1/host").arg(i.key()), i->host);
+        f.setValue(QStringLiteral("camera%1/user").arg(i.key()), i->user);
+    }
     pin.isEmpty() ? f.remove(QStringLiteral("view/pin")) : f.setValue(QStringLiteral("view/pin"), pin);
     for (const QString &g : f.childGroups())
         if (g.startsWith(u"device") && g != u"devices" && !recorder(g.mid(6).toInt()))

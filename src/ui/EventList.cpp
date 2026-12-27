@@ -309,7 +309,7 @@ void EventList::paintRow(QPainter &p, int i) const
     p.setPen(Qt::NoPen);
     p.setBrush(Timeline::colour(Timeline::mainKind(item.what.kinds)));
     p.drawEllipse(QPointF(x + 5, y + line / 2.0), 4.5, 4.5);
-    write(rang ? tr("Rang the bell") : Timeline::names(item.what.kinds), c.text, 16);
+    write(rang ? tr("Doorbell rang") : Timeline::names(item.what.kinds), c.text, 16);
     write(item.camera, c.muted);
     const int length = int(item.what.start.secsTo(item.what.end));
     write(e.failed && !e.ready() ? tr("No pictures") : length < 60 ? tr("%1 s").arg(length) : tr("%1 min %2 s").arg(length / 60).arg(length % 60), c.muted);
@@ -413,7 +413,7 @@ bool EventList::viewportEvent(QEvent *e)
         const Spot s = spotAt(h->pos());
         QString t;
         if (s.what == Spot::Arrow)
-            t = isOpen(s.index) ? tr("Close (Left)") : tr("More pictures (Right)");
+            t = isOpen(s.index) ? tr("Close (Left)") : tr("Show more pictures (Right)");
         else if (const auto at = offsetAt(s))
             t = tr("Play from %1").arg(m_items[s.index].what.start.addMSecs(*at * 100).toString(QStringLiteral("HH:mm:ss")));
         t.isEmpty() ? QToolTip::hideText() : QToolTip::showText(h->globalPos(), t, viewport());

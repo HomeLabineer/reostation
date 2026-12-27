@@ -127,7 +127,7 @@ WeekEditor::WeekEditor(const QString &title, const QString &table, int firstDay,
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(18, 16, 18, 16);
     box->setSpacing(12);
-    auto *hint = new QLabel(tr("Click or drag to turn hours on or off. A click on a day or an hour does the whole row or column."));
+    auto *hint = new QLabel(tr("Click or drag to turn hours on or off. Click a day or an hour to change the whole row or column."));
     hint->setObjectName(QStringLiteral("muted"));
     hint->setWordWrap(true);
     box->addWidget(hint);
@@ -141,7 +141,7 @@ WeekEditor::WeekEditor(const QString &title, const QString &table, int firstDay,
     }
     foot->addStretch();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("Use"));
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Apply"));
     buttons->button(QDialogButtonBox::Ok)->setProperty("primary", true);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

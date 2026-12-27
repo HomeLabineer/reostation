@@ -225,14 +225,14 @@ void PtzPad::pump(const std::shared_ptr<Motor> &m)
             // It may have been heard all the same, so tell it to stop.
             m->sent = op;
             m->wanted.clear();
-            emit failed(tr("The camera didn't move. %1").arg(why));
+            emit failed(tr("Couldn't move the camera. %1").arg(why));
             pump(m);
         } else if (++m->tries < 8) {
             QTimer::singleShot(250, this, [this, m] { pump(m); });
         } else {
             m->tries = 0;
             m->sent.clear();
-            emit failed(tr("The camera may still be turning: it didn't answer to stop. %1").arg(why));
+            emit failed(tr("The camera may still be moving. It didn't confirm the stop, so check it. %1").arg(why));
         }
     });
 }
@@ -341,17 +341,17 @@ void PtzPad::fillExtras(const ptz::Able &a)
         return one;
     };
     if (a.tracks)
-        toggle(m_menu, tr("Turn after people and animals"), *a.tracks, [](NvrHttp &h, int ch, bool on) { ptz::setTracking(h, ch, on); })->setObjectName(QStringLiteral("track"));
+        toggle(m_menu, tr("Track people and animals"), *a.tracks, [](NvrHttp &h, int ch, bool on) { ptz::setTracking(h, ch, on); })->setObjectName(QStringLiteral("track"));
     if (a.guard) {
         auto *guard = m_menu->addMenu(tr("Home position"));
-        guard->addAction(tr("Go there now"), this, [this] { once([](NvrHttp &h, int ch) { ptz::goToGuard(h, ch); }); })->setEnabled(a.guard->set);
-        guard->addAction(tr("Make this the home position"), this, [this] { once([](NvrHttp &h, int ch) { ptz::setGuardHere(h, ch); }, true); })->setObjectName(QStringLiteral("guardHere"));
-        toggle(guard, tr("Go back there after %1 seconds").arg(a.guard->seconds), a.guard->on && a.guard->set, [](NvrHttp &h, int ch, bool on) { ptz::setGuard(h, ch, on); })->setEnabled(a.guard->set);
+        guard->addAction(tr("Go to home position"), this, [this] { once([](NvrHttp &h, int ch) { ptz::goToGuard(h, ch); }); })->setEnabled(a.guard->set);
+        guard->addAction(tr("Set current position as home"), this, [this] { once([](NvrHttp &h, int ch) { ptz::setGuardHere(h, ch); }, true); })->setObjectName(QStringLiteral("guardHere"));
+        toggle(guard, tr("Return home after %1 seconds").arg(a.guard->seconds), a.guard->on && a.guard->set, [](NvrHttp &h, int ch, bool on) { ptz::setGuard(h, ch, on); })->setEnabled(a.guard->set);
     }
     if (a.focus || a.autoFocus) {
         auto *focus = m_menu->addMenu(tr("Focus"));
         if (a.autoFocus)
-            toggle(focus, tr("Focus by itself"), *a.autoFocus, [](NvrHttp &h, int ch, bool on) { ptz::setAutoFocus(h, ch, on); })->setObjectName(QStringLiteral("autoFocus"));
+            toggle(focus, tr("Autofocus"), *a.autoFocus, [](NvrHttp &h, int ch, bool on) { ptz::setAutoFocus(h, ch, on); })->setObjectName(QStringLiteral("autoFocus"));
         if (a.focus) {
             auto *holder = new QWidgetAction(focus);
             auto *w = new QWidget;
@@ -404,12 +404,12 @@ void PtzPad::makePatrol(const ptz::Able &a)
         stops << c;
         list->addWidget(c);
     }
-    form->addRow(tr("Visits"), list);
+    form->addRow(tr("Patrol stops"), list);
     auto *stay = new QSpinBox;
     stay->setRange(1, 30);
     stay->setValue(10);
     stay->setSuffix(tr(" seconds"));
-    form->addRow(tr("&Stays for"), stay);
+    form->addRow(tr("&Time at each stop"), stay);
     auto *b = new QDialogButtonBox(QDialogButtonBox::Cancel);
     auto *go = b->addButton(tr("Save"), QDialogButtonBox::AcceptRole);
     go->setProperty("primary", true);

@@ -1,0 +1,59 @@
+# Contributing
+
+Reports from hardware we don't have are the most useful help right now, above all PTZ, dual-lens and battery cameras, the Duo 3, the Home Hub, and recorders other than the RLN36. In ReoViewer, open About and choose *Report a problem*. It writes a report without names, addresses or passwords that you can paste into an issue.
+
+## Build
+
+You need CMake, Ninja, a C++20 compiler, Qt 6.5 or newer, libmpv, FFmpeg, libsecret, libpulse and OpenSSL. On Fedora with RPM Fusion:
+
+```bash
+sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel mpv-devel ffmpeg-devel libsecret-devel pulseaudio-libs-devel openssl-devel
+```
+
+```bash
+cmake -S . -B build -G Ninja
+```
+
+```bash
+cmake --build build
+```
+
+```bash
+cmake --install build --prefix ~/.local
+```
+
+Add `-DREOVIEWER_SANITIZE=ON` to the second command for memory checks.
+
+## Test
+
+`ctest --test-dir build` covers parsing, encryption, settings and the widgets that work without video.
+
+Everything else is tested by driving the real app. You don't need a camera for that: the [pretend recorder](tools/pretend-recorder/README.md) plays footage of a made-up house. The footage has to be rendered once, see [tools/demo-set](tools/demo-set/README.md).
+
+```bash
+tools/pretend-recorder/try.sh -- --self-test /tmp/shots 2026-12-24T14:32:05 live
+```
+
+The last word is the part to test. Screenshots go to the folder, so use a new one each time. The tests run on a hidden desktop (this needs KWin) and don't open windows; `SHOW=1` shows them.
+
+| Part | What it tries | Needs |
+|---|---|---|
+| `live`, `pages`, `follow`, `fold`, `look` | Live view, layouts, narrow windows, light and dark | |
+| `recordings`, `split`, `events`, `cut` | Playback, several cameras, events, cutting | |
+| `alerts` | Desktop alerts and the tray | |
+| `extras` | Own windows, volumes, default zoom, doorbell messages, finding devices | `BATTERY=2` |
+| `buttons`, `zones`, `care`, `guard` | Lights, sirens and the PIN, zones, maintenance, and what goes wrong sooner or later | `care` wants `CAMERA=3` |
+| `two` | Several recorders | `RECORDERS=2` |
+| `single` | A camera without a recorder | `SINGLE=3` |
+| `ptz` | PTZ and a second lens | `PTZ=1` |
+| `old` | Firmware with outdated encryption | `OLD=1` |
+| `side` | A camera that sends its video sideways | Footage from `sideways.sh` |
+
+`reoviewer --self-test DIR TIME PART` also runs against your own recorder. It never changes settings there, and parts that would are refused. Go easy on it: many quick starts can use up a recorder's playback connections for a few minutes.
+
+## Send a change
+
+- Keep `src/core` free of widgets, and add a test for what you fix.
+- On-screen text is plain American English: short, for home users, and buttons say what happens.
+- Don't put real addresses, camera names, serial numbers or footage into code, tests or issues.
+- Don't copy code from projects under the AGPL, such as neolink or Reoling.

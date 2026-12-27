@@ -120,15 +120,15 @@ void SaveDialog::check()
     const QString name = folderName(m_title->text(), m_from->date());
     QString problem;
     if (secs <= 0)
-        problem = tr("The end has to come after the start.");
+        problem = tr("Choose an end time after the start time.");
     else if (secs > 6 * 3600)
         problem = tr("Clips can be up to 6 hours long.");
     else if (!count)
-        problem = tr("Pick at least one camera.");
+        problem = tr("Select at least one camera.");
     else if (name.isEmpty())
-        problem = tr("Give it a name to save.");
+        problem = tr("Enter a name to save it.");
     m_save->setEnabled(problem.isEmpty());
-    m_status->setText(problem.isEmpty() ? tr("Saves to %1").arg(QDir::toNativeSeparators(m_base + u'/' + name)) : problem);
+    m_status->setText(problem.isEmpty() ? tr("Will be saved to %1").arg(QDir::toNativeSeparators(m_base + u'/' + name)) : problem);
 }
 
 void SaveDialog::begin()
@@ -155,7 +155,7 @@ void SaveDialog::begin()
     QPointer<SaveDialog> self(this);
     runAsync(this, [=] {
         if (!QDir().mkpath(dir))
-            throw bc::Error(QStringLiteral("Could not create %1").arg(dir));
+            throw bc::Error(QStringLiteral("Couldn't create the folder %1. Check your free disk space and folder permissions.").arg(dir));
         QStringList files, shortOnes;
         for (int i = 0; i < cams.size(); ++i) {
             const QString path = dir + u'/' + fileName(cams[i], from, to);
@@ -181,7 +181,7 @@ void SaveDialog::begin()
             const QString text = QStringLiteral("%1\n\n%2\n\n%3 to %4\n%5\n").arg(title, notes, from.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
                                                                                to.toString(QStringLiteral("HH:mm:ss")), files.join(u'\n'));
             if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0 || !f.commit())
-                throw bc::Error(QStringLiteral("The video was saved, but notes.txt could not be written"));
+                throw bc::Error(QStringLiteral("Your video was saved, but notes.txt wasn't. Check your free disk space and folder permissions."));
         }
         return std::pair(dir, shortOnes.join(u'\n'));
     }, [this](const std::pair<QString, QString> &r) {

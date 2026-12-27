@@ -305,9 +305,9 @@ QString ZoneEditor::summary(const device::Field &f, const QJsonValue &now)
 ZoneEditor::ZoneEditor(const bc::Endpoint &ep, const Camera &cam, const device::Field &f, const QJsonValue &now, bool several, QWidget *parent) : QDialog(parent), m_field(f)
 {
     const bool masks = f.kind == device::Field::Masks;
-    setWindowTitle(masks ? tr("%1: hidden parts").arg(cam.name) : QStringLiteral("%1: %2").arg(cam.name, f.label));
+    setWindowTitle(masks ? tr("%1: privacy masks").arg(cam.name) : QStringLiteral("%1: %2").arg(cam.name, f.label));
     m_canvas = new ZoneCanvas;
-    m_canvas->setNote(tr("Getting a picture from the camera…"));
+    m_canvas->setNote(tr("Loading a picture from the camera…"));
     auto *bar = new QHBoxLayout;
     bar->setSpacing(4);
     const auto button = [&](const QString &text, const QString &tip, auto fn) {
@@ -328,7 +328,7 @@ ZoneEditor::ZoneEditor(const bc::Endpoint &ep, const Camera &cam, const device::
         }
         m_canvas->setMost(qMax(1, f.max));
         m_canvas->setBoxes(all);
-        m_remove = button(tr("Remove"), tr("Take the chosen box away (Delete)"), [this] { m_canvas->removeBox(); });
+        m_remove = button(tr("Remove"), tr("Remove the selected mask (Delete)"), [this] { m_canvas->removeBox(); });
     } else {
         m_canvas->setGrid(f.columns, f.rows, now.toString());
         const auto choice = [&](const QString &a, const QString &tipA, const QString &b, const QString &tipB, auto fn) {
@@ -352,12 +352,12 @@ ZoneEditor::ZoneEditor(const bc::Endpoint &ep, const Camera &cam, const device::
             }
             bar->addWidget(box);
         };
-        choice(tr("Ignore"), tr("What you draw is left out"), tr("Watch"), tr("What you draw is watched again"), [this](bool on) { m_canvas->setWatching(on); });
+        choice(tr("Ignore"), tr("Draw over areas to ignore"), tr("Watch"), tr("Draw over areas to watch again"), [this](bool on) { m_canvas->setWatching(on); });
         bar->addSpacing(6);
-        choice(tr("Box"), tr("Drag across what you mean"), tr("Brush"), tr("Draw freely"), [this](bool on) { m_canvas->setBrush(on); });
+        choice(tr("Box"), tr("Drag to select a rectangular area"), tr("Brush"), tr("Draw freely"), [this](bool on) { m_canvas->setBrush(on); });
         bar->addSpacing(6);
-        button(tr("Watch everything"), tr("The whole picture counts"), [this] { m_canvas->fill(true); });
-        button(tr("Ignore everything"), tr("Then draw what should count"), [this] { m_canvas->fill(false); });
+        button(tr("Watch all"), tr("Watch the whole picture"), [this] { m_canvas->fill(true); });
+        button(tr("Ignore all"), tr("Ignore the whole picture, then draw the areas to watch"), [this] { m_canvas->fill(false); });
     }
     m_undo = button(tr("Undo"), tr("Ctrl+Z"), [this] { m_canvas->undo(); });
     bar->addStretch();
@@ -370,27 +370,27 @@ ZoneEditor::ZoneEditor(const bc::Endpoint &ep, const Camera &cam, const device::
     box->setSpacing(10);
     box->addLayout(bar);
     box->addWidget(m_canvas, 1);
-    auto *hint = new QLabel(masks ? tr("Drag to draw a black box. It is in live video and in every recording from then on, on every device, and what is under it can't be brought back.")
-                                  : tr("Striped parts are ignored. People, animals and cars count when they are in a part that is watched."));
+    auto *hint = new QLabel(masks ? tr("Drag to draw a black box. It covers live video and all new recordings, on every device. You can't recover what's under it later.")
+                                  : tr("The camera ignores striped areas. It only detects people, animals and vehicles in the areas you watch."));
     hint->setObjectName(QStringLiteral("muted"));
     hint->setWordWrap(true);
     box->addWidget(hint);
     auto *foot = new QHBoxLayout;
     if (several) {
-        m_all = new QCheckBox(tr("Use this for motion and everything this camera recognises"));
+        m_all = new QCheckBox(tr("Use this zone for motion and all other detections"));
         foot->addWidget(m_all);
     }
     foot->addStretch();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("Use"));
-    buttons->button(QDialogButtonBox::Ok)->setToolTip(tr("The camera gets it when you press Save on the settings page"));
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Apply"));
+    buttons->button(QDialogButtonBox::Ok)->setToolTip(tr("To apply this to the camera, click Save on the settings page"));
     buttons->button(QDialogButtonBox::Ok)->setProperty("primary", true);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     foot->addWidget(buttons);
     box->addLayout(foot);
     connect(m_canvas, &ZoneCanvas::changed, this, &ZoneEditor::tell);
-    connect(m_canvas, &ZoneCanvas::refused, this, [this] { m_text->setText(tr("This camera takes %1 boxes at most").arg(m_field.max)); });
+    connect(m_canvas, &ZoneCanvas::refused, this, [this] { m_text->setText(tr("This camera supports up to %1 masks").arg(m_field.max)); });
     tell();
     resize(1040, 720);
 
@@ -401,8 +401,8 @@ ZoneEditor::ZoneEditor(const bc::Endpoint &ep, const Camera &cam, const device::
     }, [this](const QImage &i) {
         m_seen = !i.isNull();
         m_canvas->setPicture(i);
-        m_canvas->setNote(tr("No picture from this camera"));
-    }, [this](const QString &e) { m_canvas->setNote(tr("No picture from this camera.\n%1").arg(e)); });
+        m_canvas->setNote(tr("Couldn't load a picture from this camera"));
+    }, [this](const QString &e) { m_canvas->setNote(tr("Couldn't load a picture from this camera.\n%1").arg(e)); });
 }
 
 void ZoneEditor::tell()
@@ -411,7 +411,7 @@ void ZoneEditor::tell()
     if (m_remove)
         m_remove->setEnabled(m_canvas->selected() >= 0);
     const QString s = summary(m_field, value());
-    m_text->setText(m_field.kind == device::Field::Masks ? tr("Hidden: %1").arg(s) : value().toString().contains(u'1') ? tr("Watched: %1").arg(s) : tr("Nothing would be noticed any more"));
+    m_text->setText(m_field.kind == device::Field::Masks ? tr("Hidden: %1").arg(s) : value().toString().contains(u'1') ? tr("Watched: %1").arg(s) : tr("No activity will be detected"));
 }
 
 QJsonValue ZoneEditor::value() const

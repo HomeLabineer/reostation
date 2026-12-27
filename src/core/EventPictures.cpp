@@ -26,7 +26,7 @@ public:
             m_codec->skip_loop_filter = AVDISCARD_NONREF; // unseen at this size
         if (!m_codec || !m_frame || !m_packet || avcodec_open2(m_codec, c, nullptr) < 0) {
             clear();
-            throw bc::Error(QStringLiteral("Could not decode the recording"));
+            throw bc::Error(QStringLiteral("Couldn't read the recording"));
         }
     }
     ~Decoder() { clear(); }
@@ -194,7 +194,7 @@ void summary(bc::Session &s, const Camera &cam, const Detection &d, int width, c
         return going;
     });
     if (keys.isEmpty())
-        throw bc::Error(QStringLiteral("The recorder sent no video for this moment"));
+        throw bc::Error(QStringLiteral("No video is available for this moment"));
     qsizetype best = keys.size() / 2;
     double most = 0;
     for (qsizetype i = 0; i < keys.size(); ++i) {
@@ -287,7 +287,7 @@ void seconds(bc::Session &s, const Camera &cam, const Detection &d, int width, c
     if (decoder && going)
         decoder->feed(nullptr, 0, got);
     if (!decoder)
-        throw bc::Error(QStringLiteral("The recorder sent no video for this moment"));
+        throw bc::Error(QStringLiteral("No video is available for this moment"));
 }
 
 } // namespace eventpictures

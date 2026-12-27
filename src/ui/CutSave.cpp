@@ -22,11 +22,11 @@ CutSave::CutSave(const movie::Plan &plan, bool asMovie, const QString &folder, Q
     form->setHorizontalSpacing(14);
     form->addRow(tr("&Name"), m_title);
     const int parts = int(plan.edit.kept().size() * plan.cameras.size());
-    auto *what = new QLabel(asMovie ? tr("One video of %1 seconds, %2 × %3, cut to the exact picture.").arg(qRound(double(plan.edit.length()) / 1000)).arg(plan.size.width()).arg(plan.size.height())
-                                    : tr("%n file(s), exactly as recorded. Each begins up to a few seconds early, because untouched video can't start just anywhere.", nullptr, parts));
+    auto *what = new QLabel(asMovie ? tr("One %1-second video, %2 × %3, cut to the exact frame.").arg(qRound(double(plan.edit.length()) / 1000)).arg(plan.size.width()).arg(plan.size.height())
+                                    : tr("%n file(s), exactly as recorded. Each may start a few seconds early, because unedited video can only start at certain points.", nullptr, parts));
     const auto &all = plan.edit.pieces();
     if (!asMovie && std::any_of(all.begin(), all.end(), [](const Edit::Piece &p) { return !p.removed && p.zoom() > 1; }))
-        what->setText(what->text() + u' ' + tr("They show the whole picture, without your zoom."));
+        what->setText(what->text() + u' ' + tr("These files show the full picture, without your zoom."));
     what->setObjectName(QStringLiteral("muted"));
     what->setWordWrap(true);
     m_status = new QLabel;
@@ -67,7 +67,7 @@ void CutSave::check()
 {
     const QString name = SaveDialog::folderName(m_title->text(), m_day);
     m_save->setEnabled(!name.isEmpty());
-    m_status->setText(name.isEmpty() ? tr("Give it a name to save.") : tr("Saves to %1").arg(QDir::toNativeSeparators(m_base + u'/' + name)));
+    m_status->setText(name.isEmpty() ? tr("Enter a name to save it.") : tr("Will be saved to %1").arg(QDir::toNativeSeparators(m_base + u'/' + name)));
 }
 
 // A free name next to what is already there; nothing is ever replaced.
@@ -90,7 +90,7 @@ void CutSave::begin()
     m_save->setEnabled(false);
     m_progress->setValue(0);
     m_progress->show();
-    m_status->setText(m_movie ? tr("Making the video…") : tr("Saving…"));
+    m_status->setText(m_movie ? tr("Creating the video…") : tr("Saving…"));
     QPointer<CutSave> self(this);
     const auto cancel = m_cancel;
     const auto shared = std::make_shared<int>(-1);
@@ -106,7 +106,7 @@ void CutSave::begin()
     };
     runAsync(this, [plan = m_plan, asMovie = m_movie, dir, name, tell] {
         if (!QDir().mkpath(dir))
-            throw bc::Error(QStringLiteral("Could not create %1").arg(dir));
+            throw bc::Error(QStringLiteral("Couldn't create the folder %1. Check your free disk space and folder permissions.").arg(dir));
         // The file gets its name only once it is complete.
         const auto write = [](const QString &path, const auto &make) {
             const QString part = path + QStringLiteral(".part");
@@ -118,7 +118,7 @@ void CutSave::begin()
             }
             if (!QFile::rename(part, path)) {
                 QFile::remove(part);
-                throw bc::Error(QStringLiteral("Could not write %1").arg(path));
+                throw bc::Error(QStringLiteral("Couldn't save %1. Check your free disk space and folder permissions.").arg(path));
             }
         };
         if (asMovie) {
@@ -149,7 +149,7 @@ void CutSave::begin()
             }
         }
         if (!written)
-            throw bc::Error(QStringLiteral("There is no recording in the parts that stay"));
+            throw bc::Error(QStringLiteral("The parts you kept contain no recording. Select a part that has one."));
         return dir;
     }, [this](const QString &folder) {
         emit saved(folder);

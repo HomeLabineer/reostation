@@ -118,10 +118,10 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
                 throw bc::Outdated(bc::outdated(m_ep.host));
     }
     if (reply->error() != QNetworkReply::NoError)
-        throw Error(QStringLiteral("Could not reach %1: %2").arg(m_ep.host, reply->errorString().remove(m_token.isEmpty() ? QStringLiteral("\x01") : m_token)));
+        throw Error(QStringLiteral("Couldn't connect to %1. Check the address. %2").arg(m_ep.host, reply->errorString().remove(m_token.isEmpty() ? QStringLiteral("\x01") : m_token)));
     const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).array().at(0).toObject();
     if (o.isEmpty())
-        throw Error(QStringLiteral("%1 gave an answer that could not be read").arg(m_ep.host));
+        throw Error(QStringLiteral("Couldn't read the response from %1. Try again").arg(m_ep.host));
     return o;
 }
 
@@ -145,12 +145,12 @@ void NvrHttp::login(const QString &expired)
     if (get(r, {"code"}).toInt(-1) != 0) {
         const QString why = get(r, {"error", "detail"}).toString();
         if (why.contains(QStringLiteral("max session")))
-            throw Error(QStringLiteral("%1 has too many viewers signed in. Close one, or wait: it forgets old ones within an hour.").arg(m_ep.host));
+            throw Error(QStringLiteral("%1 has too many people or programs signed in. Close one, or wait up to an hour for old ones to expire.").arg(m_ep.host));
         if (const QString w = why.toLower(); get(r, {"error", "rspCode"}).toInt() == -7 || w.contains(u"password") || w.contains(u"login") || w.contains(u"user") || w.contains(u"lock")) {
             bc::setRejected(m_ep, true);
             throw bc::rejection(m_ep);
         }
-        throw Error(QStringLiteral("%1 refused the sign-in: %2").arg(m_ep.host, why));
+        throw Error(QStringLiteral("Couldn't sign in to %1. %2").arg(m_ep.host, why));
     }
     m_token = get(r, {"value", "Token", "name"}).toString();
     signIns[key()] = {m_ep, m_cert, m_token};
@@ -170,7 +170,7 @@ NvrHttp::Setting NvrHttp::read(const QString &command, const QJsonObject &param)
 void NvrHttp::write(const QString &command, const QJsonObject &param)
 {
     if (readOnly)
-        throw Error(QStringLiteral("Changing settings is switched off"));
+        throw Error(QStringLiteral("Changing settings is turned off"));
     ask(command, param, 0);
 }
 
@@ -254,7 +254,7 @@ NvrHttp::About NvrHttp::about()
 void NvrHttp::openWeb(const bc::Endpoint &ep)
 {
     if (readOnly)
-        throw Error(QStringLiteral("Changing settings is switched off"));
+        throw Error(QStringLiteral("Changing settings is turned off"));
     bc::Session s(ep);
     s.login();
     s.request(36, -1, "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<HttpsPort version=\"1.1\">\n<enable>1</enable>\n</HttpsPort>\n</body>");

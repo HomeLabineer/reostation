@@ -49,7 +49,7 @@ void CameraList::setCameras(const QList<Camera> &given)
     for (const Camera &c : cams) {
         if (const int n = single(c) ? -2 : devices::numberOf(c.channel); recorders.size() > 1 && n != last) {
             last = n;
-            auto *head = new QLabel(n == -2 ? tr("Without a recorder") : devices::get(n).name);
+            auto *head = new QLabel(n == -2 ? tr("Standalone cameras") : devices::get(n).name);
             head->setObjectName(QStringLiteral("section"));
             head->setTextFormat(Qt::PlainText);
             head->setContentsMargins(10, m_heads.isEmpty() ? 2 : 10, 0, 2);
@@ -110,7 +110,7 @@ void CameraList::update(const Row &r)
     r.add->setVisible(m_picking);
     r.add->setChecked(in);
     r.add->setIcon(theme::icon(in ? QStringLiteral("check") : QStringLiteral("add")));
-    const QString tip = in ? tr("Take %1 out of the split screen").arg(r.text) : tr("Show %1 next to the others").arg(r.text);
+    const QString tip = in ? tr("Remove %1 from split screen").arg(r.text) : tr("Add %1 to split screen").arg(r.text);
     r.add->setToolTip(tip);
     r.add->setAccessibleName(tip);
 }

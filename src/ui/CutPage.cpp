@@ -93,11 +93,11 @@ CutPage::CutPage(QWidget *parent) : QWidget(parent), m_cancel(std::make_shared<s
     auto *bar = new QHBoxLayout(m_bar);
     bar->setContentsMargins(0, 0, 0, 0);
     bar->setSpacing(4);
-    bar->addWidget(button(QStringLiteral("previous"), tr("One picture back (,)"), [this] { setRate(0); seek(m_playhead - qint64(std::ceil(frameMs()))); }));
+    bar->addWidget(button(QStringLiteral("previous"), tr("Previous frame (,)"), [this] { setRate(0); seek(m_playhead - qint64(std::ceil(frameMs()))); }));
     m_play = button(QStringLiteral("play"), tr("Play or pause (Space)"), [this] { setPlaying(!isPlaying()); });
     m_play->setProperty("round", true);
     bar->addWidget(m_play);
-    bar->addWidget(button(QStringLiteral("next"), tr("One picture forward (.)"), [this] { setRate(0); seek(m_playhead + qint64(std::ceil(frameMs()))); }));
+    bar->addWidget(button(QStringLiteral("next"), tr("Next frame (.)"), [this] { setRate(0); seek(m_playhead + qint64(std::ceil(frameMs()))); }));
     m_clock = new QLabel;
     m_clock->setObjectName(QStringLiteral("title"));
     QFont tabular = m_clock->font();
@@ -107,11 +107,11 @@ CutPage::CutPage(QWidget *parent) : QWidget(parent), m_cancel(std::make_shared<s
     bar->addWidget(m_clock);
     bar->addSpacing(16);
     // Their words can go, so they need names of their own.
-    m_split = text(tr("Split"), QStringLiteral("split"), tr("Divide the part here (S)"), [this] { split(); });
-    m_remove = text(tr("Remove"), QStringLiteral("trash"), tr("Leave the chosen part out (Delete)"), [this] { removePiece(); });
+    m_split = text(tr("Split"), QStringLiteral("split"), tr("Split at the white line (S)"), [this] { split(); });
+    m_remove = text(tr("Remove"), QStringLiteral("trash"), tr("Remove the selected part (Delete)"), [this] { removePiece(); });
     bar->addWidget(m_split);
     bar->addWidget(m_remove);
-    m_zoom = text(tr("Zoom"), QStringLiteral("zoom"), tr("Show a part of the picture larger: scroll on the picture and drag it (Z). Split first to zoom only for a while"), [this] { toggleZoom(); });
+    m_zoom = text(tr("Zoom"), QStringLiteral("zoom"), tr("Scroll to zoom, drag to reposition (Z). To zoom only part of the video, split it first"), [this] { toggleZoom(); });
     m_zoom->setCheckable(true);
     m_split->setAccessibleName(tr("Split"));
     m_remove->setAccessibleName(tr("Remove"));
@@ -128,8 +128,8 @@ CutPage::CutPage(QWidget *parent) : QWidget(parent), m_cancel(std::make_shared<s
     m_length->setFont(tabular);
     bar->addWidget(m_length);
     bar->addSpacing(8);
-    m_originals = text(tr("Save originals"), QStringLiteral("save"), tr("Every camera's own file for the parts that stay, exactly as recorded"), [this] { emit saveRequested(false); });
-    m_movie = text(tr("Save as one video"), QStringLiteral("save"), tr("One finished video, cut to the exact picture"), [this] { emit saveRequested(true); });
+    m_originals = text(tr("Save originals"), QStringLiteral("save"), tr("Save each part you kept as a separate file for each camera, exactly as recorded"), [this] { emit saveRequested(false); });
+    m_movie = text(tr("Save as one video"), QStringLiteral("save"), tr("Combine your edits into one video, cut to the exact frame"), [this] { emit saveRequested(true); });
     m_movie->setProperty("primary", true);
     m_movie->setIcon(theme::icon(QStringLiteral("save"), QColor(0x231500)));
     bar->addWidget(m_originals);
@@ -220,14 +220,14 @@ QString CutPage::open(const QList<Camera> &cams, const QDateTime &from, const QD
 {
     const qint64 secs = from.secsTo(to);
     if (secs < 1 || cams.isEmpty())
-        return tr("Pick a longer stretch first.");
+        return tr("Select at least one second of video.");
     if (secs > MaxMinutes * 60)
-        return tr("Up to %1 minutes can be cut at a time. Shift+drag on the timeline to pick less.").arg(MaxMinutes);
+        return tr("You can cut up to %1 minutes at a time. Shift+drag on the timeline to select a shorter range.").arg(MaxMinutes);
     const QString base = folder();
     QDir().mkpath(base);
     // Clear is about 1 MB a second for each camera.
     if (QStorageInfo(base).bytesAvailable() < (secs + 20) * cams.size() * 1'500'000 + 1'000'000'000)
-        return tr("There is not enough free space for a copy of the footage.");
+        return tr("There isn't enough free disk space to copy the video. Free up space or select a shorter range.");
     close();
     // The folder holds nothing but the last cut. That one stays until this one has its footage.
     const auto old = QDir(base).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot);
@@ -236,7 +236,7 @@ QString CutPage::open(const QList<Camera> &cams, const QDateTime &from, const QD
             QDir(base + u'/' + d).removeRecursively();
     m_dir = base + QStringLiteral("/cut-%1").arg(QDateTime::currentMSecsSinceEpoch());
     if (!QDir().mkpath(m_dir))
-        return tr("Could not create %1").arg(m_dir);
+        return tr("Couldn't create the folder %1. Check your free disk space and folder permissions.").arg(m_dir);
     m_cams = cams;
     // A little more on both sides, to be able to lengthen it.
     const qint64 a = from.toMSecsSinceEpoch(), b = to.toMSecsSinceEpoch(), now = QDateTime::currentMSecsSinceEpoch();
@@ -263,7 +263,7 @@ void CutPage::addPane(const Footage &f)
     p->view = new MpvWidget(MpvWidget::Mode::File, m_stage);
     p->view->setMinimumSize(0, 0); // small tiles must keep to their place
     p->view->setTitle(m_panes.isEmpty() ? QString() : f.name, f.channel);
-    p->view->setMessage(tr("Fetching the footage in Clear…"));
+    p->view->setMessage(tr("Loading the video in Clear…"));
     p->view->setCovered(true);
     m_panes << p;
     if (m_panes.size() == 2)
@@ -361,7 +361,7 @@ void CutPage::fetch()
                     page->load(p);
                 } else {
                     p->footage.path.clear();
-                    p->view->setMessage(tr("No footage: %1").arg(problem));
+                    p->view->setMessage(tr("No video: %1").arg(problem));
                 }
                 page->updateLanes();
             });
@@ -388,7 +388,7 @@ void CutPage::allFetched()
     for (Pane *p : m_panes)
         usable += p->problem.isEmpty();
     if (!usable) {
-        emit message(tr("None of the cameras has footage of that time."));
+        emit message(tr("These cameras have no recordings from that time."));
         return;
     }
     m_ready = true;
@@ -452,7 +452,7 @@ void CutPage::store()
     }
     QSaveFile out(m_dir + QStringLiteral("/cut.json"));
     if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(QJsonObject{{"footage", all}, {"edit", m_edit.toJson()}}).toJson()) < 0 || !out.commit())
-        emit message(tr("The cut could not be kept: %1").arg(out.errorString()));
+        emit message(tr("Couldn't save your cut. %1").arg(out.errorString()));
 }
 
 bool CutPage::hasSaved()
@@ -609,7 +609,7 @@ void CutPage::updateLanes()
         l.progress = p->done ? -1 : p->progress;
         l.usable = p->done && p->problem.isEmpty();
         l.sound = l.usable && p->footage.sound;
-        l.note = p->problem.isEmpty() ? QString() : tr("No footage of that time");
+        l.note = p->problem.isEmpty() ? QString() : tr("No recording at this time");
         l.strip = p->strip;
         all << l;
     }
@@ -630,7 +630,7 @@ void CutPage::updateText()
         m_clock->setText(QLocale().toString(t, QStringLiteral("ddd d MMM  HH:mm:ss")) + u'.' + QString::number(t.time().msec() / 100));
     }
     const auto &p = m_edit.pieces();
-    m_length->setText(some ? tr("Video: %1 of %2").arg(lengthText(m_edit.length()), lengthText(p.last().to - p.first().from)) : QString());
+    m_length->setText(some ? tr("Kept: %1 of %2").arg(lengthText(m_edit.length()), lengthText(p.last().to - p.first().from)) : QString());
     m_play->setIcon(theme::icon(m_rate > 0 ? QStringLiteral("pause") : QStringLiteral("play"), QColor(0x231500)));
     m_undo->setEnabled(m_edit.canUndo());
     m_redo->setEnabled(m_edit.canRedo());
@@ -686,7 +686,7 @@ void CutPage::seek(qint64 t)
         const auto us = p->footage.find(m_playhead);
         p->gap = !us;
         p->view->setCovered(!us);
-        p->view->setMessage(us ? QString() : tr("No recording at this moment"));
+        p->view->setMessage(us ? QString() : tr("No recording at this time"));
         if (us && p->loaded)
             p->view->seek(double(*us) / 1e6);
     }
@@ -787,7 +787,7 @@ void CutPage::tick()
         if (p->gap != !us) {
             p->gap = !us;
             p->view->setCovered(p->gap);
-            p->view->setMessage(p->gap ? tr("No recording at this moment") : QString());
+            p->view->setMessage(p->gap ? tr("No recording at this time") : QString());
             if (us)
                 p->view->seek(double(*us) / 1e6);
             p->view->setPaused(p->gap);
@@ -811,7 +811,7 @@ void CutPage::split()
         m_selected = m_edit.pieceAt(m_playhead);
         applied();
     } else {
-        emit message(tr("Move the white line inside a part first"));
+        emit message(tr("Move the white line into a part first"));
     }
 }
 
@@ -821,7 +821,7 @@ void CutPage::fitBar()
     const auto word = [this](const QString &t) { return fontMetrics().horizontalAdvance(t) + 8; };
     const int words = word(tr("Split")) + word(tr("Remove")) + word(tr("Zoom %1×").arg(8.8)), now = m_brief ? 0 : word(m_split->text()) + word(m_remove->text()) + word(m_zoom->text());
     const int bare = m_bar->layout()->sizeHint().width() - now - (m_length->isHidden() ? 0 : m_length->sizeHint().width());
-    const int length = m_length->fontMetrics().horizontalAdvance(tr("Video: %1 of %2").arg(QStringLiteral("00:00.0"), QStringLiteral("00:00.0"))) + 8;
+    const int length = m_length->fontMetrics().horizontalAdvance(tr("Kept: %1 of %2").arg(QStringLiteral("00:00.0"), QStringLiteral("00:00.0"))) + 8;
     const bool brief = bare + length + words > m_bar->width();
     m_length->setVisible(bare + length + (brief ? word(QStringLiteral("8.8×")) : words) <= m_bar->width());
     if (brief != m_brief) {
@@ -841,12 +841,12 @@ void CutPage::toggleZoom()
     const int i = zoomPiece();
     if (i < 0) {
         updateText(); // the button goes back up
-        emit message(m_edit.pieceAt(m_playhead) >= 0 && showing() == Edit::All ? tr("Only a single camera can be zoomed. Click its lane to choose it for this part.") : tr("Move the white line inside a part first"));
+        emit message(m_edit.pieceAt(m_playhead) >= 0 && showing() == Edit::All ? tr("You can only zoom one camera at a time. Click a camera's lane to use it for this part.") : tr("Move the white line into a part first"));
         return;
     }
     const bool in = m_edit.pieces()[i].zoom() > 1;
     if (!in)
-        emit message(tr("Scroll on the picture to zoom, and drag it to the right spot"));
+        emit message(tr("Scroll on the picture to zoom, then drag it into place"));
     m_edit.setView(i, in ? QRectF(0, 0, 1, 1) : QRectF(0.25, 0.25, 0.5, 0.5));
     applied();
 }

@@ -55,7 +55,7 @@ SettingsPage::SettingsPage(QWidget *program, QWidget *parent) : QWidget(parent),
 {
     m_list = new QListWidget;
     m_list->setFixedWidth(210);
-    m_list->setAccessibleName(tr("What to set"));
+    m_list->setAccessibleName(tr("Settings categories"));
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scroll = new QScrollArea;
     m_scroll->setWidgetResizable(true);
@@ -65,7 +65,7 @@ SettingsPage::SettingsPage(QWidget *program, QWidget *parent) : QWidget(parent),
     auto *bar = new QHBoxLayout(m_bar);
     bar->setContentsMargins(4, 6, 12, 0);
     m_barText = text({}, "muted");
-    m_undo = new QPushButton(tr("Undo changes"));
+    m_undo = new QPushButton(tr("Discard changes"));
     m_save = new QPushButton(tr("Save"));
     m_save->setProperty("primary", true);
     bar->addWidget(m_barText, 1);
@@ -186,7 +186,7 @@ void SettingsPage::setCameras(const QList<Camera> &cams)
     };
     add(tr("ReoViewer"), Program);
     for (const Device &d : all) {
-        if (auto *i = add(d.single ? tr("%1: system").arg(d.name) : all.size() > 1 ? d.name : tr("Recorder"), recorder(d.number)); all.size() > 1 && !d.single) {
+        if (auto *i = add(d.single ? tr("%1: System").arg(d.name) : all.size() > 1 ? d.name : tr("Recorder"), recorder(d.number)); all.size() > 1 && !d.single) {
             QFont f = i->font();
             f.setWeight(QFont::DemiBold);
             i->setFont(f);
@@ -249,7 +249,7 @@ bool SettingsPage::leave()
         return true;
     }
     if (changes()
-        && QMessageBox::question(this, tr("Leave without saving?"), tr("The changes you made here are not saved yet."),
+        && QMessageBox::question(this, tr("Discard your changes?"), tr("You have unsaved changes on this page."),
                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Discard)
         return false;
     if (changes()) {
@@ -290,7 +290,7 @@ void SettingsPage::load()
     }
     if (m_waiting)
         return;
-    say(isRecorder(m_what) && !device().single ? tr("Asking the recorder…") : tr("Asking the camera…"));
+    say(isRecorder(m_what) && !device().single ? tr("Loading from the recorder…") : tr("Contacting the camera…"));
     int any = -1;
     for (const Camera &c : std::as_const(m_cams))
         if (c.online && any < 0 && devices::numberOf(c.channel) == device().number)
@@ -308,7 +308,7 @@ void SettingsPage::load()
         if (request != m_request)
             return;
         m_loading = false;
-        say(tr("The settings could not be read.\n%1").arg(e));
+        say(tr("Couldn't load the settings.\n%1").arg(e));
     });
 }
 
@@ -323,7 +323,7 @@ void SettingsPage::show(const device::Page &page)
     all->setContentsMargins(4, 4, 12, 12);
     all->setSpacing(14);
     const Device on = device();
-    QString name = on.single ? tr("%1: system").arg(on.name) : devices::all().size() > 1 ? on.name : tr("Recorder");
+    QString name = on.single ? tr("%1: System").arg(on.name) : devices::all().size() > 1 ? on.name : tr("Recorder");
     for (const Camera &c : std::as_const(m_cams))
         if (c.channel == m_what)
             name = c.name;
@@ -376,19 +376,34 @@ void SettingsPage::show(const device::Page &page)
             }
         }
         if (g.command == u"Mask")
-            grid->addWidget(text(tr("For a neighbour's window, say. To stop alerts from a part of the picture, use a detection zone instead: it hides nothing."), "muted"), row++, 0, 1, 2);
+            grid->addWidget(text(tr("Use a privacy mask to hide areas such as a neighbor's window. To stop alerts without hiding anything, use a detection zone instead."), "muted"), row++, 0, 1, 2);
         if (!g.wide && title == tr("Alerts") && i + 1 == page.groups.size()) {
-            grid->addWidget(text(on.single ? tr("Phone, email and FTP also have a switch for all of it, under system.") : tr("Phone, email, FTP and the beep also have a switch for the whole recorder, under the recorder."), "muted"), row++, 0, 1, 2);
+            grid->addWidget(text(on.single ? tr("Phone, email and FTP alerts also need to be turned on in this camera's system settings.") : tr("Phone, email, FTP and beep alerts also need to be turned on in the recorder's settings."), "muted"), row++, 0, 1, 2);
         }
     }
     if (page.groups.isEmpty())
-        all->addWidget(text(tr("This device doesn't let its settings be changed from here."), "muted"));
+        all->addWidget(text(tr("This device's settings can't be changed here."), "muted"));
     else if (!page.missing.isEmpty())
-        all->addWidget(text(tr("Some settings could not be read: %1.").arg(page.missing.join(QStringLiteral(", "))), "muted"));
+        all->addWidget(text(tr("Couldn't load some settings: %1.").arg(page.missing.join(QStringLiteral(", "))), "muted"));
     if (isRecorder(m_what)) {
         auto *care = new CarePanel(device());
         connect(care, &CarePanel::message, this, &SettingsPage::message);
         all->addWidget(care);
+    } else if (!on.single) {
+        auto *card = new QFrame;
+        card->setObjectName(QStringLiteral("card"));
+        auto *box = new QVBoxLayout(card);
+        box->setContentsMargins(18, 16, 18, 18);
+        box->setSpacing(12);
+        box->addWidget(text(tr("Restart"), "title"));
+        auto *line = new QHBoxLayout;
+        line->addWidget(text(tr("Try this if the camera freezes or has no picture. Only this camera goes offline, for a minute or two."), "muted"), 1);
+        auto *b = new QPushButton(tr("Restart camera…"));
+        b->setObjectName(QStringLiteral("restartCamera"));
+        connect(b, &QPushButton::clicked, this, [this] { emit restartRequested(m_what); });
+        line->addWidget(b);
+        box->addLayout(line);
+        all->addWidget(card);
     }
     all->addStretch();
     m_scroll->setWidget(body);
@@ -408,14 +423,14 @@ public:
         auto *kind = new QComboBox, *from = new QComboBox, *to = new QComboBox;
         kind->addItem(SettingsPage::tr("Never"), QString());
         kind->addItem(SettingsPage::tr("All day"), QStringLiteral("0-24"));
-        kind->addItem(SettingsPage::tr("Between"), QStringLiteral("-"));
+        kind->addItem(SettingsPage::tr("Set hours"), QStringLiteral("-"));
         const bool table = now.size() == 168;
         m_table = table ? now : device::tableOf(now == u"days" ? QString() : now);
         if (now == u"days")
-            kind->addItem(SettingsPage::tr("Different by day (kept)"), now);
+            kind->addItem(SettingsPage::tr("Keep the current daily schedule"), now);
         else
-            kind->addItem(SettingsPage::tr("Different by day"), QStringLiteral("week"));
-        auto *week = new QPushButton(SettingsPage::tr("Hours…"));
+            kind->addItem(SettingsPage::tr("Custom daily schedule"), QStringLiteral("week"));
+        auto *week = new QPushButton(SettingsPage::tr("Edit hours…"));
         week->setObjectName(QStringLiteral("week"));
         for (int h = 0; h <= 24; ++h) {
             const QString t = QStringLiteral("%1:00").arg(h, 2, 10, QLatin1Char('0'));
@@ -553,7 +568,7 @@ QWidget *SettingsPage::editor(int group, const Field &f)
             w->setMaxLength(f.maxLength);
         if (f.kind == Field::Secret) {
             w->setEchoMode(QLineEdit::Password);
-            w->setPlaceholderText(tr("Not changed"));
+            w->setPlaceholderText(tr("Leave empty to keep the current one"));
         }
         connect(w, &QLineEdit::textEdited, this, set);
         return w;
@@ -607,7 +622,7 @@ void SettingsPage::updateBar()
 {
     const int n = changes();
     m_bar->setVisible(m_what != Program && !m_loading);
-    m_barText->setText(m_saving ? tr("Saving…") : n ? tr("%n change(s) not saved", nullptr, n).replace(QStringLiteral("(s)"), n == 1 ? QString() : QStringLiteral("s")) : tr("Changes are sent when you press Save."));
+    m_barText->setText(m_saving ? tr("Saving…") : n ? tr("%n unsaved change(s)", nullptr, n).replace(QStringLiteral("(s)"), n == 1 ? QString() : QStringLiteral("s")) : tr("Click Save to apply your changes."));
     m_save->setEnabled(n && !m_saving);
     m_undo->setEnabled(n && !m_saving);
     m_list->setEnabled(!m_saving);
@@ -660,7 +675,7 @@ void SettingsPage::save()
                 const QString a = c.value(f.path).toString().trimmed();
                 const QHostAddress address(a);
                 if ((address.protocol() != QAbstractSocket::IPv4Protocol || a.count(u'.') != 3) && !(a.isEmpty() && f.path.startsWith(u"dns."))) {
-                    emit message(tr("%1: that is not an address like 192.168.1.20").arg(f.label));
+                    emit message(tr("%1: enter a valid IP address, such as 192.168.1.20").arg(f.label));
                     return;
                 }
                 jobs.last().changes[f.path] = a;
@@ -668,7 +683,7 @@ void SettingsPage::save()
             if (f.path == u"osdChannel.name") {
                 name = c.value(f.path).toString().trimmed();
                 if (name.isEmpty()) {
-                    emit message(tr("A camera needs a name."));
+                    emit message(tr("Enter a camera name."));
                     return;
                 }
                 jobs.last().changes[f.path] = name;
@@ -707,9 +722,9 @@ void SettingsPage::save()
     }, [=, this](const Done &d) {
         m_saving = false;
         if (!d.error.isEmpty())
-            emit message(tr("Not everything was saved. %1").arg(d.error));
+            emit message(tr("Some changes couldn't be saved. %1").arg(d.error));
         else if (!d.lost.isEmpty())
-            emit message(tr("The device did not accept: %1").arg(d.lost.join(QStringLiteral(", "))));
+            emit message(tr("The device rejected these changes: %1").arg(d.lost.join(QStringLiteral(", "))));
         else
             emit message(tr("Saved"));
         load(); // show what the device has now

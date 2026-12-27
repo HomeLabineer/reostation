@@ -39,7 +39,7 @@ PinLock::PinLock(QWidget *parent) : QWidget(parent)
 {
     auto *all = new QVBoxLayout(this);
     all->addStretch();
-    auto *title = m_title = new QLabel(tr("Settings are locked"));
+    auto *title = m_title = new QLabel(tr("Settings locked"));
     title->setObjectName(QStringLiteral("heading"));
     m_entry = new QLineEdit;
     m_entry->setEchoMode(QLineEdit::Password);
@@ -65,7 +65,7 @@ void PinLock::reset()
 {
     m_entry->clear();
     if (m_entry->isEnabled()) // not while it waits after too many wrong ones
-        m_note->setText(tr("Forgot it? The recorder's password works too."));
+        m_note->setText(tr("Forgot your PIN? The password of the first device in your list also works."));
 }
 
 void PinLock::check()
@@ -81,13 +81,13 @@ void PinLock::check()
     }
     m_entry->clear();
     if (++m_wrong < kTries) {
-        m_note->setText(tr("That isn't it. The recorder's password works too."));
+        m_note->setText(tr("Wrong PIN. The password of the first device in your list also works."));
         return;
     }
     m_wrong = 0;
     m_entry->setEnabled(false);
     m_go->setEnabled(false);
-    m_note->setText(tr("Too many wrong ones. Try again in %1 seconds.").arg(kWait));
+    m_note->setText(tr("Too many failed attempts. Try again in %1 seconds.").arg(kWait));
     QTimer::singleShot(kWait * 1000, this, [this] {
         m_entry->setEnabled(true);
         m_go->setEnabled(true);

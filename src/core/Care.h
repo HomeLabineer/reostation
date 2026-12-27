@@ -29,4 +29,11 @@ int updateProgress(NvrHttp &http); // percent, or -1 when none is going on
 
 void restart(NvrHttp &http);
 
+// A single camera. Hubs pass it on; other recorders don't offer it, and what they would do with such an
+// order isn't known, so there the camera itself is asked, by its own address and password.
+bool passesRestartOn(const bc::Endpoint &recorder, int channel);
+void restartCamera(const bc::Endpoint &recorder, int channel); // throws if it doesn't offer that
+// uid: of the camera that is meant, as the recorder tells it. Any other device is left alone.
+void restartDirectly(const bc::Endpoint &camera, const QString &uid);
+
 } // namespace care

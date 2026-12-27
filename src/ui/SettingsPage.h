@@ -35,6 +35,7 @@ signals:
     void message(const QString &text);
     void renamed(int channel, const QString &name);
     void labelsChanged(); // what the cameras write into their pictures
+    void restartRequested(int channel); // of a camera on a recorder
     void picturesChanged(); // sizes or rates are different now
 
 protected:

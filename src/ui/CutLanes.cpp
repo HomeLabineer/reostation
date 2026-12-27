@@ -191,7 +191,7 @@ void CutLanes::paintEvent(QPaintEvent *)
     for (int i = 0; i < m_lanes.size(); ++i) {
         const Lane &l = m_lanes[i];
         const QRectF r = laneRect(i);
-        name(r, l.name, l.progress >= 0 ? tr("Fetching %1%").arg(int(l.progress * 100)) : l.usable && !l.sound ? tr("No sound") : QString());
+        name(r, l.name, l.progress >= 0 ? tr("Loading %1%").arg(int(l.progress * 100)) : l.usable && !l.sound ? tr("No sound") : QString());
         if (l.sound && m_edit) {
             const bool off = m_edit->isMuted(l.channel);
             theme::icon(off ? QStringLiteral("muted") : QStringLiteral("sound"), off ? c.muted : c.text).paint(&p, QRect(kHead - 34, int(r.center().y()) - 10, 20, 20));
@@ -377,7 +377,7 @@ void CutLanes::mouseMoveEvent(QMouseEvent *e)
             fold = fold || (q.folded && at.y() >= kRuler && std::abs(at.x() - q.x - q.width / 2) < 5);
         const bool sound = at.x() < kHead - 9 && at.x() > kHead - 44 && rowAt(at.y()) >= 0 && m_lanes[rowAt(at.y())].sound;
         setCursor(fold || sound ? Qt::PointingHandCursor : edgeAt(at) >= 0 ? Qt::SizeHorCursor : Qt::ArrowCursor);
-        setToolTip(fold ? tr("Put this part back") : sound ? tr("Sound of this camera on or off") : QString());
+        setToolTip(fold ? tr("Restore this part") : sound ? tr("Mute or unmute this camera") : QString());
     }
 }
 

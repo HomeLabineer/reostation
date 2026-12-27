@@ -66,22 +66,22 @@ CarePanel::CarePanel(const Device &d, QWidget *parent) : QWidget(parent), m_ep(d
     m_add->setEnabled(false);
     connect(m_add, &QPushButton::clicked, this, &CarePanel::addUser);
     people->addWidget(m_add, 0, Qt::AlignLeft);
-    people->addWidget(text(tr("Give Home Assistant and other programs a user of their own, so you can take it away without changing your password. Passwords are changed in the Reolink app."), "muted"));
+    people->addWidget(text(tr("Tip: create a separate account for Home Assistant and other programs. You can then remove their access without changing your own password. To change a password, use the Reolink app."), "muted"));
 
     auto *disks = card(m_single ? tr("Memory card") : tr("Disks"));
     m_diskRows = new QVBoxLayout;
     disks->addLayout(m_diskRows);
-    disks->addWidget(text(m_single ? tr("A full card is normal: the oldest footage makes room for new. Erase it only when it is new or gives trouble.") : tr("Full disks are normal: the oldest footage makes room for new. Erase a disk only when it is new or gives trouble."), "muted"));
+    disks->addWidget(text(m_single ? tr("A full card is normal. New recordings replace the oldest ones. Only erase it if it's new or not working properly.") : tr("Full disks are normal. New recordings replace the oldest ones. Only erase a disk if it's new or not working properly."), "muted"));
 
     auto *care = card(tr("Firmware and restart"));
-    m_firmware = text(say(tr("Asking the recorder…")));
+    m_firmware = text(say(tr("Loading from the recorder…")));
     care->addWidget(m_firmware);
     m_firmwareNote = text({}, "muted");
     m_firmwareNote->hide();
     care->addWidget(m_firmwareNote);
     auto *row = new QHBoxLayout;
-    m_look = button(tr("Look for an update"), "findUpdate");
-    m_install = button(tr("Install it…"), "installUpdate");
+    m_look = button(tr("Check for updates"), "findUpdate");
+    m_install = button(tr("Install update…"), "installUpdate");
     m_install->hide();
     m_restart = button(tr("Restart…"), "restart");
     row->addWidget(m_look);
@@ -131,7 +131,7 @@ void CarePanel::fill()
     for (const care::User &u : std::as_const(m_users)) {
         auto *row = new QHBoxLayout;
         row->addWidget(text(u.name));
-        row->addWidget(text(u.self ? tr("This is you") : u.admin ? tr("Can change everything") : tr("Can only watch"), "muted"), 1);
+        row->addWidget(text(u.self ? tr("Your account") : u.admin ? tr("Full access") : tr("View only"), "muted"), 1);
         auto *b = new QPushButton(tr("Remove…"));
         b->setAccessibleName(tr("Remove %1").arg(u.name));
         b->setProperty("user", u.name);
@@ -141,17 +141,17 @@ void CarePanel::fill()
         m_userRows->addLayout(row);
     }
     if (m_users.isEmpty())
-        m_userRows->addWidget(text(tr("Your user may not see the others."), "muted"));
+        m_userRows->addWidget(text(tr("Your account doesn't have permission to see other users."), "muted"));
     m_add->setEnabled(mayChange && m_users.size() < 20);
     clear(m_diskRows);
     if (m_single && m_info.disks.isEmpty())
-        m_diskRows->addWidget(text(tr("None in it, so it keeps no recordings."), "muted"));
+        m_diskRows->addWidget(text(tr("This camera has no memory card, so it can't store recordings."), "muted"));
     for (const Disk &d : std::as_const(m_info.disks)) {
         auto *row = new QHBoxLayout;
         row->addWidget(text(m_single ? tr("Memory card") : tr("Disk %1").arg(d.number)));
-        row->addWidget(text(!d.ok ? tr("Not in use: it has to be erased first") : tr("%1, %2 free").arg(sizeText(d.totalGb), sizeText(d.freeGb)), "muted"), 1);
+        row->addWidget(text(!d.ok ? tr("Not in use. Erase it to start using it.") : tr("%1, %2 free").arg(sizeText(d.totalGb), sizeText(d.freeGb)), "muted"), 1);
         auto *b = new QPushButton(tr("Erase…"));
-        b->setAccessibleName(tr("Erase disk %1").arg(d.number));
+        b->setAccessibleName(m_single ? tr("Erase memory card") : tr("Erase disk %1").arg(d.number));
         b->setProperty("disk", d.number);
         b->setVisible(d.number > 0);
         connect(b, &QPushButton::clicked, this, [this, d] { eraseDisk(d); });
@@ -174,7 +174,7 @@ void CarePanel::act(const QString &done, const std::function<void(NvrHttp &)> &w
         load();
     }, [this](const QString &e) {
         setEnabled(true);
-        emit message(tr("That didn't work: %1").arg(e));
+        emit message(tr("That didn't work. %1").arg(e));
         load();
     });
 }
@@ -195,12 +195,12 @@ void CarePanel::addUser()
     for (QLineEdit *e : {one, two})
         e->setEchoMode(QLineEdit::Password);
     auto *level = new QComboBox;
-    level->addItem(tr("Can only watch"), false);
-    level->addItem(tr("Can change everything"), true);
+    level->addItem(tr("View only"), false);
+    level->addItem(tr("Full access"), true);
     form->addRow(tr("&Name"), name);
     form->addRow(tr("&Password"), one);
-    form->addRow(tr("&Again"), two);
-    form->addRow(tr("&May"), level);
+    form->addRow(tr("&Confirm"), two);
+    form->addRow(tr("&Access"), level);
     auto *hint = text({}, "muted");
     hint->setMinimumHeight(hint->fontMetrics().lineSpacing() * 2);
     form->addRow(hint);
@@ -213,7 +213,7 @@ void CarePanel::addUser()
         if (p.isEmpty())
             p = care::passwordProblem(one->text());
         if (p.isEmpty() && one->text() != two->text())
-            p = tr("The two passwords differ.");
+            p = tr("The passwords don't match. Enter them again.");
         go->setEnabled(p.isEmpty());
         hint->setText(p);
     };
@@ -225,7 +225,7 @@ void CarePanel::addUser()
         const QString n = name->text().trimmed(), p = one->text();
         const bool admin = level->currentData().toBool();
         d->accept();
-        act(tr("%1 can sign in now").arg(n), [=](NvrHttp &http) { care::addUser(http, n, p, admin); });
+        act(tr("%1 can now sign in").arg(n), [=](NvrHttp &http) { care::addUser(http, n, p, admin); });
     });
     d->open();
 }
@@ -247,8 +247,8 @@ static void ask(QWidget *parent, const QString &title, const QString &what, cons
 
 void CarePanel::removeUser(const care::User &u)
 {
-    ask(this, tr("Remove %1?").arg(u.name), say(tr("%1 can't sign in to the recorder any more. Phones and programs that use this name, such as Home Assistant, lose the cameras.").arg(u.name)), tr("Remove"),
-        [this, n = u.name] { act(tr("%1 is gone").arg(n), [n](NvrHttp &http) { care::removeUser(http, n); }); });
+    ask(this, tr("Remove %1?").arg(u.name), say(tr("%1 will no longer be able to sign in to the recorder. Phones and programs that use this account, such as Home Assistant, will lose access to the cameras.").arg(u.name)), tr("Remove"),
+        [this, n = u.name] { act(tr("%1 was removed").arg(n), [n](NvrHttp &http) { care::removeUser(http, n); }); });
 }
 
 bool CarePanel::confirms(const QString &typed) { return !typed.trimmed().compare(tr("erase"), Qt::CaseInsensitive); }
@@ -258,19 +258,20 @@ void CarePanel::eraseDisk(const Disk &disk)
     auto *d = new QDialog(this);
     d->setAttribute(Qt::WA_DeleteOnClose);
     d->setObjectName(QStringLiteral("eraseDisk"));
-    d->setWindowTitle(tr("Erase disk %1?").arg(disk.number));
+    d->setWindowTitle(m_single ? tr("Erase the memory card?") : tr("Erase disk %1?").arg(disk.number));
     auto *box = new QVBoxLayout(d);
     box->setContentsMargins(20, 18, 20, 18);
     box->setSpacing(12);
-    auto *what = text(tr("Every recording on disk %1 (%2) is deleted, from all cameras. There is no way to get it back. Save the clips you need first.").arg(disk.number).arg(sizeText(disk.totalGb)));
+    auto *what = text(m_single ? tr("This permanently erases every recording on this camera's memory card (%1). You can't recover them. Save any clips you need first.").arg(sizeText(disk.totalGb))
+                                   : tr("This permanently erases every recording from every camera on disk %1 (%2). You can't recover them. Save any clips you need first.").arg(disk.number).arg(sizeText(disk.totalGb)));
     what->setMinimumWidth(420);
     what->setMinimumHeight(what->fontMetrics().lineSpacing() * 3 + 4);
     box->addWidget(what);
-    box->addWidget(text(tr("Type “%1” to go on.").arg(tr("erase"))));
+    box->addWidget(text(tr("Type “%1” to confirm.").arg(tr("erase"))));
     auto *word = new QLineEdit;
     box->addWidget(word);
     auto *b = new QDialogButtonBox(QDialogButtonBox::Cancel);
-    auto *go = b->addButton(tr("Erase disk %1").arg(disk.number), QDialogButtonBox::DestructiveRole);
+    auto *go = b->addButton(m_single ? tr("Erase memory card") : tr("Erase disk %1").arg(disk.number), QDialogButtonBox::DestructiveRole);
     go->setObjectName(QStringLiteral("erase"));
     go->setEnabled(false);
     go->setAutoDefault(false);
@@ -279,7 +280,7 @@ void CarePanel::eraseDisk(const Disk &disk)
     connect(b, &QDialogButtonBox::rejected, d, &QDialog::reject);
     connect(go, &QPushButton::clicked, d, [this, d, n = disk.number] {
         d->accept();
-        act(say(tr("The recorder is erasing disk %1. That can take a few minutes.").arg(n)), [n](NvrHttp &http) { care::eraseDisk(http, n); });
+        act(m_single ? tr("The camera is erasing its memory card. This can take a few minutes.") : tr("The recorder is erasing disk %1. This can take a few minutes.").arg(n), [n](NvrHttp &http) { care::eraseDisk(http, n); });
     });
     d->open();
 }
@@ -287,7 +288,7 @@ void CarePanel::eraseDisk(const Disk &disk)
 void CarePanel::look()
 {
     m_look->setEnabled(false);
-    m_firmwareNote->setText(say(tr("The recorder asks Reolink…")));
+    m_firmwareNote->setText(say(tr("Checking with Reolink…")));
     m_firmwareNote->show();
     runAsync(this, [ep = m_ep, cert = m_cert] {
         NvrHttp http(ep, cert);
@@ -297,16 +298,16 @@ void CarePanel::look()
         m_update = u;
         m_looked = true;
         m_install->setVisible(u.there);
-        m_firmwareNote->setText(!u.there ? tr("There is nothing newer for it.") : u.version.isEmpty() ? tr("There is a newer firmware.") : tr("There is a newer firmware: %1.").arg(u.version));
+        m_firmwareNote->setText(!u.there ? tr("Your firmware is up to date.") : u.version.isEmpty() ? tr("A firmware update is available.") : tr("Firmware update %1 is available.").arg(u.version));
     }, [this](const QString &e) {
         m_look->setEnabled(true);
-        m_firmwareNote->setText(say(tr("The recorder couldn't find out: %1").arg(e)));
+        m_firmwareNote->setText(say(tr("The recorder couldn't check for updates: %1").arg(e)));
     });
 }
 
 void CarePanel::install()
 {
-    ask(this, say(tr("Update the recorder?")), say(tr("The recorder downloads the new firmware and restarts. Nothing is recorded for some minutes. Don't turn it off meanwhile: it might not start again.")), tr("Update"), [this] {
+    ask(this, say(tr("Update the recorder?")), say(tr("The recorder downloads the new firmware and restarts. It won't record for several minutes. Don't turn it off during the update, or it might not start again.")), tr("Update"), [this] {
         m_look->setEnabled(false);
         m_install->setEnabled(false);
         m_restart->setEnabled(false);
@@ -319,7 +320,7 @@ void CarePanel::install()
             m_look->setEnabled(true);
             m_install->setEnabled(true);
             m_restart->setEnabled(true);
-            m_firmwareNote->setText(tr("The update didn't start: %1").arg(e));
+            m_firmwareNote->setText(tr("Couldn't start the firmware update. %1").arg(e));
         });
     });
 }
@@ -331,26 +332,26 @@ void CarePanel::follow()
         return care::updateProgress(http);
     }, [this](int percent) {
         if (percent >= 0 && percent < 100) {
-            m_firmwareNote->setText(tr("Updating, %1%…").arg(percent));
+            m_firmwareNote->setText(tr("Updating firmware… %1%").arg(percent));
             m_progress->start();
             return;
         }
-        m_firmwareNote->setText(say(tr("The recorder restarts now. Come back in a few minutes.")));
-    }, [this](const QString &) { m_firmwareNote->setText(say(tr("The recorder restarts now. Come back in a few minutes."))); });
+        m_firmwareNote->setText(say(tr("The recorder is restarting. Check back in a few minutes.")));
+    }, [this](const QString &) { m_firmwareNote->setText(say(tr("The recorder is restarting. Check back in a few minutes."))); });
 }
 
 void CarePanel::restart()
 {
-    ask(this, say(tr("Restart the recorder?")), tr("Nothing is recorded for about two minutes, and every camera is gone until it is back."), tr("Restart"), [this] {
+    ask(this, say(tr("Restart the recorder?")), m_single ? tr("This camera will be offline and won't record for about two minutes.") : tr("The recorder will be back in about two minutes. Until then, nothing is recorded and no camera can be viewed."), tr("Restart"), [this] {
         m_restart->setEnabled(false);
         runAsync(this, [ep = m_ep, cert = m_cert] {
             NvrHttp http(ep, cert);
             care::restart(http);
             return true;
-        }, [this](bool) { emit message(say(tr("The recorder restarts. It is back in about two minutes."))); }, [this](const QString &e) {
+        }, [this](bool) { emit message(say(tr("The recorder is restarting. It should be back in about two minutes."))); }, [this](const QString &e) {
             // It may be gone before it could say yes.
             m_restart->setEnabled(true);
-            emit message(tr("No answer to the restart: %1").arg(e));
+            emit message(tr("Couldn't confirm the restart. %1").arg(e));
         });
     });
 }

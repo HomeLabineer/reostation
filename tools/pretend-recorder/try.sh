@@ -43,6 +43,11 @@ INI
     (sleep "${LATE:-0}"; exec "$root/build/pretend-recorder" "$footage" --answers "$root/tests/data/recorder.json" --port $((port + 1)) --web-port $((web + 1)) --rtsp-port $((rtsp + 1)) --time night </dev/null) &
     second=$!
 fi
+# CAMERA=3 starts that camera (counted from 0) once more on its own, two ports up, as if it could be asked directly.
+if [ -n "${CAMERA:-}" ]; then
+    "$root/build/pretend-recorder" "$footage" --single "$CAMERA" --web-off --answers "$root/tests/data/recorder.json" --port $((port + 2)) --web-port $((web + 2)) --rtsp-port $((rtsp + 2)) </dev/null &
+    second="${second:-} $!"
+fi
 # BATTERY=2 makes that camera a battery camera, OLD=1 gives the recorder firmware with outdated encryption.
 # PTZ=1 gives the last camera a motor and a second lens. SINGLE=3 is that camera without a recorder instead, with its web access still off, as new ones come.
 "$root/build/pretend-recorder" "$footage" ${SINGLE:+--single $SINGLE --web-off} ${PTZ:+--ptz} ${BATTERY:+--battery $BATTERY} ${OLD:+--old --web-off} --answers "$root/tests/data/recorder.json" --port "$port" --web-port "$web" --rtsp-port "$rtsp" --time "${TIME:-day}" <&0 &

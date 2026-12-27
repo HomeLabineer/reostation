@@ -62,16 +62,16 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     auto *words = new QVBoxLayout;
     words->setSpacing(3);
     words->addWidget(label(tr("ReoViewer"), "big"));
-    auto *version = label(tr("Version %1, early beta").arg(QStringLiteral(REOVIEWER_VERSION)));
+    auto *version = label(tr("Version %1 (early beta)").arg(QStringLiteral(REOVIEWER_VERSION)));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse);
     version->setAccessibleName(tr("Version"));
     words->addWidget(version);
-    words->addWidget(label(tr("A native Linux viewer for Reolink recorders, by HomeLabineer."), "muted"));
+    words->addWidget(label(tr("A native Linux app for Reolink cameras and recorders, by HomeLabineer."), "muted"));
     top->addLayout(words, 1);
     top->setAlignment(words, Qt::AlignVCenter);
     all->addLayout(top);
 
-    auto *links = card(all, tr("Find us"));
+    auto *links = card(all, tr("Links"));
     auto *grid = new QGridLayout;
     grid->setHorizontalSpacing(24);
     grid->setVerticalSpacing(12);
@@ -94,9 +94,9 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
         ++row;
     }
 
-    auto *trouble = card(all, tr("Something doesn't work?"));
+    auto *trouble = card(all, tr("Having trouble?"));
     auto *help = new QHBoxLayout;
-    help->addWidget(label(tr("Make a report for GitHub. It says which system, recorders and cameras you have and what went wrong lately, without names, addresses or passwords. You see it before anyone else does."), "muted"), 1);
+    help->addWidget(label(tr("Create a report for GitHub. It lists your system, recorders, cameras and recent errors, but no names, addresses or passwords. You can review it before you share it."), "muted"), 1);
     auto *report = new QPushButton(tr("Report a problem…"));
     report->setObjectName(QStringLiteral("report"));
     connect(report, &QPushButton::clicked, this, &AboutPage::reportRequested);
@@ -105,8 +105,8 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
 
     auto *thanks = card(all, tr("Built with"));
     auto *line = new QHBoxLayout;
-    line->addWidget(label(tr("Qt %1, mpv and FFmpeg. What ReoViewer knows about Reolink's own protocol comes from studying reolink_aio.").arg(QString::fromLatin1(qVersion())), "muted"), 1);
-    auto *licences = new QPushButton(tr("Licences…"));
+    line->addWidget(label(tr("Qt %1, mpv and FFmpeg. Much of what ReoViewer knows about Reolink's protocol comes from the reolink_aio project.").arg(QString::fromLatin1(qVersion())), "muted"), 1);
+    auto *licences = new QPushButton(tr("Licenses…"));
     connect(licences, &QPushButton::clicked, this, &AboutPage::showLicences);
     line->addWidget(licences);
     thanks->addLayout(line);
@@ -126,7 +126,7 @@ void AboutPage::showLicences()
 {
     auto *d = new QDialog(this);
     d->setAttribute(Qt::WA_DeleteOnClose);
-    d->setWindowTitle(tr("Licences"));
+    d->setWindowTitle(tr("Licenses"));
     d->resize(640, 480);
     auto *box = new QVBoxLayout(d);
     auto *text = new QPlainTextEdit;

@@ -23,7 +23,7 @@ static QByteArray tag(const QByteArray &xml, const char *name)
 
 QString outdated(const QString &host)
 {
-    return QStringLiteral("%1 only offers outdated encryption, so ReoViewer doesn't send it your password. Its firmware is probably years old: update it with the Reolink app, or from reolink.com, and try again.").arg(host);
+    return QStringLiteral("%1 only supports outdated encryption, so ReoViewer won't send it your password. Its firmware is probably years old. Update it in the Reolink app or from reolink.com, then try again.").arg(host);
 }
 
 bool answers(const QString &host, quint16 port, int timeoutMs)
@@ -64,7 +64,7 @@ void Session::write(const QByteArray &data, int timeoutMs)
         if (m_cancelled && !m_holdOn)
             throw Cancelled();
         if (!m_socket.waitForBytesWritten(timeoutMs))
-            throw Error(QStringLiteral("Could not send to %1: %2").arg(m_ep.host, m_socket.errorString()));
+            throw Error(QStringLiteral("Couldn't send to %1: %2").arg(m_ep.host, m_socket.errorString()));
     }
 }
 
@@ -99,16 +99,16 @@ Session::Message Session::receive(int timeoutMs, quint32 streamId)
     for (;;) {
         const Parse p = parseHeader(m_buffer, h);
         if (p == Parse::Invalid)
-            throw Error(QStringLiteral("%1 sent data that isn't valid").arg(m_ep.host));
+            throw Error(QStringLiteral("Couldn't read the response from %1. Try again").arg(m_ep.host));
         if (p == Parse::Ok && m_buffer.size() >= qsizetype(h.size) + h.bodyLength)
             break;
         if (m_cancelled && !m_holdOn)
             throw Cancelled();
         if (deadline.hasExpired())
-            throw Timeout(QStringLiteral("%1 did not answer in time").arg(m_ep.host));
+            throw Timeout(QStringLiteral("%1 took too long to respond. Check the connection and try again").arg(m_ep.host));
         if (m_socket.bytesAvailable() == 0 && !m_socket.waitForReadyRead(200)
             && m_socket.state() != QAbstractSocket::ConnectedState)
-            throw Busy(QStringLiteral("%1 closed the connection").arg(m_ep.host));
+            throw Busy(QStringLiteral("%1 disconnected. Try again in a moment").arg(m_ep.host));
         m_buffer += m_socket.read(1 << 20);
     }
     const QByteArray body = m_buffer.mid(h.size, h.bodyLength);
@@ -164,7 +164,7 @@ void setRejected(const Endpoint &ep, bool on)
     on ? void(rejectedOnes[doorOf(ep)] = sealOf(ep)) : void(rejectedOnes.remove(doorOf(ep)));
 }
 
-Rejected rejection(const Endpoint &ep) { return Rejected(QStringLiteral("%1 doesn't accept the user name or password").arg(ep.host)); }
+Rejected rejection(const Endpoint &ep) { return Rejected(QStringLiteral("%1 rejected the username or password").arg(ep.host)); }
 
 // One at a time tries its luck with a device: of ten connections that come back at once with an old
 // password, only the first may find out.
@@ -185,7 +185,7 @@ void Session::login()
     m_socket.connectToHost(m_ep.host, m_ep.port);
     // Not in small steps: Qt drops the attempt when the wait runs out.
     if (!m_socket.waitForConnected(5000))
-        throw Error(QStringLiteral("Could not reach %1 on port %2: %3").arg(m_ep.host).arg(m_ep.port).arg(m_socket.errorString()));
+        throw Error(QStringLiteral("Couldn't connect to %1 on port %2. Check the address. %3").arg(m_ep.host).arg(m_ep.port).arg(m_socket.errorString()));
     if (m_cancelled)
         throw Cancelled();
     write(legacyHello(nextId(-1)));
@@ -197,7 +197,7 @@ void Session::login()
         throw Outdated(outdated(m_ep.host));
     const QString nonce = QString::fromUtf8(tag(hello.xml, "nonce"));
     if (nonce.isEmpty())
-        throw Error(QStringLiteral("%1 did not offer a sign-in this version understands").arg(m_ep.host));
+        throw Error(QStringLiteral("ReoViewer doesn't support the sign-in method %1 uses. Check for updates to ReoViewer and the device's firmware").arg(m_ep.host));
 
     const QByteArray body = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<LoginUser version=\"1.1\">\n<userName>"
         + hashString(m_ep.user + nonce).toLatin1() + "</userName>\n<password>"
@@ -224,7 +224,7 @@ void Session::login()
         throw rejection(m_ep);
     }
     if (r.status != 200)
-        throw Error(QStringLiteral("%1 refused the sign-in (%2)").arg(m_ep.host).arg(r.status));
+        throw Error(QStringLiteral("Couldn't sign in to %1 (error %2)").arg(m_ep.host).arg(r.status));
 }
 
 QByteArray Session::request(quint32 command, int channel, const QByteArray &body, int timeoutMs)
@@ -291,7 +291,7 @@ void Session::sendBinary(quint32 command, int channel, const QByteArray &data)
     m_socket.waitForReadyRead(0);
     m_buffer += m_socket.readAll();
     if (m_socket.state() != QAbstractSocket::ConnectedState)
-        throw Busy(QStringLiteral("%1 closed the connection").arg(m_ep.host));
+        throw Busy(QStringLiteral("%1 disconnected. Try again in a moment").arg(m_ep.host));
     for (Header h; parseHeader(m_buffer, h) == Parse::Ok && m_buffer.size() >= qsizetype(h.size) + h.bodyLength;)
         if (const Message m = receive(1000); m.command == command && m.status != 200)
             throw Refused(QStringLiteral("%1 refused command %2 (%3)").arg(m_ep.host).arg(command).arg(m.status));

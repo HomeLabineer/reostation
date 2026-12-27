@@ -28,7 +28,7 @@ Ability readAbility(const QByteArray &xml)
     a.mode = xml.contains("<audioStreamMode>mixAudioStream<") ? QByteArray("mixAudioStream") : value(xml, "audioStreamMode");
     if (value(xml, "audioType") != "adpcm" || a.precision != "16" || a.track != "mono" || a.rate < 8000 || a.rate > 48000
         || a.samples < 64 || a.samples > 8192 || a.samples % 2)
-        throw bc::Error(QStringLiteral("This camera can't be talked through"));
+        throw bc::Error(QStringLiteral("This camera doesn't support two-way audio"));
     return a;
 }
 

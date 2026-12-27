@@ -56,6 +56,9 @@ public:
     bool ptz = false;
     int searches = 0; // opened and not closed again
     int sirens = 0;   // sounded so far
+    int restarts = 0; // of single cameras
+    bool hub = false; // passes restarts on to its cameras
+    QString uid = QStringLiteral("DEMO");
     int said = 0;     // messages played at the door
     bool old = false; // firmware that only knows the weak encryption
     int wrong = 0;    // sign-ins with a wrong password
@@ -268,6 +271,20 @@ private:
             const int cpu = 18 + int(QRandomGenerator::global()->bounded(9));
             return reply(cmd, id, 200, kXml + "<body>\n<SystemLoad version=\"1.1\">\n<cpuUseRate>" + QByteArray::number(cpu) + "</cpuUseRate>\n<netDataRate>"
                          + QByteArray::number(26'000'000 + QRandomGenerator::global()->bounded(4'000'000)) + "</netDataRate>\n</SystemLoad>\n</body>\n");
+        }
+        case 23:
+            ++m_stage.restarts;
+            say(ext.contains("<channelId>") ? QStringLiteral("Asked to restart camera %1").arg(ch + 1) : QStringLiteral("Asked to restart"));
+            return reply(cmd, id, 200, {});
+        case 80:
+            return reply(cmd, id, 200, kXml + "<body>\n<VersionInfo version=\"1.1\">\n<type>" + (m_single ? "Demo Camera" : "RLN-Demo") + "</type>\n</VersionInfo>\n</body>\n");
+        case 114:
+            return reply(cmd, id, 200, kXml + "<body>\n<Uid version=\"1.1\">\n<uid>" + m_stage.uid.toLatin1() + "</uid>\n</Uid>\n</body>\n");
+        case 199: {
+            QByteArray items;
+            for (qsizetype i = 0; i < m.cams.size(); ++i)
+                items += "<item>\n<chnID>" + QByteArray::number(i) + "</chnID>\n<noAudio>0</noAudio>\n" + (m_stage.hub ? "<reboot>1</reboot>\n" : "") + "</item>\n";
+            return reply(cmd, id, 200, kXml + "<body>\n<Support version=\"1.1\">\n<reboot>1</reboot>\n" + items + "</Support>\n</body>\n");
         }
         case 272:
             m_stage.searches += known;
@@ -716,7 +733,7 @@ private:
         if (cmd == u"DemoOrder" && p["line"].toString().startsWith(u"password"))
             m_tokens.clear();
         if (cmd == u"DemoOrder")
-            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}}) : no("param error", -4);
+            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}}) : no("param error", -4);
         if (cmd == u"QuickReplyPlay") {
             ++stage->said;
             say(QStringLiteral("Camera %1 plays message %2").arg(p["channel"].toInt() + 1).arg(p["id"].toInt()));
@@ -1016,6 +1033,8 @@ int main(int argc, char **argv)
         Web web(footage, user, password, single, QJsonDocument::fromJson(answers.readAll()).object());
         web.stage = &stage;
         web.battery = args.value(QStringLiteral("battery")).toInt() - 1;
+        if (single)
+            stage.uid = QStringLiteral("DEMO%1").arg(args.value(QStringLiteral("single")));
         stage.old = args.isSet(QStringLiteral("old"));
         web.ptz = stage.ptz = args.isSet(QStringLiteral("ptz"));
         stage.labels = [&web](int cam) { return web.labels(cam); };
@@ -1064,6 +1083,8 @@ int main(int argc, char **argv)
                 stage.ring();
             else if (what == u"offline") // a camera, counted from 1
                 stage.offline << rest.toInt() - 1;
+            else if (what == u"hub")
+                stage.hub = rest != u"off";
             else if (what == u"online")
                 stage.offline.remove(rest.toInt() - 1);
             else if (what == u"zone") // someone crosses a line in front of that camera

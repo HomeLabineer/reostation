@@ -122,7 +122,7 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
 
     auto *bar = new QHBoxLayout;
     bar->setSpacing(6);
-    bar->addWidget(button(QStringLiteral("previous"), tr("The day before"), [this] { setDay(m_day.addDays(-1)); }));
+    bar->addWidget(button(QStringLiteral("previous"), tr("Previous day"), [this] { setDay(m_day.addDays(-1)); }));
     m_dayButton = new QToolButton;
     m_dayButton->setToolTip(tr("Pick a day"));
     m_dayButton->setPopupMode(QToolButton::InstantPopup);
@@ -142,14 +142,14 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
         setDay(d);
     });
     bar->addWidget(m_dayButton);
-    m_later = button(QStringLiteral("next"), tr("The day after"), [this] { setDay(m_day.addDays(1)); });
+    m_later = button(QStringLiteral("next"), tr("Next day"), [this] { setDay(m_day.addDays(1)); });
     bar->addWidget(m_later);
     m_cameraBox = new QComboBox;
     m_cameraBox->setAccessibleName(tr("Camera"));
     connect(m_cameraBox, &QComboBox::activated, this, [this] { setCamera(m_cameraBox->currentData().toInt()); });
     bar->addWidget(m_cameraBox);
     const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")},
-                                             {Detection::Visitor, tr("Doorbell")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, zones")}};
+                                             {Detection::Visitor, tr("Doorbell")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, lines and zones")}};
     for (const auto &[kind, name] : kinds) {
         auto *b = new QToolButton;
         b->setIcon(Timeline::dot(Timeline::colour(kind)));
@@ -161,14 +161,14 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
         b->setProperty("kind", kind);
         b->setFocusPolicy(Qt::TabFocus);
         if (kind == Detection::Motion)
-            b->setToolTip(tr("Movement in which the camera recognised nothing. There can be a lot of it."));
+            b->setToolTip(tr("Motion the camera couldn't identify. There can be a lot of it."));
         connect(b, &QToolButton::toggled, this, &EventsPage::fill);
         bar->addWidget(b);
         m_kinds << b;
     }
     bar->addStretch();
     m_step = new QComboBox;
-    m_step->setAccessibleName(tr("Pictures in an open row"));
+    m_step->setAccessibleName(tr("Pictures in an expanded row"));
     m_step->setToolTip(m_step->accessibleName());
     for (int s : {1, 2, 5, 10})
         m_step->addItem(s == 1 ? tr("Every second") : tr("Every %1 seconds").arg(s), s);
@@ -204,12 +204,12 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     auto *controls = new QHBoxLayout(m_controls);
     controls->setContentsMargins(0, 0, 0, 0);
     controls->setSpacing(4);
-    controls->addWidget(button(QStringLiteral("previous"), tr("The event above (Up)"), [this] { m_list->select(m_list->selected() - 1, true); }));
+    controls->addWidget(button(QStringLiteral("previous"), tr("Previous event (Up)"), [this] { m_list->select(m_list->selected() - 1, true); }));
     m_play = button(QStringLiteral("play"), tr("Play or pause (Space)"), [this] { setPaused(!m_paused); });
     m_play->setProperty("round", true);
     controls->addWidget(m_play);
-    controls->addWidget(button(QStringLiteral("next"), tr("The event below (Down)"), [this] { m_list->select(m_list->selected() + 1, true); }));
-    m_sound = button(QStringLiteral("sound"), tr("Sound on or off (M)"), [this] {
+    controls->addWidget(button(QStringLiteral("next"), tr("Next event (Down)"), [this] { m_list->select(m_list->selected() + 1, true); }));
+    m_sound = button(QStringLiteral("sound"), tr("Mute or unmute (M)"), [this] {
         m_muted = !m_muted;
         m_video->setMuted(m_muted);
         showPlayer();
@@ -232,7 +232,7 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
         l->setWordWrap(true);
     }
     m_open = new QPushButton(tr("Open in Recordings"));
-    m_open->setToolTip(tr("With the timeline, other cameras and cutting (R)"));
+    m_open->setToolTip(tr("View the timeline, compare cameras or start a cut (R)"));
     connect(m_open, &QPushButton::clicked, this, [this] {
         if (m_event)
             emit openRequested(m_event->channel, m_now.isValid() ? m_now : m_event->what.start, m_event->what.start.addSecs(-kAfter), m_event->what.end.addSecs(kAfter));
@@ -240,7 +240,7 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     m_save = new QPushButton(tr("Save clip"));
     m_save->setIcon(theme::icon(QStringLiteral("save"), QColor(0x231500)));
     m_save->setProperty("primary", true);
-    m_save->setToolTip(tr("The whole event, and a few seconds around it (S)"));
+    m_save->setToolTip(tr("Save the whole event, plus a few seconds before and after (S)"));
     connect(m_save, &QPushButton::clicked, this, [this] {
         if (m_event)
             emit saveRequested({m_event->channel}, m_event->what.start.addSecs(-kAfter), m_event->what.end.addSecs(kAfter));
@@ -271,7 +271,7 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     connect(m_feed, &RecordingFeed::failed, this, [this](const QString &e) {
         m_video->stop();
         m_over = m_paused = true;
-        m_video->setMessage(e.contains(QStringLiteral("refused the recording")) ? tr("No recording at this time") : tr("The recorder is too busy"));
+        m_video->setMessage(e.contains(QStringLiteral("refused the recording")) ? tr("No recording at this time") : tr("Couldn't play the recording. Try again in a moment"));
         showPlayer();
         next();
     });
@@ -448,7 +448,7 @@ void EventsPage::fill()
     m_kinds.last()->setVisible(special); // few cameras know them
     m_list->setItems(items);
     const bool all = loaded();
-    const QString hidden = unrecognised ? tr("%1 with only motion hidden").arg(unrecognised) : QString();
+    const QString hidden = unrecognised ? tr("%1 motion-only events hidden").arg(unrecognised) : QString();
     QStringList text{items.size() == 1 ? tr("1 event") : tr("%1 events").arg(items.size())};
     if (!all)
         text = {items.isEmpty() ? tr("Looking for events…") : tr("%1, still looking…").arg(text.first())};
@@ -456,7 +456,7 @@ void EventsPage::fill()
         text << hidden;
     m_count->setText(text.join(QStringLiteral("  ·  ")));
     const bool blind = m_camera >= 0 && m_able.value(m_camera, 1) == 0;
-    m_list->setEmptyText(!all ? QString() : unrecognised && blind ? tr("This camera can't tell people, vehicles or animals apart. It only notices that something moves. Turn on Motion to look at it.") : unrecognised ? tr("The cameras saw movement, but recognised nothing in it. Turn on Motion to look at it.") : tr("Nothing happened on this day."));
+    m_list->setEmptyText(!all ? QString() : unrecognised && blind ? tr("This camera detects motion but can't identify people, vehicles or animals. Turn on Motion to see these events.") : unrecognised ? tr("The cameras detected motion but couldn't identify what moved. Turn on Motion to see these events.") : tr("No events found for this day."));
 }
 
 // Fetching
@@ -645,7 +645,7 @@ void EventsPage::showPlayer()
         return;
     }
     const Detection &d = m_event->what;
-    m_title->setText(QStringLiteral("%1  ·  %2").arg(m_event->camera, d.kinds & Detection::Visitor ? tr("Rang the bell") : Timeline::names(d.kinds)));
+    m_title->setText(QStringLiteral("%1  ·  %2").arg(m_event->camera, d.kinds & Detection::Visitor ? tr("Doorbell rang") : Timeline::names(d.kinds)));
     m_about->setText(tr("%1 to %2").arg(d.start.toString(QStringLiteral("ddd d MMM, HH:mm:ss")), d.end.toString(QStringLiteral("HH:mm:ss"))));
     m_clock->setText(m_now.toString(QStringLiteral("HH:mm:ss")));
     const double whole = double(d.start.msecsTo(d.end)) + (kBefore + kAfter) * 1000;

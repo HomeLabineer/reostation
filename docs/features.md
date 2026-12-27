@@ -1,0 +1,56 @@
+# Features and known limits
+
+The long list. It will move to the docs website later.
+
+## Live
+
+- Layouts: fit to video proportions, an even grid, one or two large views, pages, or your own with every camera's size and position. Labels can be moved, too.
+- **Follow** puts the camera with activity into the largest view. The doorbell comes first, then people, vehicles, animals and motion.
+- One camera can play in Clear (full quality) or Fluent (uses less bandwidth). Several cameras together always play in Fluent.
+- Zoom in with the mouse wheel, and save that zoom as a camera's default view.
+- Open cameras in separate windows, as many as you like.
+- Show the last four hours below an open camera. Click a moment to open its recording.
+- Listen to one camera at a time, with a separate volume for each camera if you want one.
+- Hold to talk, for up to two minutes at a time, or play one of the doorbell's recorded messages.
+- Turn on one floodlight or all of them, and sound one siren or all of them. ReoViewer asks first, and can require your PIN. Each button can be turned off.
+- Return to all cameras after no activity.
+- PTZ: move, zoom, focus, saved positions, patrols, a home position and tracking. A second lens shows up as its own camera.
+- Battery cameras play only when you click them, for three minutes at a time.
+
+## Recordings, events and clips
+
+- A timeline for each day with the recorder's own detections, at 0.25x to 16x speed.
+- Several cameras side by side, in sync, with sound from all of them or only some.
+- Boxes around people, vehicles and animals, for a single camera in Clear.
+- Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reoviewer/events`, 500 MB at most.
+- Clips are always saved in Clear, exactly as recorded, with optional notes.
+- Cuts of up to 30 minutes: split, remove parts, zoom, switch cameras or show them side by side. Save each camera's original parts, or one finished video. Your last cut is kept.
+- Pictures of anything on screen, in full quality.
+
+## Alerts
+
+- Off until you turn them on. Choose what each camera alerts you to, and set quiet hours.
+- A click within 30 seconds shows the camera live, later it opens the recording. The alert has buttons for both.
+- Runs in the tray without loading video, and can start when you sign in. GNOME needs the AppIndicator extension for the tray.
+- Tells you when a camera or recorder goes offline and when it's back.
+
+## Settings
+
+- Names, picture, video quality, lights, detection, recording and alert hours, clock, email, FTP and network. You only see what your device offers, and ReoViewer checks that each change was kept.
+- Detection zones and privacy masks, drawn on the camera's picture.
+- Users, disks, firmware, network address and restart. A single camera on a recorder can be restarted, too.
+- An optional PIN for the settings.
+
+## Devices
+
+- Several recorders together, and cameras without one, with the recordings on their memory card.
+- If a device's certificate changes, ReoViewer refuses to sign in until you say it's fine. It also refuses devices that only offer outdated encryption.
+
+## Known limits
+
+- No connection by Reolink ID (UID). Away from home, use a VPN.
+- Battery cameras only work through a recorder or a hub.
+- Passwords can't be changed here. Use the Reolink app.
+- No blurring in cuts.
+- Reolink recorders don't report memory or uptime.
+- English only.

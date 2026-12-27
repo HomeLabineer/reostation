@@ -3,6 +3,7 @@
 #include "AlertSettings.h"
 #include "Async.h"
 #include "CameraList.h"
+#include "Care.h"
 #include "CameraWindow.h"
 #include "Find.h"
 #include "Volumes.h"
@@ -128,15 +129,15 @@ MainWindow::MainWindow()
     m_events = new EventsPage;
     m_pages->addWidget(m_events);
 
-    m_liveButton = navButton(tr("Live"), QStringLiteral("live"), tr("Watch the cameras now"), QStringLiteral("Ctrl+1"));
-    m_playbackButton = navButton(tr("Recordings"), QStringLiteral("recordings"), tr("Look back and save clips"), QStringLiteral("Ctrl+2"));
+    m_liveButton = navButton(tr("Live"), QStringLiteral("live"), tr("Watch your cameras live"), QStringLiteral("Ctrl+1"));
+    m_playbackButton = navButton(tr("Recordings"), QStringLiteral("recordings"), tr("Watch recordings and save clips"), QStringLiteral("Ctrl+2"));
     connect(m_liveButton, &QPushButton::clicked, this, &MainWindow::showLive);
     connect(m_playbackButton, &QPushButton::clicked, this, [this] {
         const int open = m_live->maximised();
         showPlayback(open >= 0 && m_pages->currentWidget() == m_live ? open : -1);
     });
 
-    m_cutButton = navButton(tr("Last cut"), QStringLiteral("cut"), tr("Go on where you left off"), QStringLiteral("Ctrl+4"));
+    m_cutButton = navButton(tr("Last cut"), QStringLiteral("cut"), tr("Resume your last cut"), QStringLiteral("Ctrl+4"));
     connect(m_cutButton, &QPushButton::clicked, this, &MainWindow::showCut);
     connect(m_cut, &CutPage::openChanged, this, &MainWindow::updateList);
     connect(m_cut, &CutPage::message, this, [this](const QString &t) { note(t); });
@@ -149,7 +150,7 @@ MainWindow::MainWindow()
         });
         d->open();
     });
-    m_eventsButton = navButton(tr("Events"), QStringLiteral("events"), tr("What the cameras recognised, with pictures"), QStringLiteral("Ctrl+5"));
+    m_eventsButton = navButton(tr("Events"), QStringLiteral("events"), tr("Browse detections with pictures"), QStringLiteral("Ctrl+5"));
     connect(m_eventsButton, &QPushButton::clicked, this, &MainWindow::showEvents);
     connect(m_events, &EventsPage::message, this, [this](const QString &t) { note(t); });
     connect(m_events, &EventsPage::saveRequested, this, &MainWindow::openSave);
@@ -201,13 +202,13 @@ MainWindow::MainWindow()
     connect(m_recorder, &RecorderPage::infoChanged, this, [this] {
         for (const Disk &d : m_recorder->info().disks)
             if (!d.ok)
-                note(tr("Disk %1 in the recorder is not in use").arg(d.number));
+                note(tr("The recorder isn't using disk %1").arg(d.number));
     });
 
     m_setupButton = new QToolButton;
     m_setupButton->setIcon(theme::icon(QStringLiteral("settings")));
     m_setupButton->setText(tr("Settings"));
-    m_setupButton->setToolTip(tr("ReoViewer, the recorder and the cameras (Ctrl+,)"));
+    m_setupButton->setToolTip(tr("Settings for ReoViewer, your recorder and your cameras (Ctrl+,)"));
     m_setupButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_setupButton->setCheckable(true);
     m_setupButton->setIconSize({18, 18});
@@ -224,10 +225,10 @@ MainWindow::MainWindow()
     m_aboutButton->setIconSize({18, 18});
     m_aboutButton->setFocusPolicy(Qt::TabFocus);
     connect(m_aboutButton, &QToolButton::clicked, this, &MainWindow::showAbout);
-    m_look = new QAction(tr("Light or dark"), this);
+    m_look = new QAction(tr("Theme"), this);
     auto *themes = new QMenu(this);
     auto *group = new QActionGroup(this);
-    const std::pair<QString, QString> modes[] = {{QStringLiteral("system"), tr("Same as the desktop")}, {QStringLiteral("light"), tr("Light")}, {QStringLiteral("dark"), tr("Dark")}};
+    const std::pair<QString, QString> modes[] = {{QStringLiteral("system"), tr("Match system")}, {QStringLiteral("light"), tr("Light")}, {QStringLiteral("dark"), tr("Dark")}};
     for (const auto &[key, text] : modes) {
         auto *a = themes->addAction(theme::icon(key), text, this, [this, key] {
             setTheme(key);
@@ -336,7 +337,7 @@ MainWindow::MainWindow()
         m_settings.save();
     });
     applySidebar();
-    m_leaveFull = new QPushButton(tr("Leave full screen"), middle);
+    m_leaveFull = new QPushButton(tr("Exit full screen"), middle);
     m_leaveFull->setIcon(theme::icon(QStringLiteral("full")));
     m_leaveFull->setToolTip(tr("Esc or F"));
     m_leaveFull->setFocusPolicy(Qt::NoFocus);
@@ -411,7 +412,7 @@ MainWindow::MainWindow()
         m_settings.save();
     });
     addAction(m_clock);
-    m_labels = new QAction(theme::icon(QStringLiteral("names")), tr("Labels on the pictures"), this);
+    m_labels = new QAction(theme::icon(QStringLiteral("names")), tr("Video labels"), this);
     m_labels->setToolTip(tr("Names (T), date and time (D)"));
     m_labels->setCheckable(true); // lit while any of them is on
     auto *labels = new QMenu(this);
@@ -420,16 +421,16 @@ MainWindow::MainWindow()
     labels->addSeparator();
     m_camerasWrite = labels->addAction(QString());
     m_camerasWrite->setEnabled(false);
-    labels->addAction(tr("Change what the cameras write…"), this, [this] {
+    labels->addAction(tr("Edit permanent camera labels…"), this, [this] {
         const int open = m_pages->currentWidget() == m_live ? m_live->maximised() : m_playback->channels().size() == 1 ? m_playback->channels().first() : -1;
         showSettings();
         if (m_pages->currentWidget() == m_setup && !m_cams.isEmpty())
             m_setup->open(devices::firstLens(open >= 0 ? open : m_cams.first().channel));
     });
     m_labels->setMenu(labels);
-    auto *picture = new QAction(theme::icon(QStringLiteral("camera")), tr("Save a picture"), this);
+    auto *picture = new QAction(theme::icon(QStringLiteral("camera")), tr("Save snapshot"), this);
     picture->setObjectName(QStringLiteral("picture"));
-    picture->setToolTip(tr("Save what you see as a picture (Ctrl+P)"));
+    picture->setToolTip(tr("Save what's on screen as a picture (Ctrl+P)"));
     picture->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
     connect(picture, &QAction::triggered, this, &MainWindow::takePicture);
     addAction(picture);
@@ -457,6 +458,7 @@ MainWindow::MainWindow()
         m_setup->setCameras(firstLenses(m_cams));
         updateList();
     });
+    connect(m_setup, &SettingsPage::restartRequested, this, &MainWindow::restartCamera);
     connect(m_setup, &SettingsPage::labelsChanged, this, &MainWindow::readLabels);
     connect(m_setup, &SettingsPage::picturesChanged, this, [this] { m_recorder->setDevice(devices::get(m_recorder->number()), firstLenses(m_cams)); });
     m_settle = new QTimer(this);
@@ -538,8 +540,8 @@ QWidget *MainWindow::programSettings()
         return b;
     };
     m_folder = label(m_settings.clipFolder, "muted");
-    connect(row(card(tr("Folder for clips")), m_folder, tr("Change…")), &QPushButton::clicked, this, [this] {
-        const QString d = QFileDialog::getExistingDirectory(this, tr("Where should clips go?"), m_settings.clipFolder);
+    connect(row(card(tr("Clip folder")), m_folder, tr("Change…")), &QPushButton::clicked, this, [this] {
+        const QString d = QFileDialog::getExistingDirectory(this, tr("Choose a folder for clips"), m_settings.clipFolder);
         if (d.isEmpty())
             return;
         m_settings.clipFolder = d;
@@ -558,25 +560,25 @@ QWidget *MainWindow::programSettings()
         askForDevice(r, {});
     });
     recorders->addWidget(addRecorder, 0, Qt::AlignLeft);
-    auto *together = label(tr("A Reolink camera works without a recorder, too: add it by its own address. All cameras are shown together, and can be mixed in layouts, recordings and cuts. Cameras that are on a recorder already needn't be added."), "muted");
+    auto *together = label(tr("You can also add a Reolink camera that isn't connected to a recorder. All your cameras appear together, and you can mix them in layouts, recordings and cuts. Cameras on a recorder are added automatically."), "muted");
     together->setWordWrap(true);
     recorders->addWidget(together);
     fillRecorders();
     auto *look = new QPushButton(tr("Choose…"));
     look->setMenu(m_look->menu());
     auto *lookLine = new QHBoxLayout;
-    lookLine->addWidget(label(tr("Light, dark or the same as the desktop"), "muted"), 1);
+    lookLine->addWidget(label(tr("Light, dark, or match system"), "muted"), 1);
     lookLine->addWidget(look);
-    card(tr("Look"))->addLayout(lookLine);
+    card(tr("Appearance"))->addLayout(lookLine);
     auto *livePage = card(tr("Live page"));
-    auto *back = new QCheckBox(tr("Go back to all cameras when nobody has touched ReoViewer for"));
+    auto *back = new QCheckBox(tr("Return to all cameras after no activity for"));
     back->setObjectName(QStringLiteral("return"));
     auto *after = new QComboBox;
     after->setObjectName(QStringLiteral("returnAfter"));
-    after->setAccessibleName(tr("Time until all cameras are back"));
+    after->setAccessibleName(tr("Return to all cameras after"));
     after->setFocusPolicy(Qt::StrongFocus);
     for (int m : {1, 2, 5, 10, 30, 60})
-        after->addItem(m == 1 ? tr("a minute") : m == 60 ? tr("an hour") : tr("%1 minutes").arg(m), m);
+        after->addItem(m == 1 ? tr("1 minute") : m == 60 ? tr("1 hour") : tr("%1 minutes").arg(m), m);
     if (after->findData(m_settings.returnAfter) < 0 && m_settings.returnAfter)
         after->addItem(tr("%1 minutes").arg(m_settings.returnAfter), m_settings.returnAfter);
     after->setCurrentIndex(after->findData(m_settings.returnAfter ? m_settings.returnAfter : 5));
@@ -595,44 +597,42 @@ QWidget *MainWindow::programSettings()
     backLine->addWidget(after);
     backLine->addStretch();
     livePage->addLayout(backLine);
-    auto *backNote = label(tr("Never while you listen to a camera or talk through it. Cameras in windows of their own stay as they are."), "muted");
+    auto *backNote = label(tr("This won't interrupt you while you're listening or talking. Cameras in separate windows stay open."), "muted");
     backNote->setWordWrap(true);
     livePage->addWidget(backNote);
-    auto *volume = new QCheckBox(tr("Give each camera a volume of its own"));
+    auto *volume = new QCheckBox(tr("Separate volume for each camera"));
     volume->setObjectName(QStringLiteral("ownVolume"));
     volume->setChecked(m_settings.ownVolume);
     connect(volume, &QCheckBox::clicked, this, [](bool on) { Volumes::all().setOn(on); });
     auto *sounds = card(tr("Sound"));
     sounds->addWidget(volume);
-    auto *soundNote = label(tr("Adds a slider next to the loudspeaker on the picture, live and in recordings. ReoViewer remembers it for each camera. Off, only your system's volume counts."), "muted");
+    auto *soundNote = label(tr("Adds a volume slider next to the speaker icon, both live and in recordings. ReoViewer remembers the level for each camera. When off, only your system volume applies."), "muted");
     soundNote->setWordWrap(true);
     sounds->addWidget(soundNote);
-    auto *names = new QCheckBox(tr("Show the cameras' names (T)"));
+    auto *names = new QCheckBox(tr("Show camera names (T)"));
     names->setChecked(m_settings.names);
     connect(names, &QCheckBox::toggled, m_names, [this](bool on) {
         if (on != m_names->isChecked())
             m_names->trigger();
     });
     connect(m_names, &QAction::toggled, names, &QCheckBox::setChecked);
-    auto *clock = new QCheckBox(tr("Show the date and time (D)"));
+    auto *clock = new QCheckBox(tr("Show date and time (D)"));
     clock->setChecked(m_settings.clock);
     connect(clock, &QCheckBox::toggled, m_clock, [this](bool on) {
         if (on != m_clock->isChecked())
             m_clock->trigger();
     });
     connect(m_clock, &QAction::toggled, clock, &QCheckBox::setChecked);
-    auto *pictures = card(tr("Labels on the pictures"));
+    auto *pictures = card(tr("Video labels"));
     pictures->addWidget(names);
     pictures->addWidget(clock);
     m_labelNote = label({}, "muted");
     m_labelNote->setWordWrap(true);
     pictures->addWidget(m_labelNote);
-    auto *places = label(tr("There are two places for this. ReoViewer's labels are only on this screen: you can move them (Customise… on the live page), and recordings stay clean. On live pictures they show this computer's time, which can be a second or two ahead of the picture. "
-                            "What a camera writes itself is part of the picture: it is in every recording and saved clip, on every device, and can't be taken out later. That one is better for evidence. "
-                            "It is under Name and labels in each camera's settings on the left."), "muted");
+    auto *places = label(tr("ReoViewer's labels appear only on this screen, never in recordings. To move them, use Customize on the Live page. In live view they show this computer's time, which can be a second or two ahead of the video.\n\nCamera labels are permanent. They appear in every recording and saved clip on every device, so they're better for evidence. To set them up, select a camera on the left and find Name and on-screen text."), "muted");
     places->setWordWrap(true);
     pictures->addWidget(places);
-    auto *ring = new QCheckBox(tr("Tell me when someone rings the doorbell"));
+    auto *ring = new QCheckBox(tr("Alert me when the doorbell rings"));
     ring->setChecked(m_settings.doorbell);
     connect(ring, &QCheckBox::clicked, this, [this](bool on) {
         m_settings.doorbell = on;
@@ -652,55 +652,55 @@ QWidget *MainWindow::programSettings()
     });
     auto *alertCard = card(tr("Alerts"));
     alertCard->addWidget(m_alertSettings);
-    auto *when = label(tr("They come from your desktop while ReoViewer is running, also when its window is closed if that is on below."), "muted");
+    auto *when = label(tr("Alerts appear as desktop notifications while ReoViewer is running. To get them with the window closed, turn on the tray option below."), "muted");
     when->setWordWrap(true);
     alertCard->addWidget(when);
-    auto *withPicture = new QCheckBox(tr("Show a small picture in the alert"));
+    auto *withPicture = new QCheckBox(tr("Include a picture in alerts"));
     withPicture->setObjectName(QStringLiteral("alertPictures"));
-    withPicture->setToolTip(tr("Your desktop may show alerts on the locked screen, too"));
+    withPicture->setToolTip(tr("Your desktop may also show alerts on the lock screen"));
     withPicture->setChecked(m_settings.alertPictures);
     connect(withPicture, &QCheckBox::clicked, this, [this](bool on) {
         m_settings.alertPictures = on;
         m_settings.save();
     });
     alertCard->addWidget(withPicture);
-    auto *offline = new QCheckBox(tr("Tell me when a camera or recorder goes offline, and when it is back"));
+    auto *offline = new QCheckBox(tr("Alert me when a camera or recorder goes offline or comes back online"));
     offline->setChecked(m_settings.offline);
     connect(offline, &QCheckBox::clicked, this, [this](bool on) {
         m_settings.offline = on;
         m_settings.save();
     });
     alertCard->addWidget(offline);
-    m_trayBox = new QCheckBox(tr("Keep running in the tray when I close the window"));
+    m_trayBox = new QCheckBox(tr("Keep ReoViewer running in the tray when I close the window"));
     connect(m_trayBox, &QCheckBox::clicked, this, [this](bool on) {
         setTray(on);
         if (!on && autostart::on()) // it would start without a trace
             setAutostart(false);
         m_settings.save();
     });
-    auto *background = card(tr("In the background"));
+    auto *background = card(tr("Background"));
     background->addWidget(m_trayBox);
-    m_autoBox = new QCheckBox(tr("Start with the desktop, in the tray"));
+    m_autoBox = new QCheckBox(tr("Start ReoViewer in the tray when I sign in"));
     m_autoBox->setChecked(autostart::on());
     connect(m_autoBox, &QCheckBox::clicked, this, &MainWindow::setAutostart);
     background->addWidget(m_autoBox);
-    auto *trayNote = label(QSystemTrayIcon::isSystemTrayAvailable() ? tr("For alerts only: no video is loaded meanwhile. Quit from the tray icon, or with Ctrl+Q.")
-                                                                    : tr("Your desktop shows no tray, so closing the window still quits ReoViewer. On GNOME, the extension AppIndicator adds one."), "muted");
+    auto *trayNote = label(QSystemTrayIcon::isSystemTrayAvailable() ? tr("In the tray, ReoViewer only watches for alerts and doesn't load video. To quit, use the tray icon or press Ctrl+Q.")
+                                                                    : tr("Your desktop doesn't have a tray, so closing the window quits ReoViewer. On GNOME, the AppIndicator extension adds one."), "muted");
     trayNote->setWordWrap(true);
     background->addWidget(trayNote);
-    auto *lock = card(tr("PIN for the settings"));
+    auto *lock = card(tr("Settings PIN"));
     auto *state = label({}, "muted");
     auto *set = row(lock, state, {});
     auto *remove = new QPushButton(tr("Remove PIN"));
     qobject_cast<QHBoxLayout *>(lock->itemAt(lock->count() - 1)->layout())->insertWidget(1, remove);
     const auto tell = [=, this] {
         const bool on = !m_settings.pin.isEmpty();
-        state->setText(on ? tr("Asked for every time the settings are opened, and after five minutes without use.") : tr("Off. Anyone at this computer can change the settings."));
+        state->setText(on ? tr("On. ReoViewer asks for it whenever you open the settings, and again after five minutes of inactivity.") : tr("Off. Anyone using this computer can change the settings."));
         set->setText(on ? tr("Change PIN…") : tr("Set PIN…"));
         remove->setVisible(on);
     };
     tell();
-    auto *buttons = card(tr("Light and siren"));
+    auto *buttons = card(tr("Floodlights and sirens"));
     auto *grid = new QGridLayout;
     grid->setHorizontalSpacing(28);
     grid->setColumnStretch(2, 1);
@@ -716,18 +716,17 @@ QWidget *MainWindow::programSettings()
         bool Settings::*allowed, Settings::*wantsPin;
     };
     const auto one = [&](const QString &text, const char *on, const char *pin, int at, bool Settings::*allowed, bool Settings::*wantsPin) {
-        One o{box(text, on, at, 0), box(tr("Ask for the PIN"), pin, at, 1), allowed, wantsPin};
-        o.pin->setAccessibleName(tr("%1: ask for the PIN").arg(text));
+        One o{box(text, on, at, 0), box(tr("Require PIN"), pin, at, 1), allowed, wantsPin};
+        o.pin->setAccessibleName(tr("%1: require PIN").arg(text));
         return o;
     };
-    const QList<One> all4{one(tr("Light of the open camera"), "allowLight", "lightPin", 0, &Settings::light, &Settings::lightPin),
-                          one(tr("Siren of the open camera"), "allowSiren", "sirenPin", 1, &Settings::siren, &Settings::sirenPin),
-                          one(tr("All floodlights at once"), "allowAllLights", "allLightsPin", 2, &Settings::allLights, &Settings::allLightsPin),
-                          one(tr("All sirens at once"), "allowAllSirens", "allSirensPin", 3, &Settings::allSirens, &Settings::allSirensPin)};
+    const QList<One> all4{one(tr("Floodlight button for one camera"), "allowLight", "lightPin", 0, &Settings::light, &Settings::lightPin),
+                          one(tr("Siren button for one camera"), "allowSiren", "sirenPin", 1, &Settings::siren, &Settings::sirenPin),
+                          one(tr("All floodlights button"), "allowAllLights", "allLightsPin", 2, &Settings::allLights, &Settings::allLightsPin),
+                          one(tr("All sirens button"), "allowAllSirens", "allSirensPin", 3, &Settings::allSirens, &Settings::allSirensPin)};
     m_deterBox = new QVBoxLayout;
     buttons->addLayout(m_deterBox);
-    auto *about = label(tr("Without a PIN, ReoViewer asks if you are sure before it sounds a siren or turns on all floodlights. What is off or needs the PIN for one camera, is so for all at once, too. "
-                           "This is about the buttons on the live page only: what the cameras do by themselves, and other apps, aren't affected."), "muted");
+    auto *about = label(tr("If no PIN is required, ReoViewer asks you to confirm before it sounds a siren or turns on all floodlights. Turning off a single-camera button, or requiring a PIN for it, also applies to the matching “all” button.\n\nThese settings only affect the buttons on the Live page. They don't change what the cameras do automatically or what other apps can do."), "muted");
     about->setWordWrap(true);
     buttons->addWidget(about);
     const auto showButtons = [=, this] {
@@ -838,7 +837,7 @@ void MainWindow::readLabels()
 void MainWindow::tellLabels(int names, int times, int of)
 {
     const auto part = [&](int n) { return n == of ? tr("on all %1").arg(of) : n == 0 ? tr("on none") : tr("on %1 of %2").arg(n).arg(of); };
-    const QString t = of < 0 ? QString() : tr("The cameras already write: name %1, time %2").arg(part(names), part(times));
+    const QString t = of < 0 ? QString() : tr("Permanent camera labels: name %1, date and time %2").arg(part(names), part(times));
     m_camerasWrite->setText(t);
     m_camerasWrite->setVisible(!t.isEmpty());
     m_labelNote->setText(t.isEmpty() ? QString() : t + u'.');
@@ -896,11 +895,11 @@ void MainWindow::doorbell(int channel)
     if (!m_settings.doorbell)
         return;
     const QString name = cameraName(channel);
-    note(tr("Someone is ringing at %1").arg(name), tr("Answer"), [this, channel] { answer(channel); });
+    note(tr("Someone is at the door: %1").arg(name), tr("Answer"), [this, channel] { answer(channel); });
     m_toastTimer->start(60000);
     QApplication::alert(this);
     if (!inFront())
-        notifySeen(1'000'000 + channel, channel, Detection::Visitor, tr("Someone is ringing"), name, tr("Answer"), 2 * freshMs, 60000, [this, channel] { answer(channel); });
+        notifySeen(1'000'000 + channel, channel, Detection::Visitor, tr("Someone is at the door"), name, tr("Answer"), 2 * freshMs, 60000, [this, channel] { answer(channel); });
 }
 
 void MainWindow::noticed(const alerts::Seen &what)
@@ -1139,7 +1138,7 @@ void MainWindow::closeEvent(QCloseEvent *e)
     if (!m_settings.trayTold) {
         m_settings.trayTold = true;
         m_settings.save();
-        notify(2'000'000, tr("ReoViewer is still running"), tr("It is in the tray, for alerts. Quit it from there."), tr("Open"), -1, [this] { toFront(); });
+        notify(2'000'000, tr("ReoViewer is still running"), tr("It's in the tray, watching for alerts. You can quit from there."), tr("Open"), -1, [this] { toFront(); });
     }
 }
 
@@ -1197,7 +1196,7 @@ void MainWindow::startHidden()
 void MainWindow::setAutostart(bool on)
 {
     if (!autostart::set(on))
-        note(tr("Could not write %1").arg(autostart::path()));
+        note(tr("Couldn't save %1. Check your free disk space and folder permissions.").arg(autostart::path()));
     m_autoBox->setChecked(autostart::on());
     if (on && autostart::on() && !m_settings.tray) {
         setTray(true);
@@ -1211,7 +1210,7 @@ void MainWindow::takePicture()
 {
     const QString dir = m_settings.clipFolder + QStringLiteral("/Pictures");
     if (!QDir().mkpath(dir)) {
-        note(tr("Could not create %1").arg(dir));
+        note(tr("Couldn't create the folder %1. Check your free disk space and folder permissions.").arg(dir));
         return;
     }
     const auto name = [dir](const QString &camera, const QDateTime &when) {
@@ -1222,7 +1221,7 @@ void MainWindow::takePicture()
         return path;
     };
     const auto done = [this, dir](int saved, int wanted) {
-        note(!wanted ? tr("There is no picture to save right now.") : !saved ? tr("The picture could not be saved.") : saved == 1 && wanted == 1 ? tr("Picture saved")
+        note(!wanted ? tr("There's no video on screen to save. Wait for it to load, then try again.") : !saved ? tr("Couldn't save the picture. Check your clip folder and free disk space.") : saved == 1 && wanted == 1 ? tr("Picture saved")
                                                                                                       : saved < wanted ? tr("%1 of %2 pictures saved").arg(saved).arg(wanted) : tr("%1 pictures saved").arg(saved),
              saved ? tr("Open folder") : QString(), [dir] { QDesktopServices::openUrl(QUrl::fromLocalFile(dir)); });
     };
@@ -1239,7 +1238,7 @@ void MainWindow::takePicture()
     } else if (page == m_live) {
         // Small pictures come from the light streams; these are asked for in full.
         const auto cams = m_live->onScreen();
-        note(tr("Getting the pictures…"));
+        note(tr("Saving pictures…"));
         runAsync(this, [cams, name] {
             int saved = 0;
             std::map<int, std::unique_ptr<bc::Session>> sessions;
@@ -1290,7 +1289,7 @@ void MainWindow::heard(int number, const QHash<int, bool> &online)
     Link &l = m_links[number];
     const QString device = devices::get(number).name;
     if (std::exchange(l.away, false))
-        tellPresence(3'000'000 + number, tr("%1 is back").arg(device), tr("It answers again."));
+        tellPresence(3'000'000 + number, tr("%1 is back online").arg(device), tr("It's responding again."));
     l.misses = 0;
     QList<std::pair<int, bool>> changed;
     for (Camera &c : l.cams) {
@@ -1307,7 +1306,7 @@ void MainWindow::heard(int number, const QHash<int, bool> &online)
         int &gone = l.gone[c.channel];
         if (on) {
             if (std::exchange(gone, 0) == -1)
-                tellPresence(4'000'000 + c.channel, tr("%1 is back").arg(cameraName(c.channel)), tr("The camera is online again."));
+                tellPresence(4'000'000 + c.channel, tr("%1 is back online").arg(cameraName(c.channel)), tr("The recorder can reach the camera again."));
         } else if (gone >= 0 && ++gone == 3) { // not for a short restart
             gone = -1;
             tellPresence(4'000'000 + c.channel, tr("%1 is offline").arg(cameraName(c.channel)), tr("The recorder can't reach the camera."));
@@ -1339,7 +1338,7 @@ void MainWindow::missed(int number)
     Link &l = m_links[number];
     if (++l.misses == 3 && !l.away) {
         l.away = true;
-        tellPresence(3'000'000 + number, tr("%1 is offline").arg(devices::get(number).name), l.single ? tr("The camera doesn't answer.") : tr("The recorder doesn't answer, so none of its cameras can be seen here."));
+        tellPresence(3'000'000 + number, tr("%1 is offline").arg(devices::get(number).name), l.single ? tr("The camera isn't responding.") : tr("The recorder isn't responding, so its cameras aren't available."));
     }
 }
 
@@ -1360,11 +1359,11 @@ void MainWindow::refusedBy(int number)
     const QString name = r->name.isEmpty() ? r->host : r->name;
     const auto change = [this, r = *r] {
         toFront();
-        askForDevice(r, tr("The password isn't accepted any more. Type the new one."));
+        askForDevice(r, tr("The device rejected the saved password. Enter the current one."));
     };
-    m_lastTold = tr("%1 doesn't accept the password").arg(name);
-    inFront() ? note(tr("%1 doesn't accept the password any more.").arg(name), tr("Type it…"), change)
-                     : notify(3'000'000 + number, tr("%1 doesn't accept the password").arg(name), tr("ReoViewer has stopped trying, so you aren't locked out."), tr("Type it"), -1, change);
+    m_lastTold = tr("%1 rejected the password").arg(name);
+    inFront() ? note(tr("%1 rejected the saved password.").arg(name), tr("Enter password…"), change)
+                     : notify(3'000'000 + number, tr("%1 rejected the password").arg(name), tr("ReoViewer stopped trying so you don't get locked out."), tr("Enter password"), -1, change);
 }
 
 void MainWindow::placeToast()
@@ -1494,7 +1493,7 @@ void MainWindow::unlock(const Settings::Recorder &r)
         QString error;
         const QString p = secrets::lookup(entry, &error);
         if (p.isEmpty())
-            throw bc::Error(error.isEmpty() ? QStringLiteral("There is no saved password for this recorder.") : error);
+            throw bc::Error(error.isEmpty() ? QStringLiteral("No password is saved for this device. Enter it to connect.") : error);
         return p;
     }, [this, r, attempt](const QString &p) {
         if (isCurrent(r.number, attempt))
@@ -1570,7 +1569,7 @@ void MainWindow::fillDeterrents()
         delete table;
         return;
     }
-    grid->addWidget(text(tr("Included in"), "muted"), 0, 0);
+    grid->addWidget(text(tr("Camera"), "muted"), 0, 0);
     grid->addWidget(text(tr("All floodlights"), "muted"), 0, 1, Qt::AlignHCenter);
     grid->addWidget(text(tr("All sirens"), "muted"), 0, 2, Qt::AlignHCenter);
     grid->setColumnStretch(3, 1);
@@ -1610,7 +1609,7 @@ void MainWindow::askForPin(const std::function<void(const QString &)> &keep)
 {
     auto *d = new QDialog(this);
     d->setAttribute(Qt::WA_DeleteOnClose);
-    d->setWindowTitle(tr("PIN for the settings"));
+    d->setWindowTitle(tr("Settings PIN"));
     auto *form = new QFormLayout(d);
     auto *one = new QLineEdit, *two = new QLineEdit;
     for (QLineEdit *e : {one, two}) {
@@ -1619,8 +1618,8 @@ void MainWindow::askForPin(const std::function<void(const QString &)> &keep)
         e->setMinimumWidth(220);
     }
     form->addRow(tr("&New PIN"), one);
-    form->addRow(tr("&Again"), two);
-    auto *hint = new QLabel(tr("%1 to %2 digits. The recorder's password opens the settings too, in case you forget it.").arg(pin::Shortest).arg(pin::Longest));
+    form->addRow(tr("&Confirm"), two);
+    auto *hint = new QLabel(tr("Use %1 to %2 digits. If you forget your PIN, the password of the first device in your list also works.").arg(pin::Shortest).arg(pin::Longest));
     hint->setWordWrap(true);
     form->addRow(hint);
     auto *b = new QDialogButtonBox(QDialogButtonBox::Cancel);
@@ -1654,46 +1653,19 @@ void MainWindow::askForDevice(const Settings::Recorder &r, const QString &proble
         p->setWordWrap(true);
         form->addRow(p);
     }
-    auto *host = new QLineEdit(r.host), *user = new QLineEdit(r.user), *password = new QLineEdit, *name = new QLineEdit(r.name);
-    host->setPlaceholderText(QStringLiteral("192.168.1.20"));
-    host->setMinimumWidth(260);
-    name->setPlaceholderText(tr("Its own name, if you leave this empty"));
+    auto *host = addAddress(form, d, r.host), *user = new QLineEdit(r.user), *password = new QLineEdit, *name = new QLineEdit(r.name);
+    name->setPlaceholderText(tr("Leave empty to use its own name"));
     name->setMaxLength(40);
     password->setEchoMode(QLineEdit::Password);
     if (!isNew)
-        password->setPlaceholderText(tr("Not changed"));
-    host->setObjectName(QStringLiteral("address"));
-    auto *search = new QPushButton(tr("Find…"));
-    search->setObjectName(QStringLiteral("find"));
-    search->setAutoDefault(false);
-    search->setToolTip(tr("Look for Reolink devices on your network. No password is sent"));
-    connect(search, &QPushButton::clicked, this, [this, d] { findDevices(d); });
-    auto *where = new QHBoxLayout;
-    where->addWidget(host, 1);
-    where->addWidget(search);
-    auto *addressLabel = new QLabel(tr("&Address"));
-    addressLabel->setBuddy(host);
-    form->addRow(addressLabel, where);
-    auto *found = new QListWidget;
-    found->setObjectName(QStringLiteral("found"));
-    found->setFixedHeight(120);
-    found->setAccessibleName(tr("Devices found"));
-    auto *foundText = new QLabel;
-    foundText->setObjectName(QStringLiteral("foundText"));
-    foundText->setWordWrap(true);
-    form->addRow(found);
-    form->addRow(foundText);
-    form->setRowVisible(found, false);
-    form->setRowVisible(foundText, false);
-    connect(found, &QListWidget::itemClicked, host, [host](const QListWidgetItem *i) { host->setText(i->data(Qt::UserRole).toString()); });
-    connect(found, &QListWidget::itemActivated, host, [host](const QListWidgetItem *i) { host->setText(i->data(Qt::UserRole).toString()); });
-    form->addRow(tr("&User"), user);
+        password->setPlaceholderText(tr("Leave empty to keep the current one"));
+    form->addRow(tr("&Username"), user);
     form->addRow(tr("&Password"), password);
     form->addRow(tr("&Name"), name);
-    auto *trust = new QCheckBox(tr("I reset or replaced it: trust its new certificate"));
+    auto *trust = new QCheckBox(tr("I reset or replaced this device and trust its new certificate"));
     trust->setVisible(problem.contains(QStringLiteral("security certificate")));
     form->addRow(trust);
-    auto *hint = new QLabel(tr("The password is kept in your desktop's keyring."));
+    auto *hint = new QLabel(tr("Your password is stored in your desktop's keyring."));
     form->addRow(hint);
     auto *b = new QDialogButtonBox(QDialogButtonBox::Cancel);
     auto *go = b->addButton(tr("Connect"), QDialogButtonBox::AcceptRole);
@@ -1706,7 +1678,7 @@ void MainWindow::askForDevice(const Settings::Recorder &r, const QString &proble
             return;
         for (const auto &other : std::as_const(m_settings.recorders))
             if (other.number != r.number && !other.host.compare(where, Qt::CaseInsensitive) && other.port == r.port) {
-                hint->setText(tr("%1 is in your list already.").arg(where));
+                hint->setText(tr("%1 is already in your list.").arg(where));
                 return;
             }
         Settings::Recorder n = r;
@@ -1727,7 +1699,7 @@ void MainWindow::askForDevice(const Settings::Recorder &r, const QString &proble
         }
         if (typed.isEmpty()) {
             if (!same || (now.valid() && bc::rejected(now.ep))) {
-                hint->setText(tr("Type the password, too."));
+                hint->setText(tr("Enter the password as well."));
                 return;
             }
             d->accept();
@@ -1739,6 +1711,150 @@ void MainWindow::askForDevice(const Settings::Recorder &r, const QString &proble
         note(tr("Connecting to %1…").arg(n.host));
         connectTo(n, typed, true);
         d->accept();
+    });
+    d->open();
+}
+
+QLineEdit *MainWindow::addAddress(QFormLayout *form, QDialog *d, const QString &address)
+{
+    auto *host = new QLineEdit(address);
+    host->setPlaceholderText(QStringLiteral("192.168.1.20"));
+    host->setMinimumWidth(260);
+    host->setObjectName(QStringLiteral("address"));
+    auto *search = new QPushButton(tr("Find…"));
+    search->setObjectName(QStringLiteral("find"));
+    search->setAutoDefault(false);
+    search->setToolTip(tr("Find Reolink devices on your network. Your password isn't sent"));
+    connect(search, &QPushButton::clicked, this, [this, d] { findDevices(d); });
+    auto *where = new QHBoxLayout;
+    where->addWidget(host, 1);
+    where->addWidget(search);
+    auto *addressLabel = new QLabel(tr("&Address"));
+    addressLabel->setBuddy(host);
+    form->addRow(addressLabel, where);
+    auto *found = new QListWidget;
+    found->setObjectName(QStringLiteral("found"));
+    found->setFixedHeight(120);
+    found->setAccessibleName(tr("Devices found"));
+    auto *foundText = new QLabel;
+    foundText->setObjectName(QStringLiteral("foundText"));
+    foundText->setWordWrap(true);
+    form->addRow(found);
+    form->addRow(foundText);
+    form->setRowVisible(found, false);
+    form->setRowVisible(foundText, false);
+    connect(found, &QListWidget::itemClicked, host, [host](const QListWidgetItem *i) { host->setText(i->data(Qt::UserRole).toString()); });
+    connect(found, &QListWidget::itemActivated, host, [host](const QListWidgetItem *i) { host->setText(i->data(Qt::UserRole).toString()); });
+    return host;
+}
+
+// Restarting one camera
+
+void MainWindow::restartCamera(int channel)
+{
+    const auto c = std::find_if(m_cams.cbegin(), m_cams.cend(), [channel](const Camera &x) { return x.channel == channel; });
+    const Device d = devices::of(channel);
+    if (c == m_cams.cend() || !d.valid())
+        return;
+    runAsync(this, [d, channel] { return care::passesRestartOn(d.ep, channel); }, [this, cam = *c, d](bool offered) {
+        if (!offered) {
+            restartItself(cam);
+            return;
+        }
+        auto *box = new QMessageBox(QMessageBox::Question, tr("Restart %1?").arg(cam.name), tr("%1 will be offline and won't record for a minute or two. Your other cameras aren't affected.").arg(cam.name), QMessageBox::Cancel, this);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setObjectName(QStringLiteral("restartBox"));
+        box->setTextFormat(Qt::PlainText);
+        auto *yes = box->addButton(tr("Restart"), QMessageBox::AcceptRole);
+        box->setDefaultButton(QMessageBox::Cancel);
+        connect(box, &QMessageBox::buttonClicked, this, [this, yes, cam, d](QAbstractButton *b) {
+            if (b != yes)
+                return;
+            runAsync(this, [d, ch = cam.channel] {
+                care::restartCamera(d.ep, ch);
+                return true;
+            }, [this, cam](bool) { note(tr("%1 is restarting. It should be back in a minute or two.").arg(cam.name)); }, [this](const QString &e) { note(tr("That didn't work. %1").arg(e)); });
+        });
+        box->open();
+    }, [this](const QString &e) { note(e); });
+}
+
+void MainWindow::restartItself(const Camera &c)
+{
+    const Settings::Way before = m_settings.direct.value(c.channel, {{}, QStringLiteral("admin")});
+    auto *d = new QDialog(this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setObjectName(QStringLiteral("restartDialog"));
+    d->setWindowTitle(tr("Restart %1").arg(c.name));
+    auto *form = new QFormLayout(d);
+    auto *what = new QLabel(tr("Your recorder can't restart its cameras, so ReoViewer has to contact %1 directly. Enter the camera's own address and password. The password may be different from the recorder's.\n\n%1 will be offline and won't record for a minute or two.").arg(c.name));
+    what->setTextFormat(Qt::PlainText);
+    what->setWordWrap(true);
+    what->setMinimumWidth(440);
+    what->setMinimumHeight(what->heightForWidth(440)); // a form gives a label too little otherwise
+    form->addRow(what);
+    auto *host = addAddress(form, d, before.host), *user = new QLineEdit(before.user), *password = new QLineEdit;
+    d->setProperty("which", c.name);
+    password->setEchoMode(QLineEdit::Password);
+    if (!before.host.isEmpty())
+        password->setPlaceholderText(tr("Leave empty to use the saved one"));
+    form->addRow(tr("&Username"), user);
+    form->addRow(tr("&Password"), password);
+    auto *keep = new QCheckBox(tr("Remember these (the password goes in your desktop's keyring)"));
+    keep->setChecked(true);
+    form->addRow(keep);
+    auto *hint = new QLabel;
+    hint->setObjectName(QStringLiteral("restartHint"));
+    hint->setTextFormat(Qt::PlainText);
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto *b = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    auto *go = b->addButton(tr("Restart"), QDialogButtonBox::AcceptRole);
+    go->setObjectName(QStringLiteral("restartGo"));
+    go->setAutoDefault(false);
+    form->addRow(b);
+    connect(b, &QDialogButtonBox::rejected, d, &QDialog::reject);
+    connect(b, &QDialogButtonBox::accepted, d, [=, this] {
+        const QString address = host->text().trimmed(), who = user->text().trimmed(), typed = password->text();
+        if (address.isEmpty() || who.isEmpty() || (typed.isEmpty() && (address != before.host || who != before.user))) {
+            hint->setText(tr("Enter the address, username and password."));
+            return;
+        }
+        for (const auto &r : std::as_const(m_settings.recorders))
+            if (!r.host.compare(address, Qt::CaseInsensitive) && devices::numberOf(c.channel) == r.number) {
+                hint->setText(tr("That's the recorder's address. Enter the camera's own address."));
+                return;
+            }
+        go->setEnabled(false);
+        hint->setText(tr("Contacting the camera…"));
+        runAsync(d, [=, uid = c.uid, save = keep->isChecked()] {
+            bc::Endpoint ep;
+            ep.host = address.section(u':', 0, 0);
+            if (const int port = address.section(u':', 1).toInt(); port > 0 && port < 65536)
+                ep.port = quint16(port);
+            ep.user = who;
+            QString error;
+            const auto entry = secrets::forDevice(address, who);
+            ep.password = typed.isEmpty() ? secrets::lookup(entry, &error) : typed;
+            if (ep.password.isEmpty())
+                throw bc::Error(error.isEmpty() ? QStringLiteral("No password is saved for this camera. Enter it to restart the camera.") : error);
+            if (!typed.isEmpty())
+                bc::setRejected(ep, false); // it gets one try
+            care::restartDirectly(ep, uid);
+            if (save && !typed.isEmpty() && !Settings::readOnly)
+                secrets::store(entry, QStringLiteral("ReoViewer: ") + address, typed, &error);
+            return true;
+        }, [=, this](bool) {
+            if (keep->isChecked()) {
+                m_settings.direct[c.channel] = {address, who};
+                m_settings.save();
+            }
+            note(tr("%1 is restarting. It should be back in a minute or two.").arg(c.name));
+            d->accept();
+        }, [=](const QString &e) {
+            go->setEnabled(true);
+            hint->setText(e);
+        });
     });
     d->open();
 }
@@ -1758,14 +1874,14 @@ void MainWindow::findDevices(QWidget *d)
     form->setRowVisible(list, false);
     form->setRowVisible(text, true);
     if (nets.isEmpty()) {
-        text->setText(tr("This computer is on no home network that could be searched. Type the address."));
+        text->setText(tr("ReoViewer couldn't find a home network to search. Enter the address instead."));
         return;
     }
     QStringList names;
     for (const QString &n : nets)
         names << n + QStringLiteral(".x");
     button->setEnabled(false);
-    text->setText(tr("Looking on %1…").arg(names.join(QStringLiteral(", "))));
+    text->setText(tr("Searching %1…").arg(names.join(QStringLiteral(", "))));
     QPointer<QWidget> open(d);
     auto gone = std::make_shared<std::atomic<bool>>(false);
     connect(d, &QObject::destroyed, this, [gone] { *gone = true; });
@@ -1773,12 +1889,12 @@ void MainWindow::findDevices(QWidget *d)
         button->setEnabled(true);
         list->clear();
         for (const QString &a : all) {
-            auto *i = new QListWidgetItem(known.mid(0, known.size() - 1).contains(a) ? tr("%1  (added already)").arg(a) : a, list);
+            auto *i = new QListWidgetItem(known.mid(0, known.size() - 1).contains(a) ? tr("%1  (already added)").arg(a) : a, list);
             i->setData(Qt::UserRole, a);
         }
         form->setRowVisible(list, !all.isEmpty());
-        text->setText((all.isEmpty() ? tr("No Reolink device answered on %1.") : tr("Found on %1. Click one to use its address. Cameras that hang on a recorder needn't be added.")).arg(names.join(QStringLiteral(", ")))
-                      + u' ' + tr("Is it on another network? Type how its address begins, such as 192.168.20, and press Find again."));
+        text->setText((all.isEmpty() ? tr("No Reolink devices found on %1.") : d->property("which").isValid() ? tr("Found on %1. Devices don't show their names here, but ReoViewer makes sure it's %2 before restarting it.").arg(QStringLiteral("%1"), d->property("which").toString()) : tr("Found on %1. Click one to use its address. You don't need to add cameras that are connected to a recorder.")).arg(names.join(QStringLiteral(", ")))
+                      + u' ' + tr("Not listed? If it's on another network, enter the start of its address, such as 192.168.20, and click Find again."));
     }, [=](const QString &e) {
         button->setEnabled(true);
         text->setText(e);
@@ -1790,12 +1906,12 @@ static const QString kWebOff = QStringLiteral("web access is off");
 void MainWindow::askForWeb(const Settings::Recorder &r, const QString &password)
 {
     auto *box = new QMessageBox(QMessageBox::Question, tr("Turn on web access?"),
-                                tr("%1 is there and knows your password, but its web access is off, as on most new Reolink cameras. ReoViewer needs the encrypted one (HTTPS) for the settings and the calendar.\n\nTurn it on? Nothing else changes on the device, and you can turn it off again in the Reolink app.").arg(r.host),
+                                tr("ReoViewer connected to %1, but its web access is turned off. That's normal for new Reolink cameras. ReoViewer needs encrypted web access (HTTPS) for settings and the calendar.\n\nTurn it on? Nothing else on the device changes, and you can turn it off again in the Reolink app.").arg(r.host),
                                 QMessageBox::Cancel, this);
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->setObjectName(QStringLiteral("webOff"));
     box->setTextFormat(Qt::PlainText);
-    auto *yes = box->addButton(tr("Turn on"), QMessageBox::AcceptRole);
+    auto *yes = box->addButton(tr("Turn on HTTPS"), QMessageBox::AcceptRole);
     connect(box, &QMessageBox::buttonClicked, this, [=, this](QAbstractButton *b) {
         if (b != yes) {
             askForDevice(r, {});
@@ -1863,7 +1979,7 @@ void MainWindow::connectTo(Settings::Recorder r, const QString &password, bool a
         f.cams = http.cameras();
         f.cert = http.certificate();
         if (asked && !secrets::store(r.keyringEntry(), QStringLiteral("ReoViewer: ") + r.host, ep.password, &f.warning) && f.warning.isEmpty())
-            f.warning = QStringLiteral("The password could not be saved.");
+            f.warning = QStringLiteral("Couldn't save the password.");
         return f;
     }, [=, this](const Found &f) mutable {
         if (asked ? m_links.contains(r.number) && m_links[r.number].attempt != attempt : !isCurrent(r.number, attempt)) // taken out, or changed, meanwhile
@@ -1974,7 +2090,7 @@ void MainWindow::settle(bool now)
         m_retry->start();
     if (!gone.isEmpty() && gone != m_missing) {
         m_missing = gone;
-        note(tr("%1 can't be reached. ReoViewer keeps trying.").arg(gone.join(QStringLiteral(", "))));
+        note(tr("Can't reach %1. ReoViewer will keep trying.").arg(gone.join(QStringLiteral(", "))));
     }
 }
 
@@ -2141,7 +2257,7 @@ void MainWindow::fillRecorders()
         for (const Camera &c : firstLenses(l.cams))
             online += c.online;
         row->addWidget(text(!r.name.isEmpty() ? r.name : l.model.isEmpty() ? tr("Recorder") : l.model, "name"));
-        row->addWidget(text(QStringLiteral("%1  ·  %2").arg(r.host, l.ready ? l.single ? tr("Camera on its own") : tr("%1 cameras").arg(online) : l.waiting ? tr("Connecting…") : tr("Not in reach")), "muted"), 1);
+        row->addWidget(text(QStringLiteral("%1  ·  %2").arg(r.host, l.ready ? l.single ? tr("Standalone camera") : tr("%1 cameras").arg(online) : l.waiting ? tr("Connecting…") : tr("Not reachable")), "muted"), 1);
         if (!l.ready && !l.error.isEmpty())
             w->setToolTip(l.error);
         auto *edit = new QPushButton(tr("Change…")), *gone = new QPushButton(tr("Remove…"));
@@ -2150,7 +2266,7 @@ void MainWindow::fillRecorders()
         connect(edit, &QPushButton::clicked, this, [this, r] { askForDevice(r, {}); });
         connect(gone, &QPushButton::clicked, this, [this, r, l] {
             auto *box = new QMessageBox(QMessageBox::Question, l.single ? tr("Remove this camera?") : tr("Remove this recorder?"),
-                                        (l.single ? tr("ReoViewer forgets %1. Nothing changes on the camera itself, and its password stays in your keyring.") : tr("ReoViewer forgets %1 and its cameras. Nothing changes on the recorder itself, and its password stays in your keyring.")).arg(r.host), QMessageBox::Cancel, this);
+                                        (l.single ? tr("This removes %1 from ReoViewer. Nothing changes on the camera, and its password stays in your keyring.") : tr("This removes %1 and its cameras from ReoViewer. Nothing changes on the recorder, and its password stays in your keyring.")).arg(r.host), QMessageBox::Cancel, this);
             box->setAttribute(Qt::WA_DeleteOnClose);
             box->setTextFormat(Qt::PlainText);
             auto *yes = box->addButton(tr("Remove"), QMessageBox::AcceptRole);
@@ -2175,7 +2291,7 @@ void MainWindow::fillRecorders()
 void MainWindow::openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to)
 {
     if ((m_cut->isOpen() ? m_cut->changed() : CutPage::hasSaved())
-        && QMessageBox::question(this, tr("Start a new cut?"), tr("The cut you were working on is replaced. Videos and clips you saved stay."),
+        && QMessageBox::question(this, tr("Start a new cut?"), tr("This replaces the cut you were working on. Videos and clips you've already saved aren't affected."),
                                  QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
         return;
     QList<Camera> cams;
@@ -2198,7 +2314,7 @@ void MainWindow::showCut()
     if (!leaveSettings())
         return;
     if (!m_cut->isOpen() && !m_cut->restore()) {
-        note(tr("The last cut can't be opened any more. Pick a stretch in Recordings and press Cut."));
+        note(tr("Your last cut can no longer be opened. To start a new one, select a range in Recordings and click Cut."));
         updateList();
         return;
     }
@@ -2348,8 +2464,8 @@ void MainWindow::openSave(const QList<int> &channels, const QDateTime &from, con
     d->setAttribute(Qt::WA_DeleteOnClose);
     connect(d, &SaveDialog::saved, this, [this](const QString &dir, const QString &warning) {
         if (!warning.isEmpty())
-            QMessageBox::warning(this, tr("Clip is shorter than you asked for"),
-                                 tr("The recorder sent less video than the time you picked. There may be a gap in the recording.\n\n%1").arg(warning));
+            QMessageBox::warning(this, tr("Clip shorter than selected"),
+                                 tr("The recorder sent less video than you selected. There may be a gap in the recording.\n\n%1").arg(warning));
         note(tr("Saved to %1").arg(dir), tr("Open folder"), [dir] { QDesktopServices::openUrl(QUrl::fromLocalFile(dir)); });
     });
     d->open();

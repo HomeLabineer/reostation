@@ -660,7 +660,7 @@ void MpvWidget::initializeGL()
         params[n++] = {MPV_RENDER_PARAM_X11_DISPLAY, x11};
     if (mpv_render_context_create(&m_render, m_mpv, params) < 0) {
         m_render = nullptr;
-        setMessage(tr("This computer's graphics driver can't show video"));
+        setMessage(tr("Can't display video. Check for updates to your graphics driver"));
         return;
     }
     mpv_render_context_set_update_callback(m_render, &MpvCallbacks::redraw, this);

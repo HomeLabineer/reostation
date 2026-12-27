@@ -110,7 +110,7 @@ RecorderCard::RecorderCard(int number, bool small, QWidget *parent) : QPushButto
     m_monitor = new RecorderMonitor(this);
     connect(m_monitor, &RecorderMonitor::updated, this, [this](const RecorderLoad &l) {
         if (l.cpu >= 0) {
-            m_text->setText(tr("Processor %1%").arg(l.cpu));
+            m_text->setText(tr("Processor use: %1%").arg(l.cpu));
             m_bar->setValue(l.cpu);
         }
         m_load = l;
@@ -122,7 +122,7 @@ RecorderCard::RecorderCard(int number, bool small, QWidget *parent) : QPushButto
 void RecorderCard::setName(const QString &name, bool single)
 {
     if (single) { // it doesn't say how busy it is
-        m_text->setText(tr("Camera on its own"));
+        m_text->setText(tr("Standalone camera"));
         m_bar->hide();
     }
     m_title->setText(name.isEmpty() ? tr("Not connected") : name);
@@ -191,16 +191,16 @@ RecorderPage::RecorderPage(QWidget *parent) : QWidget(parent)
     m_cpu = label(QStringLiteral("–"), "big");
     m_cpuBar = new QProgressBar;
     m_cpuBar->setTextVisible(false);
-    m_cpuBar->setAccessibleName(tr("Processor load"));
+    m_cpuBar->setAccessibleName(tr("Processor use"));
     in->addWidget(m_cpu);
     in->addWidget(m_cpuBar);
     in->addStretch();
     row->addWidget(card(&in, tr("Network")), 1);
     m_network = label(QStringLiteral("–"), "big");
     in->addWidget(m_network);
-    in->addWidget(label(tr("Sent to everyone watching"), "muted"));
+    in->addWidget(label(tr("Total data sent to viewers"), "muted"));
     in->addStretch();
-    row->addWidget(card(&in, tr("Footage goes back to")), 1);
+    row->addWidget(card(&in, tr("Oldest recording")), 1);
     m_storage = label(QStringLiteral("–"), "big");
     m_storageNote = label({}, "muted");
     in->addWidget(m_storage);
@@ -350,7 +350,7 @@ void RecorderPage::fill()
         auto *line = new QHBoxLayout;
         line->addWidget(label(m_single ? tr("Memory card") : tr("Disk %1").arg(d.number)));
         line->addStretch();
-        line->addWidget(label(m_single && !d.ok ? tr("Not in use: it has to be erased first, in the settings") : !d.ok ? tr("Not in use. Check it in the recorder's own menu.") : tr("%1, %2 free").arg(sizeText(d.totalGb), sizeText(d.freeGb)), "muted"));
+        line->addWidget(label(m_single && !d.ok ? tr("Not in use. Erase it in Settings to start using it.") : !d.ok ? tr("Not in use. Check it in the recorder's menu.") : tr("%1, %2 free").arg(sizeText(d.totalGb), sizeText(d.freeGb)), "muted"));
         m_disks->addLayout(line);
         auto *bar = new QProgressBar;
         bar->setTextVisible(false);
@@ -359,11 +359,11 @@ void RecorderPage::fill()
         m_disks->addWidget(bar);
         m_disks->addSpacing(6);
     }
-    auto *full = label(!m_single ? tr("Full disks are normal: the oldest footage makes room for new.") : m_info.disks.isEmpty() ? tr("There is no memory card in this camera, so it keeps no recordings.") : tr("A full card is normal: the oldest footage makes room for new."), "muted");
+    auto *full = label(!m_single ? tr("Full disks are normal. New recordings replace the oldest ones.") : m_info.disks.isEmpty() ? tr("This camera has no memory card, so it can't store recordings.") : tr("A full card is normal. New recordings replace the oldest ones."), "muted");
     full->setWordWrap(true);
     m_disks->addWidget(full);
     m_storage->setText(m_oldest.isValid() ? QLocale().toString(m_oldest, QStringLiteral("d MMM yyyy")) : QStringLiteral("–"));
-    m_storageNote->setText(m_oldest.isValid() ? tr("%1 days, on %2 of disks").arg(m_oldest.daysTo(QDate::currentDate())).arg(sizeText(total)) : tr("%1 of disks").arg(sizeText(total)));
+    m_storageNote->setText(m_oldest.isValid() ? tr("%1 days of recordings, %2 of storage").arg(m_oldest.daysTo(QDate::currentDate())).arg(sizeText(total)) : tr("%1 of storage").arg(sizeText(total)));
 
     clear(m_about);
     int row = 0;
@@ -376,7 +376,7 @@ void RecorderPage::fill()
     add(tr("Model"), m_info.model);
     add(tr("Firmware"), m_info.firmware);
     add(tr("Hardware"), m_info.hardware);
-    add(tr("Address"), m_ep.host);
+    add(tr("IP address"), m_ep.host);
     const qint64 off = qAbs(m_clockOff);
     add(tr("Clock"), off <= 2 ? tr("Correct") : m_clockOff > 0 ? tr("%1 s ahead of this computer").arg(off) : tr("%1 s behind this computer").arg(off));
     int online = 0;
@@ -384,11 +384,11 @@ void RecorderPage::fill()
         online += c.online;
     add(tr("Cameras"), tr("%1 of %2 online").arg(online).arg(m_cams.size()));
     if (!m_single)
-        add(tr("Memory, uptime"), tr("Reolink recorders don't share these"));
+        add(tr("Memory and uptime"), tr("Reolink recorders don't report these"));
 
     clear(m_cameras);
     int col = 0;
-    for (const QString &h : {tr("Name"), tr("Model"), tr("Clear video"), tr("Rate"), tr("Firmware")})
+    for (const QString &h : {tr("Name"), tr("Model"), tr("Clear video"), tr("Frame rate and bitrate"), tr("Firmware")})
         m_cameras->addWidget(label(h, "section"), 0, col++);
     row = 1;
     for (const Camera &c : m_cams) {

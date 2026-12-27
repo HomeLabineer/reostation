@@ -38,6 +38,10 @@ struct Settings {
     bool light = true, siren = true, lightPin = false, sirenPin = false;
     bool allLights = true, allSirens = true, allLightsPin = false, allSirensPin = false; // the ones for all cameras
     QSet<int> noLight, noSiren; // cameras that those leave out
+    struct Way {
+        QString host, user;
+    };
+    QHash<int, Way> direct; // cameras on a recorder that were asked something by their own address; see MainWindow::restartCamera
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
     static Settings load();

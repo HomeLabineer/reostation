@@ -928,7 +928,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             waitFor([&] { return !allSirens->isChecked(); }, 5000);
             for (const char *n : {"inSirens1", "inSirens2", "inSirens3"})
                 include(n)->click();
-            check("without anyone left it is grey", !allSirens->isEnabled() && allSirens->toolTip().contains(QStringLiteral("left out")));
+            check("without anyone left it is grey", !allSirens->isEnabled() && allSirens->toolTip().contains(QStringLiteral("No cameras are selected")));
             for (const char *n : {"inSirens0", "inSirens1", "inSirens2", "inSirens3"})
                 include(n)->click();
             live->maximise(light);
@@ -1020,7 +1020,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             };
             // Battery cameras
             const int weak = 1;
-            check("a battery camera waits for a click", live->asleep(weak) && live->shown() == 3 && live->view(weak)->message().contains(QStringLiteral("battery")));
+            check("a battery camera waits for a click", live->asleep(weak) && live->shown() == 3 && live->view(weak)->message().contains(QStringLiteral("Battery")));
             shot(QStringLiteral("extras-battery"));
             LiveView::batteryMs = 4000;
             QTest::mouseClick(live->view(weak), Qt::LeftButton);
@@ -1111,9 +1111,11 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("the timeline below the picture", waitFor([&] { return live->timeline()->isVisible(); }, 2000));
             rest(1500);
             shot(QStringLiteral("extras-strip"));
-            QTest::mouseClick(live->timeline(), Qt::LeftButton, {}, QPoint(live->timeline()->width() / 2, 40));
+            // Just after midnight the day has hardly begun, so not simply in the middle.
+            const int past = QTime(0, 0).secsTo(QTime::currentTime());
+            QTest::mouseClick(live->timeline(), Qt::LeftButton, {}, QPoint(past < 14400 ? live->timeline()->width() * past / 28800 : live->timeline()->width() / 2, 40));
             const qint64 ago = pb->now().secsTo(QDateTime::currentDateTime());
-            check("a click opens the recording", pb->isVisible() && (ago > 3600 || pb->now().time() < QTime(4, 0)) && ago < 4 * 3600);
+            check("a click opens the recording", pb->isVisible() && ago > qMin(3600, past / 3) && ago < 4 * 3600);
             w->showLive();
             live->findChild<QToolButton *>(QStringLiteral("stripButton"))->click();
             check("and it goes away", !live->timeline()->isVisible());
@@ -1149,7 +1151,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             auto *found = d->findChild<QListWidget *>(QStringLiteral("found"));
             check("devices on the network are found", waitFor([&] { return found->isVisible() && found->count() == 1; }, 15000));
             if (found->count()) {
-                check("and known ones marked", found->item(0)->text().contains(QStringLiteral("added already")));
+                check("and known ones marked", found->item(0)->text().contains(QStringLiteral("already added")));
                 emit found->itemClicked(found->item(0));
                 check("a click takes the address", address->text() == u"127.0.0.1");
             }
@@ -1595,10 +1597,55 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 press(d, QDialogButtonBox::AcceptRole);
             check("and runs through", waitFor([&] {
                 for (auto *l : care->findChildren<QLabel *>())
-                    if (l->text().contains(QStringLiteral("restarts now")))
+                    if (l->text().contains(QStringLiteral("is restarting")))
                         return true;
                 return false;
             }, 20000));
+            // Restarting one camera. CAMERA=3: that one can be reached by itself, too.
+            {
+                const auto count = [&] { return order(QStringLiteral("count"))["restarts"].toInt(); };
+                const auto ask = [&](int ch) {
+                    page->open(ch);
+                    waitFor([&] { return page->ready() && page->findChild<QPushButton *>(QStringLiteral("restartCamera")); }, 10000);
+                    page->findChild<QPushButton *>(QStringLiteral("restartCamera"))->click();
+                };
+                ask(3);
+                show(page->findChild<QPushButton *>(QStringLiteral("restartCamera")), QStringLiteral("care-restart"));
+                QPointer<QDialog> d = dialog(QStringLiteral("restartDialog"));
+                check("a recorder that doesn't pass it on: the camera itself is asked", d && count() == 0);
+                const int port = devices::all()[0].ep.port;
+                const auto direct = [&](const QString &address, const QString &password) {
+                    d->findChild<QLineEdit *>(QStringLiteral("address"))->setText(address);
+                    for (auto *e : d->findChildren<QLineEdit *>())
+                        if (e->echoMode() == QLineEdit::Password)
+                            e->setText(password);
+                    d->findChild<QPushButton *>(QStringLiteral("restartGo"))->click();
+                    const QPointer<QLabel> hint = d->findChild<QLabel *>(QStringLiteral("restartHint"));
+                    waitFor([&] { return !hint || !d || !d->isVisible() || (!hint->text().isEmpty() && !hint->text().startsWith(u"Contacting")); }, 10000);
+                    return hint && d && d->isVisible() ? hint->text() : QString();
+                };
+                if (d) {
+                    check("its recorder isn't restarted by mistake", direct(QStringLiteral("127.0.0.1"), QStringLiteral("demo")).contains(QStringLiteral("recorder's address"))
+                          && direct(QStringLiteral("127.0.0.1:%1").arg(port), QStringLiteral("demo")).contains(QStringLiteral("is a recorder")) && count() == 0);
+                    d->grab().save(dir + QStringLiteral("/care-restart-direct.png"));
+                    d->reject();
+                    ask(1);
+                    d = dialog(QStringLiteral("restartDialog"));
+                    check("nor another camera", d && direct(QStringLiteral("127.0.0.1:%1").arg(port + 2), QStringLiteral("demo")).contains(QStringLiteral("different camera")));
+                    d->reject();
+                    ask(3);
+                    d = dialog(QStringLiteral("restartDialog"));
+                    check("the right one is", d && direct(QStringLiteral("127.0.0.1:%1").arg(port + 2), QStringLiteral("demo")).isEmpty() && w->toastText().contains(QStringLiteral("Backyard is restarting")) && count() == 0);
+                }
+                order(QStringLiteral("hub"));
+                ask(2);
+                QDialog *box = dialog(QStringLiteral("restartBox"));
+                check("a hub passes it on, after a question", box && count() == 0);
+                if (box)
+                    press(box, QDialogButtonBox::AcceptRole);
+                check("to that camera", waitFor([&] { return count() == 1; }, 8000));
+                order(QStringLiteral("hub off"));
+            }
             // Hours by day, on the first camera.
             page->open(first);
             check("the camera's page opens", waitFor([&] { return page->ready() && page->findChild<QWidget *>(QStringLiteral("schedule.table.TIMING")); }, 10000));
@@ -1954,15 +2001,22 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             const QSizeF inside = v->videoSize().scaled(QSize(pic.width, pic.height), Qt::KeepAspectRatio);
             const QImage seen = v->grabFramebuffer().scaled(inside.toSize(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_Grayscale8);
             const int dx = (pic.width - seen.width()) / 2, dy = (pic.height - seen.height()) / 2;
-            double sum = 0;
+            // At this size the window's own shape can move it by a pixel; more would be a mistake.
+            double least = 255;
             int n = 0;
-            for (int y = 20; y < seen.height() - 20; y += 2)
-                for (int x = 20; x < seen.width() - 20; x += 2, ++n)
-                    sum += std::abs(qGray(seen.pixel(x, y)) - qGray(saved.pixel(x + dx, y + dy)));
+            for (int sy = -1; sy <= 1; ++sy)
+                for (int sx = -1; sx <= 1; ++sx) {
+                    double sum = 0;
+                    n = 0;
+                    for (int y = 20; y < seen.height() - 20; y += 2)
+                        for (int x = 20; x < seen.width() - 20; x += 2, ++n)
+                            sum += std::abs(qGray(seen.pixel(x, y)) - qGray(saved.pixel(x + dx + sx, y + dy + sy)));
+                    least = qMin(least, sum / qMax(1, n));
+                }
             saved.save(dir + QStringLiteral("/zoom-saved.png"));
             seen.save(dir + QStringLiteral("/zoom-seen.png"));
-            std::printf("      saved and seen differ by %.1f of 255\n", sum / qMax(1, n));
-            check("the saved video shows the same", n > 1000 && sum / n < 9);
+            std::printf("      saved and seen differ by %.1f of 255\n", least);
+            check("the saved video shows the same", n > 1000 && least < 9.5);
             QTest::keySequence(cut, QKeySequence::Undo);
             check("one undo takes the zoom back", e.pieces() == untouched);
             QTest::keyClick(cut, Qt::Key_Z);

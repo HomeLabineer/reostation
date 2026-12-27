@@ -208,8 +208,7 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(20, 18, 20, 18);
     box->setSpacing(12);
-    auto *intro = new QLabel(tr("This goes with a bug report and helps to find what is wrong. Names of cameras and recorders, addresses, serial numbers and passwords are left out. "
-                                "Nothing is sent by itself: read it, change or delete what you like, and paste it into the form on GitHub, where everyone can see it."));
+    auto *intro = new QLabel(tr("Include this with a bug report to help track down the problem. It leaves out camera and recorder names, addresses, serial numbers and passwords. Nothing is sent automatically. Review it, edit or delete anything you like, then paste it into the form on GitHub, where anyone can see it."));
     intro->setWordWrap(true);
     box->addWidget(intro);
     m_text = new QPlainTextEdit;
@@ -217,7 +216,7 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
     m_text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     m_text->setLineWrapMode(QPlainTextEdit::NoWrap);
     box->addWidget(m_text, 1);
-    m_log = new QCheckBox(tr("With what went wrong lately"));
+    m_log = new QCheckBox(tr("Include recent errors"));
     m_log->setChecked(true);
     connect(m_log, &QCheckBox::toggled, this, &ReportDialog::fill);
     m_status = new QLabel;
@@ -242,7 +241,7 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
     });
     connect(m_open, &QPushButton::clicked, this, [this] {
         QGuiApplication::clipboard()->setText(text());
-        m_status->setText(tr("Copied. Paste it into the form"));
+        m_status->setText(tr("Report copied. Paste it into the form on GitHub"));
         QDesktopServices::openUrl(QUrl(QString::fromLatin1(diagnostics::kIssues))); // the text itself stays out of the address
     });
     connect(save, &QPushButton::clicked, this, [this] {
@@ -251,13 +250,13 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
             return;
         QFile f(path);
         const QByteArray t = text().toUtf8();
-        m_status->setText(f.open(QIODevice::WriteOnly) && f.write(t) == t.size() ? tr("Saved") : tr("Could not write %1").arg(path));
+        m_status->setText(f.open(QIODevice::WriteOnly) && f.write(t) == t.size() ? tr("Saved") : tr("Couldn't save %1. Check your free disk space and folder permissions.").arg(path));
     });
     box->addWidget(buttons);
     m_system = diagnostics::system();
     m_devices = QStringLiteral("asking…\n");
     fill();
-    m_status->setText(tr("Asking the recorder…"));
+    m_status->setText(tr("Loading from the recorder…"));
     for (QPushButton *b : {m_copy, m_open, save})
         b->setEnabled(false);
     runAsync(this, [s] { return diagnostics::devices(s); }, [this, save](const QString &t) {

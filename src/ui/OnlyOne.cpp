@@ -44,3 +44,15 @@ bool OnlyOne::claim(const QString &name, const std::function<void(const QByteArr
     removeServer(name); // left behind by a crash; a living one would have answered
     return listen(name);
 }
+
+void OnlyOne::release()
+{
+    disconnect(this, &QLocalServer::newConnection, this, nullptr);
+    close();
+    const auto waiting = findChildren<QLocalSocket *>();
+    for (QLocalSocket *s : waiting) { // unanswered, so the other one opens a window itself
+        s->disconnect();
+        s->abort();
+        s->deleteLater();
+    }
+}

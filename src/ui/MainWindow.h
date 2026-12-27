@@ -12,6 +12,8 @@ class AboutPage;
 class CameraList;
 class CameraWindow;
 class QImage;
+class QFormLayout;
+class QLineEdit;
 class CutPage;
 class DoorWatch;
 class AlertSettings;
@@ -140,7 +142,11 @@ private:
     // About something a camera has seen just now: a click shows it live, or once it is over, its recording.
     void notifySeen(int key, int channel, int kinds, const QString &title, const QString &text, const QString &live, int fresh, int milliseconds, const std::function<void()> &run);
     void send(int key, const QImage &picture);
+    // The line for an address, with a button that looks for devices, and what it found.
+    QLineEdit *addAddress(QFormLayout *form, QDialog *dialog, const QString &host);
     void findDevices(QWidget *dialog);
+    void restartCamera(int channel);
+    void restartItself(const Camera &c);
     QString cameraName(int channel) const;
 
 private slots:
