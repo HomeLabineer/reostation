@@ -154,6 +154,7 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     if (mode == Mode::Live) {
         set("profile", "low-latency");
         set("aid", "no");
+        set("keep-open-pause", "no"); // or a camera that comes back after a cut would show one picture and stand still
         set("cache", "no");
         set("demuxer-lavf-o-append", "fflags=nobuffer");
     } else if (mode == Mode::File) {
