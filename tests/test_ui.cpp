@@ -9,6 +9,8 @@
 #include "EventList.h"
 #include "EventStore.h"
 #include "RecentAlerts.h"
+#include "CameraPick.h"
+#include <QMenu>
 #include "LayoutEditor.h"
 #include "DayCalendar.h"
 #include "PinLock.h"
@@ -699,7 +701,11 @@ private slots:
         QVERIFY(!s.recent && s.recentKinds == recent::Usual && s.eventCameras.isEmpty());
         s.recent = true;
         s.recentKinds = Detection::Animal | Detection::Motion;
+        QVERIFY(s.recentOnScreen && s.recentCameras.isEmpty());
+        s.recentOnScreen = false;
+        s.recentCameras = {2, 1003};
         s.save();
+        QVERIFY(!Settings::load().recentOnScreen && Settings::load().recentCameras == s.recentCameras);
         QVERIFY(Settings::load().recent && Settings::load().recentKinds == s.recentKinds);
 
         EventStore store;
@@ -707,11 +713,11 @@ private slots:
         QSignalSpy changed(&side, &RecentAlerts::buttonsChanged);
         side.setButtons(s.recentKinds);
         QVERIFY(changed.isEmpty());
-        for (auto *b : side.findChildren<QToolButton *>())
-            if (b->property("kind").isValid()) {
-                QCOMPARE(b->isChecked(), bool(s.recentKinds & b->property("kind").toInt()));
-                if (b->property("kind").toInt() == Detection::Person)
-                    b->click();
+        for (auto *a : side.findChild<QMenu *>(QStringLiteral("recentCameras"))->actions())
+            if (const int kind = a->data().toInt() - CameraPick::Kinds; kind > 0) {
+                QCOMPARE(a->isChecked(), bool(s.recentKinds & kind));
+                if (kind == Detection::Person)
+                    a->trigger();
             }
         QCOMPARE(changed, (QList<QVariantList>{{Detection::Animal | Detection::Motion | Detection::Person}}));
         // Nothing is asked for without a device, or for cameras that sleep.
@@ -722,6 +728,35 @@ private slots:
         side.setActive(true);
         QTest::qWait(400);
         QVERIFY(side.asked() == 0 && side.stateText().startsWith("Battery cameras"));
+    }
+    void camerasArePicked()
+    {
+        QList<Camera> cams;
+        for (int ch : {0, 1, 2}) {
+            Camera c;
+            c.channel = ch;
+            c.name = QStringLiteral("Camera %1").arg(ch);
+            c.online = true;
+            cams << c;
+        }
+        using P = CameraPick;
+        QCOMPARE(P::known({0, 7}, cams), QSet<int>({0})); // 7 isn't there right now
+        QVERIFY(P::known({7}, cams).isEmpty() && P::known({0, 1, 2}, cams).isEmpty());
+        QCOMPARE(P::toggled({}, cams, 1), QSet<int>({1}));
+        QCOMPARE(P::toggled({0, 7}, cams, 1), QSet<int>({0, 1, 7})); // and it isn't forgotten
+        QVERIFY(P::toggled({1}, cams, 1).isEmpty() && P::toggled({0, 1}, cams, 2).isEmpty()); // none and all are the same
+        P pick(QStringLiteral("x"));
+        pick.offerOnScreen();
+        QSignalSpy chosen(&pick, &P::chosen);
+        pick.fill(cams, {{4, QStringLiteral("Front & side"), {0, 1}}}, {0, 1}, true);
+        QCOMPARE(pick.text(), QString("Cameras on screen  ▾"));
+        const auto entry = [&](int what) { for (auto *a : pick.menu()->actions()) if (!a->isSeparator() && a->data().toInt() == what) return a; return (QAction *)nullptr; };
+        entry(2)->trigger();
+        QCOMPARE(chosen.takeFirst().first().value<QSet<int>>(), QSet<int>({2})); // begins anew
+        pick.fill(cams, {{4, QStringLiteral("Front & side"), {0, 1}}}, {0, 1});
+        QVERIFY(pick.text().startsWith("Front && side") && entry(-14)->isChecked() && entry(0)->isChecked() && !entry(2)->isChecked());
+        entry(2)->trigger();
+        QVERIFY(chosen.takeFirst().first().value<QSet<int>>().isEmpty()); // that's all of them
     }
     void eventPicturesAreKept()
     {

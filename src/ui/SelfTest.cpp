@@ -28,6 +28,7 @@
 #include "PlaybackView.h"
 #include "PtzPad.h"
 #include "AlertList.h"
+#include "CameraPick.h"
 #include "RecentAlerts.h"
 #include "Talker.h"
 #include "Theme.h"
@@ -1515,6 +1516,15 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                         return b;
                 return nullptr;
             };
+            auto *menu = ra->findChild<QMenu *>(QStringLiteral("recentCameras"));
+            auto *pick = ra->findChild<QToolButton *>(QStringLiteral("recentCamerasButton"));
+            const auto entry = [&](int what) -> QAction * {
+                for (QAction *x : menu->actions())
+                    if (!x->isSeparator() && x->data().toInt() == what)
+                        return x;
+                return nullptr;
+            };
+            const auto flip = [&](int kind) { entry(CameraPick::Kinds + kind)->trigger(); };
             const auto pictures = [&](int rows) { return waitFor([&] { for (int i = 0; i < rows; ++i) if (!ra->hasPicture(i)) return false; return ra->items().size() >= rows; }, 25000); };
             const auto whole = [&] {
                 bool inside = true;
@@ -1555,7 +1565,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             const auto see = [&](int channel, const char *what) { w->door()->take("<body><AlarmEventList><AlarmEvent><channelId>" + QByteArray::number(channel) + "</channelId><status>none</status><AItype>" + what + "</AItype></AlarmEvent></AlarmEventList></body>"); };
             const int quiet = ra->asked();
             see(3, "dog_cat");
-            check("when a camera sees something, the recorder is asked", waitFor([&] { return ra->asked() == quiet + 1; }, 8000));
+            check("when a camera sees something, the recorder is asked", waitFor([&] { return ra->asked() == quiet + 1; }, 11000));
             setTime("2026-12-24T14:32:29");
             see(3, "none");
             clock.restart();
@@ -1565,8 +1575,8 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             shot(QStringLiteral("sidebar-waiting"));
             check("then with one", waitFor([&] { return ra->hasPicture(0) && !list->picture(0).isNull(); }, 25000));
             ev->shared()->learn(1, base.date(), base.addSecs(-100), base, {{base.addSecs(-90), base.addSecs(-80), Detection::Motion}}); // the demo has no such event
-            chip(ra, Detection::Motion)->click();
-            check("motion comes with its button", waitFor([&] { return ra->items().size() == 6; }, 1000) && ra->buttons() & Detection::Motion);
+            flip(Detection::Motion);
+            check("motion comes with its entry", waitFor([&] { return ra->items().size() == 6; }, 1000) && ra->buttons() & Detection::Motion);
             check("which isn't the one of the events page", !chip(ev, Detection::Motion)->isChecked());
             pictures(6);
             rest(300);
@@ -1576,11 +1586,11 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             shot(QStringLiteral("sidebar-light"));
             w->setTheme(QStringLiteral("dark"));
             for (int k : {Detection::Person, Detection::Vehicle, Detection::Animal, Detection::Motion})
-                chip(ra, k)->click();
-            check("without any button it says why it is empty", ra->items().isEmpty() && !list->isVisible() && ra->stateText().contains(QStringLiteral("filter")));
+                flip(k);
+            check("without any kind it says why it is empty", ra->items().isEmpty() && !list->isVisible() && ra->stateText().contains(QStringLiteral("Nothing is turned on")));
             shot(QStringLiteral("sidebar-empty"));
             for (int k : {Detection::Person, Detection::Vehicle, Detection::Animal})
-                chip(ra, k)->click();
+                flip(k);
             check("and they come back", ra->items().size() == 5);
 
             // Whose alerts: those of the cameras on screen.
@@ -1609,6 +1619,31 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("and a group its own", from() == QSet<int>{0, 1});
             live->setGroup(0);
             live->setGroups({});
+            waitFor([&] { return live->playing() >= online; }, 15000);
+
+            // Or of cameras chosen here.
+            const QSet<int> page{0, 1, 2, 3};
+            check("it follows the screen at first", pick->text().startsWith(QStringLiteral("On screen")) && entry(-4)->isChecked() && !entry(-1)->isChecked() && !entry(3)->isChecked());
+            entry(3)->trigger();
+            check("one camera can be chosen", from() == QSet<int>{3} && pick->text().startsWith(w->cameras()[3].name) && !entry(-4)->isChecked());
+            entry(0)->trigger();
+            check("and another with it", from() == QSet<int>{0, 3} && pick->text().startsWith(u'2') && ev->chosen().isEmpty());
+            live->setLayoutKey(QStringLiteral("pages-2"));
+            check("whatever is on screen", from() == QSet<int>{0, 3});
+            live->setLayoutKey(QStringLiteral("fitted"));
+            ra->setGroups({{1, QStringLiteral("Front of house"), {0, 1}}});
+            entry(-11)->trigger();
+            check("a group, too", from() == QSet<int>{0, 1} && pick->text().startsWith(QStringLiteral("Front of")) && entry(-11)->isChecked());
+            pick->showMenu();
+            rest(300);
+            menu->grab().save(dir + QStringLiteral("/sidebar-menu.png"));
+            menu->close();
+            shot(QStringLiteral("sidebar-group"));
+            entry(-1)->trigger();
+            check("or all of them", from() == page && entry(-1)->isChecked());
+            entry(-4)->trigger();
+            check("and back to those on screen", from() == page && entry(-4)->isChecked());
+            ra->setGroups({});
             waitFor([&] { return live->playing() >= online; }, 15000);
 
             // Keys

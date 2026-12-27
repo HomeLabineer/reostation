@@ -517,11 +517,19 @@ MainWindow::MainWindow()
     m_live->addTool(m_recentOn);
     m_recent = new RecentAlerts(m_events->shared());
     m_recent->setButtons(m_settings.recentKinds);
+    m_recent->choose(m_settings.recentOnScreen, m_settings.recentCameras);
     m_live->setBeside(m_recent);
     m_recent->loading = [this] { return m_live->playing() < m_live->shown(); };
     m_recent->talking = [this] { return m_live->talker()->state() != Talker::State::Quiet; };
     m_recent->awake = [this](int channel) { return m_live->showsNow(channel) && !m_live->asleep(channel); };
     connect(m_live, &LiveView::aroundChanged, this, &MainWindow::feedRecent);
+    connect(m_recent, &RecentAlerts::choiceChanged, this, [this](bool onScreen, const QSet<int> &channels) {
+        m_settings.recentOnScreen = onScreen;
+        m_settings.recentCameras = channels;
+        m_settings.save();
+    });
+    connect(m_recent, &RecentAlerts::groupWanted, this, &MainWindow::saveGroup);
+    connect(m_recent, &RecentAlerts::groupsWanted, this, &MainWindow::editGroups);
     connect(m_recent, &RecentAlerts::closed, this, [this] { setRecent(false); });
     connect(m_recent, &RecentAlerts::buttonsChanged, this, [this](int kinds) {
         m_settings.recentKinds = kinds;
@@ -2481,6 +2489,7 @@ void MainWindow::setGroups(const QList<CameraGroup> &all)
     m_settings.groups = all;
     m_live->setGroups(all);
     m_events->setGroups(all);
+    m_recent->setGroups(all);
 }
 
 void MainWindow::saveGroup(const QSet<int> &cameras, const QString &name)

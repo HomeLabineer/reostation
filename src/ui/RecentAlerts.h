@@ -4,6 +4,7 @@
 // goes into the store of the events page, and the other way round, so nothing is asked for twice.
 #pragma once
 #include "Alerts.h"
+#include "Groups.h"
 #include "EventList.h"
 #include "EventStore.h"
 #include <QDate>
@@ -15,6 +16,7 @@
 #include <optional>
 
 class AlertList;
+class CameraPick;
 class EventJob;
 class QLabel;
 class QTimer;
@@ -47,7 +49,10 @@ public:
     ~RecentAlerts() override;
     void setCameras(const QList<Camera> &cams); // after the store was opened for them
     void setOnline(int channel, bool on);
-    void follow(const QSet<int> &channels); // whose alerts to show: the cameras on screen
+    void follow(const QSet<int> &channels); // the cameras on screen
+    void setGroups(const QList<CameraGroup> &all);
+    // Whose alerts to show: those of the cameras on screen, or of these; none means all.
+    void choose(bool onScreen, const QSet<int> &channels);
     void setActive(bool on); // nothing is asked for while it isn't
     void setButtons(int kinds);
     int buttons() const { return m_buttons; }
@@ -66,6 +71,9 @@ public:
 signals:
     void picked(const EventList::Item &event);
     void buttonsChanged(int kinds);
+    void choiceChanged(bool onScreen, const QSet<int> &channels); // by hand
+    void groupWanted(const QSet<int> &cameras, const QString &name);
+    void groupsWanted();
     void closed();
 
 private:
@@ -88,13 +96,16 @@ private:
     void getPicture(const EventList::Item &i);
     void hint(int channel, int ms, int looks);
     void cancel();
+    void gather(); // whose alerts are wanted now
     void fill();
     void tell();
 
     EventStore *m_store;
     QList<Camera> m_cams; // all of them
-    QList<Camera> m_on;   // those on screen
-    QSet<int> m_channels;
+    QList<Camera> m_on;   // those whose alerts are shown
+    QSet<int> m_screen, m_chosen;
+    bool m_onScreen = true;
+    QList<CameraGroup> m_groups;
     QList<EventList::Item> m_items;
     int m_buttons = recent::Usual;
     bool m_active = false;
@@ -112,7 +123,7 @@ private:
     QSet<QDate> m_days; // whose pictures on disk are known
     int m_asked = 0, m_ticks = 0;
     QTimer *m_tick, *m_soon;
-    QList<QToolButton *> m_kinds;
+    CameraPick *m_pick;
     QLabel *m_state;
     AlertList *m_list;
 };

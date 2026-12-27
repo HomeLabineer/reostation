@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "EventsPage.h"
+#include "CameraPick.h"
 #include "DayCalendar.h"
 #include "Async.h"
 #include "Devices.h"
@@ -69,25 +70,6 @@ private:
     double m_at = 0, m_from = 0, m_to = 1;
 };
 
-// A menu of check boxes that stays open while they are clicked.
-class Checklist : public QMenu
-{
-public:
-    using QMenu::QMenu;
-
-protected:
-    void mouseReleaseEvent(QMouseEvent *e) override
-    {
-        QAction *a = actionAt(e->position().toPoint());
-        a && a->isCheckable() && a->isEnabled() ? a->trigger() : QMenu::mouseReleaseEvent(e);
-    }
-    void keyPressEvent(QKeyEvent *e) override
-    {
-        QAction *a = activeAction();
-        a && a->isCheckable() && (e->key() == Qt::Key_Space || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) ? a->trigger() : QMenu::keyPressEvent(e);
-    }
-};
-
 EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus);
@@ -133,16 +115,13 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     bar->addWidget(m_dayButton);
     m_later = button(QStringLiteral("next"), tr("Next day"), [this] { setDay(m_day.addDays(1)); });
     bar->addWidget(m_later);
-    m_cameraMenu = new Checklist(this);
-    m_cameraMenu->setObjectName(QStringLiteral("eventCameras"));
-    m_cameraButton = new QToolButton;
-    m_cameraButton->setObjectName(QStringLiteral("eventCamerasButton"));
-    m_cameraButton->setIcon(theme::icon(QStringLiteral("camera")));
-    m_cameraButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    m_cameraButton->setPopupMode(QToolButton::InstantPopup);
-    m_cameraButton->setMenu(m_cameraMenu);
-    m_cameraButton->setFocusPolicy(Qt::TabFocus);
-    m_cameraButton->setProperty("chip", true);
+    m_cameraButton = new CameraPick(QStringLiteral("eventCameras"));
+    connect(m_cameraButton, &CameraPick::chosen, this, [this](const QSet<int> &some) {
+        choose(some);
+        emit chosenByHand(some);
+    });
+    connect(m_cameraButton, &CameraPick::groupWanted, this, &EventsPage::groupWanted);
+    connect(m_cameraButton, &CameraPick::groupsWanted, this, &EventsPage::groupsWanted);
     bar->addWidget(m_cameraButton);
     const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")},
                                              {Detection::Visitor, tr("Doorbell")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, lines and zones")}};
@@ -453,14 +432,7 @@ void EventsPage::nameDay()
     m_later->setEnabled(m_day < m_today);
 }
 
-QSet<int> EventsPage::chosen() const
-{
-    QSet<int> out;
-    for (const Camera &c : m_cams)
-        if (m_chosen.contains(c.channel))
-            out << c.channel;
-    return out.size() == m_cams.size() ? QSet<int>() : out;
-}
+QSet<int> EventsPage::chosen() const { return CameraPick::known(m_chosen, m_cams); }
 
 bool EventsPage::shows(int channel) const
 {
@@ -526,105 +498,11 @@ void EventsPage::markDays()
 
 void EventsPage::toggleCamera(int channel)
 {
-    auto some = chosen().isEmpty() ? QSet<int>() : m_chosen; // with those of a recorder that is off just now
-    if (!some.remove(channel))
-        some << channel;
-    choose(some);
-    emit chosenByHand(chosen().isEmpty() ? QSet<int>() : m_chosen);
+    choose(CameraPick::toggled(m_chosen, m_cams, channel));
+    emit chosenByHand(m_chosen);
 }
 
-void EventsPage::fillCameras()
-{
-    const auto some = chosen();
-    QStringList names;
-    for (const Camera &c : std::as_const(m_cams))
-        if (some.contains(c.channel))
-            names << c.name;
-    const CameraGroup *group = nullptr;
-    for (const CameraGroup &g : std::as_const(m_groups))
-        if (!group && !some.isEmpty() && thereOf(g) == some)
-            group = &g;
-    const QString what = group ? fontMetrics().elidedText(group->name, Qt::ElideRight, 150) : names.isEmpty() ? tr("All cameras") : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
-    m_cameraButton->setText(QString(what).replace(u'&', QStringLiteral("&&")) + QStringLiteral("  ▾"));
-    const QString tip = names.size() > 1 ? tr("Events from: %1").arg(names.join(QStringLiteral(", "))) : tr("Choose which cameras to show events from");
-    m_cameraButton->setToolTip(theme::tip(tip));
-    m_cameraButton->setAccessibleName(QStringLiteral("%1. %2").arg(what, tip));
-    // The menu can be open while this runs, so its entries stay unless the cameras are others now.
-    enum { Everyone = -1, SaveGroup = -2, EditGroups = -3, Groups = -10 }; // groups count down from there; a line is 0 with a separator
-    QList<int> now{Everyone};
-    for (const CameraGroup &g : std::as_const(m_groups))
-        now << Groups - g.id;
-    const qsizetype cameras = now.size();
-    for (const Camera &c : std::as_const(m_cams))
-        now << c.channel;
-    const qsizetype tools = now.size();
-    now << SaveGroup;
-    if (!m_groups.isEmpty())
-        now << EditGroups;
-    QList<int> before;
-    for (const QAction *a : m_cameraMenu->actions())
-        if (!a->isSeparator())
-            before << a->data().toInt();
-    if (now != before) {
-        m_cameraMenu->clear();
-        for (qsizetype i = 0; i < now.size(); ++i) {
-            if (i == 1 || i == cameras || i == tools)
-                m_cameraMenu->addSeparator(); // two in a row look like one
-            const int what = now[i];
-            auto *a = m_cameraMenu->addAction(QString());
-            a->setCheckable(what >= 0 || what == Everyone || what <= Groups);
-            a->setData(what);
-            connect(a, &QAction::triggered, this, [this, what] {
-                if (what >= 0) {
-                    toggleCamera(what);
-                } else if (what == Everyone) {
-                    choose({});
-                    emit chosenByHand({});
-                } else if (what == SaveGroup) {
-                    emit groupWanted(m_chosen, groups::named(m_groups, m_picked) ? m_picked : QString());
-                } else if (what == EditGroups) {
-                    emit groupsWanted();
-                } else if (const CameraGroup *g = groups::find(m_groups, Groups - what)) {
-                    m_picked = g->name;
-                    const auto its = g->cameras; // choosing may change the list
-                    choose(its);
-                    emit chosenByHand(its);
-                }
-            });
-        }
-    }
-    for (QAction *a : m_cameraMenu->actions()) {
-        if (a->isSeparator())
-            continue;
-        const int what = a->data().toInt();
-        if (what == Everyone) {
-            a->setText(tr("All cameras"));
-            a->setChecked(some.isEmpty());
-        } else if (what == SaveGroup) {
-            a->setText(tr("Save as group…"));
-            a->setEnabled(!some.isEmpty());
-            a->setToolTip(tr("Choose some of the cameras first"));
-        } else if (what == EditGroups) {
-            a->setText(tr("Edit groups…"));
-        } else if (what <= Groups) {
-            const CameraGroup *g = groups::find(m_groups, Groups - what);
-            a->setText(QString(g->name).replace(u'&', QStringLiteral("&&")));
-            a->setChecked(group && group->id == g->id);
-            a->setEnabled(!groups::there(*g, m_cams).isEmpty());
-        } else {
-            a->setChecked(some.contains(what));
-            for (const Camera &c : std::as_const(m_cams))
-                if (c.channel == what)
-                    a->setText(QString(c.online ? c.name : tr("%1 (offline)").arg(c.name)).replace(u'&', QStringLiteral("&&")));
-        }
-    }
-}
-
-QSet<int> EventsPage::thereOf(const CameraGroup &g) const
-{
-    const auto out = groups::there(g, m_cams);
-    return out.size() == m_cams.size() ? QSet<int>() : out;
-}
+void EventsPage::fillCameras() { m_cameraButton->fill(m_cams, m_groups, m_chosen); }
 
 void EventsPage::setGroups(const QList<CameraGroup> &all)
 {

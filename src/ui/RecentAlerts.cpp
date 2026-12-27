@@ -3,6 +3,7 @@
 #include "RecentAlerts.h"
 #include "AlertList.h"
 #include "Async.h"
+#include "CameraPick.h"
 #include "Devices.h"
 #include "EventWork.h"
 #include "Theme.h"
@@ -85,6 +86,7 @@ int pause(int failures) { return std::min(600, 15 << std::clamp(failures - 1, 0,
 RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent), m_store(store)
 {
     setObjectName(QStringLiteral("recentAlerts"));
+    setAccessibleName(tr("Recent alerts"));
     setAttribute(Qt::WA_StyledBackground);
     setFixedWidth(Width);
     m_time.start();
@@ -93,10 +95,28 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent),
     all->setContentsMargins(10, 8, 1, 6); // the scroll bar has the room on the right
     all->setSpacing(8);
     auto *head = new QHBoxLayout;
-    head->setContentsMargins(2, 0, 8, 0);
-    auto *title = new QLabel(tr("Recent alerts"));
-    title->setObjectName(QStringLiteral("title"));
-    head->addWidget(title, 1);
+    head->setContentsMargins(0, 0, 6, 0);
+    head->setSpacing(2);
+    m_pick = new CameraPick(QStringLiteral("recentCameras"));
+    m_pick->offerKinds({{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}});
+    m_pick->offerOnScreen();
+    m_pick->setKinds(m_buttons);
+    m_pick->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    const auto chose = [this](bool onScreen, const QSet<int> &channels) {
+        choose(onScreen, channels);
+        emit choiceChanged(onScreen, channels);
+    };
+    connect(m_pick, &CameraPick::chosen, this, [chose](const QSet<int> &some) { chose(false, some); });
+    connect(m_pick, &CameraPick::onScreenChosen, this, [chose] { chose(true, {}); });
+    connect(m_pick, &CameraPick::kindToggled, this, [this](int kind, bool on) {
+        m_buttons = on ? m_buttons | kind : m_buttons & ~kind;
+        emit buttonsChanged(m_buttons);
+        fill();
+        next();
+    });
+    connect(m_pick, &CameraPick::groupWanted, this, &RecentAlerts::groupWanted);
+    connect(m_pick, &CameraPick::groupsWanted, this, &RecentAlerts::groupsWanted);
+    head->addWidget(m_pick, 1);
     auto *close = new QToolButton;
     close->setObjectName(QStringLiteral("closeRecent"));
     close->setIcon(theme::icon(QStringLiteral("close")));
@@ -109,32 +129,6 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent),
     head->addWidget(close);
     all->addLayout(head);
 
-    auto *chips = new QGridLayout;
-    chips->setContentsMargins(0, 0, 10, 0);
-    chips->setSpacing(6);
-    const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}};
-    for (const auto &[kind, name] : kinds) {
-        auto *b = new QToolButton;
-        b->setIcon(Timeline::dot(Timeline::colour(kind)));
-        b->setText(name);
-        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        b->setProperty("chip", true);
-        b->setProperty("kind", kind);
-        b->setCheckable(true);
-        b->setChecked(m_buttons & kind);
-        b->setFocusPolicy(Qt::TabFocus);
-        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        b->setToolTip(kind == Detection::Person ? tr("People, and anyone who rings the doorbell") : kind == Detection::Motion ? tr("Motion the camera couldn't identify. There can be a lot of it.") : QString());
-        connect(b, &QToolButton::clicked, this, [this, kind](bool on) {
-            m_buttons = on ? m_buttons | kind : m_buttons & ~kind;
-            emit buttonsChanged(m_buttons);
-            fill();
-            next();
-        });
-        chips->addWidget(b, int(m_kinds.size()) / 2, int(m_kinds.size()) % 2);
-        m_kinds << b;
-    }
-    all->addLayout(chips);
     m_state = new QLabel;
     m_state->setObjectName(QStringLiteral("muted"));
     m_state->setTextFormat(Qt::PlainText);
@@ -164,6 +158,7 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent),
         next();
     });
     m_list->hide();
+    m_pick->fill({}, {}, {}, true); // the kinds can be chosen before any camera is known
     tell();
 }
 
@@ -184,7 +179,7 @@ void RecentAlerts::setCameras(const QList<Camera> &cams)
     m_recorders.clear();
     m_cameras.clear();
     m_pictures.clear();
-    follow(QSet<int>(m_channels));
+    gather();
 }
 
 void RecentAlerts::setOnline(int channel, bool on)
@@ -197,18 +192,39 @@ void RecentAlerts::setOnline(int channel, bool on)
         m_cameras.remove(channel);
         m_recorders.remove(devices::numberOf(channel));
     }
+    m_pick->fill(m_cams, m_groups, m_chosen, m_onScreen);
     fill();
     next();
 }
 
 void RecentAlerts::follow(const QSet<int> &channels)
 {
-    m_channels = channels;
+    m_screen = channels;
+    m_since.restart();
+    gather();
+}
+
+void RecentAlerts::setGroups(const QList<CameraGroup> &all)
+{
+    m_groups = all;
+    m_pick->fill(m_cams, m_groups, m_chosen, m_onScreen);
+}
+
+void RecentAlerts::choose(bool onScreen, const QSet<int> &channels)
+{
+    m_onScreen = onScreen;
+    m_chosen = channels;
+    gather();
+}
+
+void RecentAlerts::gather()
+{
+    const auto some = m_onScreen ? m_screen : CameraPick::known(m_chosen, m_cams);
     m_on.clear();
     for (const Camera &c : std::as_const(m_cams))
-        if (channels.contains(c.channel))
+        if (some.contains(c.channel) || (some.isEmpty() && !m_onScreen))
             m_on << c;
-    m_since.restart();
+    m_pick->fill(m_cams, m_groups, m_chosen, m_onScreen);
     fill();
     next();
 }
@@ -237,8 +253,7 @@ void RecentAlerts::setActive(bool on)
 void RecentAlerts::setButtons(int kinds)
 {
     m_buttons = kinds;
-    for (auto *b : std::as_const(m_kinds))
-        b->setChecked(kinds & b->property("kind").toInt());
+    m_pick->setKinds(kinds);
     fill();
     next();
 }
@@ -252,7 +267,7 @@ void RecentAlerts::notice(const alerts::Seen &what)
     if (on == was) // it goes on saying so
         return;
     on ? void(m_busy.insert(ch)) : void(m_busy.remove(ch));
-    if (m_active && m_channels.contains(ch))
+    if (m_active && std::ranges::any_of(m_on, [ch](const Camera &c) { return c.channel == ch; }))
         hint(ch, 5000, 2);
 }
 
@@ -495,7 +510,7 @@ void RecentAlerts::tell()
     else if (m_on.isEmpty())
         text = {};
     else if (!m_buttons)
-        text = tr("Turn on a filter to see alerts.");
+        text = tr("Nothing is turned on. Choose what to show in the menu above.");
     else if (failing)
         text = tr("Can't get alerts from the recorder right now. Trying again soon.");
     else if (!online && !m_on.isEmpty())
