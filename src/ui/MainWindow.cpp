@@ -59,6 +59,7 @@
 #include <QStackedWidget>
 #include <QCloseEvent>
 #include <QSystemTrayIcon>
+#include <QScreen>
 #include <QScrollArea>
 #include <QThread>
 #include <QTimer>
@@ -737,16 +738,29 @@ QWidget *MainWindow::programSettings()
     m_trayBox = new QCheckBox(tr("Keep ReoStation running in the tray when I close the window"));
     connect(m_trayBox, &QCheckBox::clicked, this, [this](bool on) {
         setTray(on);
-        if (!on && autostart::on()) // it would start without a trace
+        if (!on && autostart::on() && !m_settings.startFull) // it would start without a trace
             setAutostart(false);
         m_settings.save();
     });
     auto *background = card(tr("Background"));
     background->addWidget(m_trayBox);
-    m_autoBox = new QCheckBox(tr("Start ReoStation in the tray when I sign in"));
+    m_autoBox = new QCheckBox(tr("Start ReoStation when I sign in"));
     m_autoBox->setChecked(autostart::on());
     connect(m_autoBox, &QCheckBox::clicked, this, &MainWindow::setAutostart);
     background->addWidget(m_autoBox);
+    m_fullBox = new QCheckBox(tr("Open in full screen"));
+    m_fullBox->setObjectName(QStringLiteral("startFull"));
+    m_fullBox->setChecked(m_settings.startFull);
+    connect(m_fullBox, &QCheckBox::clicked, this, [this](bool on) {
+        m_settings.startFull = on;
+        if (!on && autostart::on()) // back to the tray at sign-in
+            setTray(true);
+        m_settings.save();
+    });
+    background->addWidget(m_fullBox);
+    auto *startNote = label(tr("When you sign in, ReoStation starts in the tray. If it opens in full screen, it shows your cameras instead, for a computer that does nothing else."), "muted");
+    startNote->setWordWrap(true);
+    background->addWidget(startNote);
     auto *trayNote = label(QSystemTrayIcon::isSystemTrayAvailable() ? tr("In the tray, ReoStation only watches for alerts and doesn't load video. To quit, use the tray icon or press Ctrl+Q.")
                                                                     : tr("Your desktop doesn't have a tray, so closing the window quits ReoStation. On GNOME, the AppIndicator extension adds one."), "muted");
     trayNote->setWordWrap(true);
@@ -1274,6 +1288,25 @@ void MainWindow::startHidden()
     });
 }
 
+void MainWindow::startFull()
+{
+    m_alone = m_openedFull = true;
+    setFull(true);
+    show();
+}
+
+void MainWindow::startedAgain(const QByteArray &how)
+{
+    if (how == "-") // by the desktop
+        return;
+    const bool full = how.startsWith('+');
+    if (const QByteArray token = how.mid(full); !token.isEmpty())
+        qputenv("XDG_ACTIVATION_TOKEN", token);
+    toFront();
+    if (full && connected())
+        setFull(true);
+}
+
 void MainWindow::setAutostart(bool on)
 {
     if (autostart::sandboxed()) {
@@ -1294,7 +1327,7 @@ void MainWindow::setAutostart(bool on)
 void MainWindow::autostartChanged(bool on)
 {
     m_autoBox->setChecked(autostart::on());
-    if (on && autostart::on() && !m_settings.tray) {
+    if (on && autostart::on() && !m_settings.tray && !m_settings.startFull) {
         setTray(true);
         m_settings.save();
     }
@@ -1522,6 +1555,11 @@ void MainWindow::applyFull()
     } else {
         m_mouseTimer->stop();
         setIdle(false);
+        if (std::exchange(m_openedFull, false)) // it has never had another size
+            QTimer::singleShot(0, this, [this] {
+                if (!isFullScreen() && !isMaximized())
+                    resize(QSize(1440, 880).boundedTo(screen()->availableSize() * 9 / 10));
+            });
     }
     placeToast();
 }
@@ -1602,7 +1640,7 @@ void MainWindow::unlock(const Settings::Recorder &r)
         m_links[number].waiting = false;
         m_links[number].error = e;
         // The keyring may only open after the desktop has started; apart from that, don't keep asking for it.
-        m_links[number].needsUser = !(m_hidden && ++m_links[number].misses < 15);
+        m_links[number].needsUser = !((m_hidden || m_alone) && ++m_links[number].misses < 15);
         settle(false);
     });
 }
@@ -2158,6 +2196,12 @@ void MainWindow::settle(bool now)
     if (!ready) {
         if (waiting)
             return;
+        if (m_alone && std::none_of(m_links.cbegin(), m_links.cend(), [](const Link &l) { return l.needsUser || l.error.contains(QStringLiteral("security certificate")) || l.error.contains(QStringLiteral("outdated encryption")); })) {
+            // After a power cut the recorder may need longer than this computer, and nobody may be there for a question.
+            note(tr("Can't reach %1. ReoStation will keep trying.").arg(unreachable().join(QStringLiteral(", "))));
+            m_retry->start();
+            return;
+        }
         const auto open = findChildren<QDialog *>(QStringLiteral("recorderDialog"));
         for (auto i = m_links.cbegin(); i != m_links.cend(); ++i)
             if (const auto *r = m_settings.recorder(i.key()); r && !m_shown && !m_resting && std::none_of(open.begin(), open.end(), [](QDialog *d) { return d->isVisible(); })) {

@@ -25,9 +25,17 @@ These settings only change ReoStation on this computer, not your cameras.
 - **Sound:** a separate volume for each camera.
 - **Video labels:** camera names, and the date and time, on your screen only.
 - **Doorbell and Alerts:** what ReoStation tells you about. See [Alerts](alerts.md).
-- **Background:** keep running in the tray, and start when you sign in.
+- **Background:** keep running in the tray, start when you sign in, and open in full screen.
 - **Updates:** check for a new version once a day. This is off until you turn it on.
 - **Floodlights and sirens:** which buttons work, and which ask for your PIN.
+
+## A screen that only shows cameras
+
+1. Under **Background**, turn on **Open in full screen** and **Start ReoStation when I sign in**.
+2. In your desktop's settings, let the computer sign in by itself and keep the screen on.
+3. Restart the computer to try it. Your cameras come up with the last layout you used.
+
+If the recorder isn't on yet, ReoStation keeps trying. Press `Esc` or `F` to leave full screen.
 
 ## More about the PIN
 

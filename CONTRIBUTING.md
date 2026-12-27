@@ -47,6 +47,7 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `live`, `pages`, `follow`, `fold`, `look` | Live view, layouts, narrow windows, light and dark | |
 | `recordings`, `split`, `events`, `cut` | Playback, several cameras, events, cutting | |
 | `alerts` | Desktop alerts and the tray | |
+| `full` | Starting in full screen before the recorder is there | `LATE=10`, and `--full-screen` before `--self-test` |
 | `extras` | Own windows, volumes, default zoom, doorbell messages, finding devices | `BATTERY=2` |
 | `buttons`, `zones`, `care`, `guard` | Lights, sirens and the PIN, zones, maintenance, and what goes wrong sooner or later | `care` wants `CAMERA=3` |
 | `two` | Several recorders | `RECORDERS=2` |

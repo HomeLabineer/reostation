@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.0 (2026-12-27)
+
+- Open in full screen, for a computer that only shows cameras: a setting, or `reostation --full-screen`. It waits for the recorder without asking questions, and can start when you sign in
+
 ## 0.29.0 (2026-12-27)
 
 - Help in the app: press F1 or click *?* for a panel about the screen you're on, or open the searchable Help page with every topic

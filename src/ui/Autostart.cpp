@@ -56,7 +56,7 @@ AutostartRequest::AutostartRequest(bool on, QObject *parent, std::function<void(
     QDBusMessage m = QDBusMessage::createMethodCall(service, QStringLiteral("/org/freedesktop/portal/desktop"),
                                                     QStringLiteral("org.freedesktop.portal.Background"), QStringLiteral("RequestBackground"));
     m << QString() << QVariantMap{{QStringLiteral("handle_token"), token},
-                                  {QStringLiteral("reason"), tr("Start ReoStation in the tray when you sign in")},
+                                  {QStringLiteral("reason"), tr("Start ReoStation when you sign in")},
                                   {QStringLiteral("autostart"), on},
                                   {QStringLiteral("commandline"), QStringList{QStringLiteral("reostation"), QStringLiteral("--hidden")}}};
     auto *w = new QDBusPendingCallWatcher(bus.asyncCall(m), this);

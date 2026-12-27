@@ -52,9 +52,11 @@ int main(int argc, char **argv)
     args.addOption(self);
     QCommandLineOption report(QStringLiteral("diagnostics"), QStringLiteral("Print what a bug report should say about this computer, and exit."));
     args.addOption(report);
-    QCommandLineOption hidden(QStringLiteral("hidden"), QStringLiteral("Start in the tray, if it is on in the settings."));
+    QCommandLineOption hidden(QStringLiteral("hidden"), QStringLiteral("What the desktop uses at sign-in: starts in the tray or in full screen, as the settings say."));
     args.addOption(hidden);
-    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, pages, recordings, events, follow, alerts, extras, side, old, fold, split, cut, look or save."), QStringLiteral("[time [part]]"));
+    QCommandLineOption full(QStringLiteral("full-screen"), QStringLiteral("Start in full screen, whatever the settings say."));
+    args.addOption(full);
+    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, pages, recordings, events, follow, alerts, full, extras, side, old, fold, split, cut, look or save."), QStringLiteral("[time [part]]"));
     args.process(app);
 
     if (args.isSet(report)) {
@@ -65,7 +67,7 @@ int main(int argc, char **argv)
         return 0;
     }
     OnlyOne one;
-    if (!args.isSet(self) && OnlyOne::wake(OnlyOne::name(), args.isSet(hidden) ? QByteArray("-") : token))
+    if (!args.isSet(self) && OnlyOne::wake(OnlyOne::name(), args.isSet(full) ? '+' + token : args.isSet(hidden) ? QByteArray("-") : token))
         return 0;
 
     diagnostics::listen();
@@ -94,16 +96,14 @@ int main(int argc, char **argv)
     int result = 0;
     {
         MainWindow w;
-        args.isSet(hidden) && Settings::load().tray ? w.startHidden() : w.show();
+        switch (Settings::load().opens(args.isSet(hidden), args.isSet(full))) {
+        case Settings::Opens::Full: w.startFull(); break;
+        case Settings::Opens::Tray: w.startHidden(); break;
+        case Settings::Opens::Window: w.show(); break;
+        }
         w.start();
         if (!args.isSet(self))
-            one.claim(OnlyOne::name(), [&w](const QByteArray &t) {
-                if (t == "-") // started once more by the desktop
-                    return;
-                if (!t.isEmpty())
-                    qputenv("XDG_ACTIVATION_TOKEN", t);
-                w.toFront();
-            });
+            one.claim(OnlyOne::name(), [&w](const QByteArray &how) { w.startedAgain(how); });
         // Told to stop by the system: still say goodbye to the recorder.
         static int wake[2] = {-1, -1};
         std::unique_ptr<QSocketNotifier> ending;

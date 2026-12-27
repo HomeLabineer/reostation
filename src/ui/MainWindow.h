@@ -68,6 +68,8 @@ public:
     HelpPage *helpPage() const { return m_helpPage; }
     AboutPage *about() const { return m_about; }
     void startHidden(); // in the tray, instead of show()
+    void startFull(); // in full screen, perhaps with nobody there to answer questions
+    void startedAgain(const QByteArray &how); // by somebody, or by the desktop; what OnlyOne::wake() was given
     void takePicture(); // of what is on screen, into files
     static inline int presenceMs = 60000; // for tests
     QString lastNotice() const { return m_lastNotice; } // on the desktop
@@ -192,6 +194,8 @@ private:
     QString m_lastTold, m_lastNotice;
     QTimer *m_presence;
     bool m_applyLater = false, m_shown = false, m_hidden = false;
+    bool m_alone = false; // started in full screen: maybe nobody is there
+    bool m_openedFull = false; // and was never anything else
     QList<Camera> m_cams;
     QString m_error;
     QStackedWidget *m_pages;
@@ -227,7 +231,7 @@ private:
     alerts::Judge m_judge;
     AlertSettings *m_alertSettings;
     QSystemTrayIcon *m_tray = nullptr;
-    QCheckBox *m_trayBox, *m_autoBox;
+    QCheckBox *m_trayBox, *m_autoBox, *m_fullBox;
     QHash<int, int> m_able;
     bool m_quitting = false, m_resting = false;
     CameraList *m_list;

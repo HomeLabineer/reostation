@@ -63,6 +63,7 @@ Settings Settings::load()
         if (const QTime t = QTime::fromString(f.value(key).toString(), QStringLiteral("HH:mm")); t.isValid())
             *time = t;
     s.tray = f.value(QStringLiteral("view/tray"), s.tray).toBool();
+    s.startFull = f.value(QStringLiteral("view/startFull"), s.startFull).toBool();
     s.trayTold = f.value(QStringLiteral("view/trayTold"), s.trayTold).toBool();
     s.light = f.value(QStringLiteral("buttons/light"), s.light).toBool();
     s.siren = f.value(QStringLiteral("buttons/siren"), s.siren).toBool();
@@ -122,6 +123,7 @@ void Settings::save() const
     f.setValue(QStringLiteral("alerts/to"), alerts.to.toString(QStringLiteral("HH:mm")));
     f.setValue(QStringLiteral("view/tray"), tray);
     f.setValue(QStringLiteral("view/trayTold"), trayTold);
+    f.setValue(QStringLiteral("view/startFull"), startFull);
     f.setValue(QStringLiteral("buttons/light"), light);
     f.setValue(QStringLiteral("buttons/siren"), siren);
     f.setValue(QStringLiteral("buttons/lightPin"), lightPin);
