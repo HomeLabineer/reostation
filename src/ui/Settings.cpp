@@ -48,6 +48,7 @@ Settings Settings::load()
     s.boxes = f.value(QStringLiteral("view/boxes"), s.boxes).toBool();
     s.sidebar = f.value(QStringLiteral("view/sidebar"), s.sidebar).toBool();
     s.sidebarFull = f.value(QStringLiteral("view/sidebarFull"), s.sidebarFull).toBool();
+    s.swapped = f.value(QStringLiteral("view/swapped"), s.swapped).toBool();
     s.doorbell = f.value(QStringLiteral("view/doorbell"), s.doorbell).toBool();
     s.alerts.on = f.value(QStringLiteral("alerts/on"), s.alerts.on).toBool();
     s.alerts.kinds = alerts::Rules::readKinds(f.value(QStringLiteral("alerts/cameras")).toString());
@@ -85,6 +86,7 @@ Settings Settings::load()
     s.recentCameras = numbers(QStringLiteral("recent/cameras"));
     s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
     s.recent = f.value(QStringLiteral("recent/on"), s.recent).toBool();
+    s.recentFull = f.value(QStringLiteral("recent/full"), s.recent).toBool(); // it was one setting once
     s.recentKinds = f.value(QStringLiteral("recent/kinds"), s.recentKinds).toInt() & (Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Motion);
     for (const QString &k : f.childGroups())
         if (bool ok = false; k.startsWith(u"group")) {
@@ -117,6 +119,7 @@ void Settings::save() const
     f.setValue(QStringLiteral("view/clock"), clock);
     f.setValue(QStringLiteral("view/sidebar"), sidebar);
     f.setValue(QStringLiteral("view/sidebarFull"), sidebarFull);
+    f.setValue(QStringLiteral("view/swapped"), swapped);
     f.setValue(QStringLiteral("view/doorbell"), doorbell);
     f.setValue(QStringLiteral("alerts/on"), alerts.on);
     f.setValue(QStringLiteral("alerts/cameras"), alerts.kindsText());
@@ -153,6 +156,7 @@ void Settings::save() const
     f.setValue(QStringLiteral("buttons/noLight"), text(noLight));
     f.setValue(QStringLiteral("events/cameras"), text(eventCameras));
     f.setValue(QStringLiteral("recent/on"), recent);
+    f.setValue(QStringLiteral("recent/full"), recentFull);
     f.setValue(QStringLiteral("recent/kinds"), recentKinds);
     f.setValue(QStringLiteral("recent/onScreen"), recentOnScreen);
     f.setValue(QStringLiteral("recent/cameras"), text(recentCameras));

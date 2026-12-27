@@ -36,6 +36,7 @@ public:
     void addTool(QAction *a); // next to the full-screen button
     void setBoxes(bool on);
     void setLargeOnly(bool on); // only the pictures, for full screen
+    void setFree(int right); // so much of the right edge is for something else than buttons
 
     QDateTime now() const { return m_now; }
     QDateTime now(int channel) const;
@@ -113,6 +114,7 @@ private:
     QList<int> m_shown;
     int m_single = -1;
     QList<Pane *> m_panes;
+    int m_free = 0;
     QDate m_day;
     QDateTime m_now, m_markIn;
     QHash<int, QList<Detection>> m_detections; // of the day, by camera

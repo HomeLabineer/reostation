@@ -75,7 +75,8 @@ public:
     void setSound(int channel); // -1 is silence; one camera at a time
     int sound() const { return m_sound; }
     void addTool(QAction *a); // next to the full-screen button
-    void setBeside(QWidget *w); // to the right of the pictures
+    void setBeside(QWidget *w); // whoever has the focus in there needs the arrow keys, not the camera
+    void setFree(int right); // so much of the right edge is for something else than buttons
     QSet<int> around() const { return m_around; } // the cameras of this page, also while one of them is open alone
     bool active() const { return m_active; }
     void setBoxes(bool on); // what the camera recognised, on a single camera
@@ -181,7 +182,7 @@ private:
     QSet<int> m_behind, m_around; // the page's cameras, and with the open one
     bool m_told = false; // that it was active
     QWidget *m_beside = nullptr;
-    QHBoxLayout *m_row;
+    int m_free = 0;
     int m_single = -1, m_sound = -1, m_focus = -1;
     Follow m_follow;
     QTimer *m_followTimer;

@@ -35,22 +35,21 @@ enum { Everyone = -1, SaveGroup = -2, EditGroups = -3, OnScreen = -4, Groups = -
 static QString plain(QString t) { return t.replace(u'&', QStringLiteral("&&")); } // no keyboard shortcut
 
 // On: filled. Off: an empty ring, so it isn't only another colour.
-static void light(QPainter &p, QPointF at, double r, int kind, bool on)
+static void light(QPainter &p, QPointF at, double r, int kind, bool on, QColor off)
 {
-    QColor off = theme::now().muted;
     off.setAlphaF(0.6f);
     p.setPen(on ? QPen(Qt::NoPen) : QPen(off, r * 0.3));
     p.setBrush(on ? QBrush(Timeline::colour(kind)) : QBrush(Qt::NoBrush));
     p.drawEllipse(at, on ? r : r * 0.85, on ? r : r * 0.85);
 }
 
-static QIcon light(int kind, bool on)
+static QIcon light(int kind, bool on, const QColor &off)
 {
     QPixmap out(48, 48);
     out.fill(Qt::transparent);
     QPainter p(&out);
     p.setRenderHint(QPainter::Antialiasing);
-    light(p, {24, 24}, 13, kind, on);
+    light(p, {24, 24}, 13, kind, on, off);
     return out;
 }
 
@@ -59,7 +58,7 @@ CameraPick::CameraPick(const QString &name, QWidget *parent) : QToolButton(paren
     m_menu = new Checklist(this);
     m_menu->setObjectName(name);
     setObjectName(name + QStringLiteral("Button"));
-    setIcon(theme::icon(QStringLiteral("camera")));
+    setIcon(theme::icon(QStringLiteral("camera"), this));
     setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     setPopupMode(QToolButton::InstantPopup);
     setMenu(m_menu);
@@ -97,7 +96,7 @@ void CameraPick::setKinds(int on)
     for (QAction *a : m_menu->actions())
         if (const int kind = a->data().toInt() - Kinds; !a->isSeparator() && kind > 0) {
             a->setChecked(m_on & kind);
-            a->setIcon(light(kind, m_on & kind));
+            a->setIcon(light(kind, m_on & kind, theme::of(this).muted));
         }
     say();
     update();
@@ -129,15 +128,23 @@ void CameraPick::paintEvent(QPaintEvent *e)
     p.drawComplexControl(QStyle::CC_ToolButton, o);
     p.setRenderHint(QPainter::Antialiasing);
     const double first = width() - 14 - 12.0 * double(m_kinds.size() - 1);
-    p.setPen(theme::now().text);
+    const auto &c = theme::of(this);
+    p.setPen(c.text);
     const QString arrow = QStringLiteral("  ▾");
     const int room = int(first) - 12 - 12 - fontMetrics().horizontalAdvance(arrow);
     p.drawText(QRect(12, 0, int(first), height()), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, fontMetrics().elidedText(m_what, Qt::ElideRight, room) + arrow);
     double x = first;
     for (const auto &[kind, name] : std::as_const(m_kinds)) {
-        light(p, {x, height() / 2.0}, 4, kind, m_on & kind);
+        light(p, {x, height() / 2.0}, 4, kind, m_on & kind, c.muted);
         x += 12;
     }
+}
+
+void CameraPick::changeEvent(QEvent *e)
+{
+    QToolButton::changeEvent(e);
+    if (e->type() == QEvent::StyleChange && !m_kinds.isEmpty()) // the lights in the menu are pictures
+        setKinds(m_on);
 }
 
 void CameraPick::pick(int what)
@@ -224,7 +231,7 @@ void CameraPick::fill(const QList<Camera> &cams, const QList<CameraGroup> &all, 
             for (const auto &[kind, name] : std::as_const(m_kinds))
                 if (entry == Kinds + kind) {
                     a->setText(name);
-                    a->setIcon(light(kind, m_on & kind)); // in the place of the check mark
+                    a->setIcon(light(kind, m_on & kind, theme::of(this).muted)); // in the place of the check mark
                 }
             a->setChecked(m_on & (entry - Kinds));
         } else if (entry == OnScreen) {

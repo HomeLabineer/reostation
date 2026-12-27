@@ -83,24 +83,24 @@ int pause(int failures) { return std::min(600, 15 << std::clamp(failures - 1, 0,
 
 } // namespace recent
 
-RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent), m_store(store)
+RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QWidget(parent), m_store(store)
 {
     setObjectName(QStringLiteral("recentAlerts"));
     setAccessibleName(tr("Recent alerts"));
-    setAttribute(Qt::WA_StyledBackground);
-    setFixedWidth(Width);
     m_time.start();
     m_since.start();
     auto *all = new QVBoxLayout(this);
-    all->setContentsMargins(10, 8, 1, 6); // the scroll bar has the room on the right
+    all->setContentsMargins(12, 12, 2, 6); // the scroll bar has the room on the right
     all->setSpacing(8);
-    auto *head = new QHBoxLayout;
-    head->setContentsMargins(0, 0, 10, 0);
+    m_head = new QHBoxLayout;
+    m_head->setContentsMargins(0, 0, 10, 0);
+    m_head->setSpacing(4);
     m_pick = new CameraPick(QStringLiteral("recentCameras"));
     m_pick->offerKinds({{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}});
     m_pick->offerOnScreen();
     m_pick->setKinds(m_buttons);
     m_pick->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_pick->setFixedHeight(32); // so that the button beside it is as high up as in the other sidebar
     const auto chose = [this](bool onScreen, const QSet<int> &channels) {
         choose(onScreen, channels);
         emit choiceChanged(onScreen, channels);
@@ -115,8 +115,8 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent),
     });
     connect(m_pick, &CameraPick::groupWanted, this, &RecentAlerts::groupWanted);
     connect(m_pick, &CameraPick::groupsWanted, this, &RecentAlerts::groupsWanted);
-    head->addWidget(m_pick, 1);
-    all->addLayout(head);
+    m_head->addWidget(m_pick, 1);
+    all->addLayout(m_head);
 
     m_state = new QLabel;
     m_state->setObjectName(QStringLiteral("muted"));

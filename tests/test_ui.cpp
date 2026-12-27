@@ -9,6 +9,7 @@
 #include "EventList.h"
 #include "EventStore.h"
 #include "RecentAlerts.h"
+#include "Sidebar.h"
 #include "CameraPick.h"
 #include <QMenu>
 #include "LayoutEditor.h"
@@ -28,6 +29,8 @@
 #include "ZoneEditor.h"
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QHBoxLayout>
+#include <QPushButton>
 #include <QToolButton>
 #include "DoorWatch.h"
 #include "RecorderPage.h"
@@ -700,6 +703,64 @@ private slots:
         QTest::keyClick(&list, Qt::Key_Return);
         QCOMPARE(picked, (QList<QVariantList>{{1}, {2}}));
     }
+    void nightIsDarkInAnyTheme()
+    {
+        const auto before = theme::mode();
+        theme::setMode(theme::Mode::Light);
+        QWidget all;
+        auto *in = new QToolButton(&all), *other = new QToolButton;
+        const QScopedPointer<QToolButton> gone(other);
+        const auto ink = [](const QToolButton *b) {
+            const QImage i = theme::icon(QStringLiteral("sidebar"), b).pixmap(24, 24).toImage();
+            int most = -1;
+            for (int y = 0; y < i.height(); ++y)
+                for (int x = 0; x < i.width(); ++x)
+                    if (i.pixelColor(x, y).alpha() == 255)
+                        most = qMax(most, qGray(i.pixel(x, y)));
+            return most;
+        };
+        QVERIFY(!theme::of(in).dark && ink(in) < 60);
+        theme::setNight(&all, true);
+        QVERIFY(theme::of(in).dark && !theme::of(other).dark && ink(in) > 200 && ink(other) < 60);
+        theme::setMode(theme::Mode::Dark);
+        theme::setMode(theme::Mode::Light);
+        QVERIFY(theme::of(in).dark && all.styleSheet().contains(theme::of(in).surface.name()));
+        theme::setNight(&all, false);
+        QVERIFY(!theme::of(in).dark && all.styleSheet().isEmpty() && ink(in) < 60);
+        theme::setMode(before);
+    }
+    void sidebarsAreMirrored()
+    {
+        QWidget page;
+        page.resize(1000, 600);
+        auto *panel = new QWidget(&page);
+        panel->setObjectName(QStringLiteral("one"));
+        auto *head = new QHBoxLayout(panel);
+        head->addWidget(new QLabel(QStringLiteral("Title")), 1);
+        Sidebar bar(panel, head, QStringLiteral("Show it (X)"), QStringLiteral("Hide it (X)"), &page);
+        QSignalSpy wanted(&bar, &Sidebar::wanted);
+        const auto at = [&](Qt::Edge e, bool full) {
+            bar.setEdge(e);
+            bar.place(full);
+            head->activate();
+            return std::pair(bar.handle()->geometry(), bar.hideButton()->x());
+        };
+        panel->resize(Sidebar::Width, 600);
+        const auto [left, inner] = at(Qt::LeftEdge, false);
+        const auto [right, outer] = at(Qt::RightEdge, false);
+        QCOMPARE(left, QRect(0, 268, Sidebar::Handle, 64));
+        QCOMPARE(right, QRect(1000 - Sidebar::Handle, 268, Sidebar::Handle, 64));
+        QCOMPARE(inner + bar.hideButton()->width() + outer, Sidebar::Width);
+        QVERIFY(inner > outer);
+        QCOMPARE(at(Qt::RightEdge, true).first.width(), Sidebar::HandleFull);
+        bar.show(false, true);
+        QVERIFY(!bar.open() && bar.width() == 0 && bar.handleWidth() == Sidebar::HandleFull);
+        QVERIFY(bar.show(true, false) && !bar.show(true, false) && bar.open() && bar.width() == Sidebar::Width && bar.handleWidth() == 0);
+        QCOMPARE(bar.handle()->accessibleName(), QStringLiteral("Show it (X)"));
+        bar.handle()->click();
+        bar.hideButton()->click();
+        QCOMPARE(wanted, (QList<QVariantList>{{true}, {false}}));
+    }
     void recentAlertsAreRemembered()
     {
         QTemporaryDir dir;
@@ -712,6 +773,16 @@ private slots:
         s.recentOnScreen = false;
         s.recentCameras = {2, 1003};
         s.save();
+        QVERIFY(Settings::load().recent && !Settings::load().recentFull); // full screen has its own
+        {   // but it was one setting for both before
+            QSettings f(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reostation"), QStringLiteral("reostation"));
+            QVERIFY(f.contains(QStringLiteral("recent/full")));
+            f.remove(QStringLiteral("recent/full"));
+        }
+        QVERIFY(Settings::load().recentFull && !Settings::load().swapped);
+        s.swapped = true;
+        s.save();
+        QVERIFY(Settings::load().swapped);
         QVERIFY(!Settings::load().recentOnScreen && Settings::load().recentCameras == s.recentCameras);
         QVERIFY(Settings::load().recent && Settings::load().recentKinds == s.recentKinds);
 

@@ -27,6 +27,7 @@
 #include "RecorderPage.h"
 #include "SaveDialog.h"
 #include "SettingsPage.h"
+#include "Sidebar.h"
 #include "Talker.h"
 #include "Theme.h"
 #include "Timeline.h"
@@ -83,10 +84,12 @@ static QDBusArgument &operator<<(QDBusArgument &a, const NoticePicture &p)
 }
 static const QDBusArgument &operator>>(const QDBusArgument &a, NoticePicture &) { return a; } // never comes back
 
+static constexpr int kGap = 14; // around a page
+
 static QPushButton *navButton(const QString &text, const QString &icon, const QString &tip, const QString &keys)
 {
     auto *b = new QPushButton(text);
-    b->setIcon(theme::icon(icon));
+    b->setIcon(theme::icon(icon, b));
     b->setIconSize({18, 18});
     b->setToolTip(QStringLiteral("%1 (%2)").arg(tip, keys));
     b->setCheckable(true);
@@ -94,6 +97,14 @@ static QPushButton *navButton(const QString &text, const QString &icon, const QS
     b->setFocusPolicy(Qt::TabFocus);
     return b;
 }
+
+// Both sidebars can be open in it, but the window may be made too narrow for that: then one of them gives way.
+class Middle : public QWidget
+{
+public:
+    std::function<int()> spare;
+    QSize minimumSizeHint() const override { return QWidget::minimumSizeHint() - QSize(spare ? spare() : 0, 0); }
+};
 
 // Presses a button of the sidebar, which has to work while the sidebar is hidden, too.
 static void pressWith(QWidget *window, QAbstractButton *b, const QString &keys)
@@ -232,7 +243,7 @@ MainWindow::MainWindow()
     });
 
     m_setupButton = new QToolButton;
-    m_setupButton->setIcon(theme::icon(QStringLiteral("settings")));
+    m_setupButton->setIcon(theme::icon(QStringLiteral("settings"), m_setupButton));
     m_setupButton->setText(tr("Settings"));
     m_setupButton->setToolTip(tr("Settings for ReoStation, your recorder and your cameras (Ctrl+,)"));
     m_setupButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -257,7 +268,7 @@ MainWindow::MainWindow()
     m_updateTimer->start();
     QTimer::singleShot(30000, this, &MainWindow::lookForUpdate); // the cameras go first
     m_aboutButton = new QToolButton;
-    m_aboutButton->setIcon(theme::icon(QStringLiteral("about")));
+    m_aboutButton->setIcon(theme::icon(QStringLiteral("about"), m_aboutButton));
     m_aboutButton->setToolTip(tr("About ReoStation"));
     m_aboutButton->setAccessibleName(m_aboutButton->toolTip());
     m_aboutButton->setCheckable(true);
@@ -266,7 +277,7 @@ MainWindow::MainWindow()
     connect(m_aboutButton, &QToolButton::clicked, this, &MainWindow::showAbout);
     m_helpButton = new QToolButton;
     m_helpButton->setObjectName(QStringLiteral("helpButton"));
-    m_helpButton->setIcon(theme::icon(QStringLiteral("help")));
+    m_helpButton->setIcon(theme::icon(QStringLiteral("help"), m_helpButton));
     m_helpButton->setToolTip(tr("Help with this screen (F1)"));
     m_helpButton->setAccessibleName(m_helpButton->toolTip());
     m_helpButton->setCheckable(true);
@@ -290,13 +301,13 @@ MainWindow::MainWindow()
 
     auto *side = new QWidget;
     side->setObjectName(QStringLiteral("sidebar"));
-    side->setAttribute(Qt::WA_StyledBackground);
-    side->setFixedWidth(256);
     auto *box = new QVBoxLayout(side);
     box->setContentsMargins(12, 14, 12, 12);
     box->setSpacing(4);
+    auto *head = new QHBoxLayout;
+    head->setContentsMargins(0, 0, 0, 8);
     auto *brand = new QHBoxLayout;
-    brand->setContentsMargins(6, 0, 0, 8);
+    brand->setContentsMargins(6, 0, 0, 0);
     brand->setSpacing(9);
     auto *logo = new QLabel;
     logo->setPixmap(QIcon(QStringLiteral(":/packaging/icon-64.png")).pixmap(QSize(24, 24), devicePixelRatioF()));
@@ -304,19 +315,8 @@ MainWindow::MainWindow()
     auto *name = new QLabel(tr("ReoStation"));
     name->setObjectName(QStringLiteral("title"));
     brand->addWidget(name, 1);
-    auto *hide = new QToolButton;
-    hide->setIcon(theme::icon(QStringLiteral("sidebar")));
-    hide->setIconSize({18, 18});
-    hide->setToolTip(tr("Hide the sidebar (Ctrl+B)"));
-    hide->setAccessibleName(hide->toolTip());
-    hide->setFocusPolicy(Qt::NoFocus); // or the window would open with it lit up
-    hide->setFixedSize(34, 28);
-    connect(hide, &QToolButton::clicked, this, [this] {
-        setSidebar(false);
-        m_settings.save();
-    });
-    brand->addWidget(hide);
-    box->addLayout(brand);
+    head->addLayout(brand, 1);
+    box->addLayout(head);
     box->addWidget(m_liveButton);
     box->addWidget(m_playbackButton);
     box->addWidget(m_eventsButton);
@@ -335,7 +335,7 @@ MainWindow::MainWindow()
     foot->addWidget(m_aboutButton);
     box->addLayout(foot);
 
-    auto *middle = new QWidget;
+    auto *middle = new Middle;
     middle->setObjectName(QStringLiteral("page"));
     middle->setAttribute(Qt::WA_StyledBackground);
     auto *all = new QHBoxLayout(middle);
@@ -343,7 +343,7 @@ MainWindow::MainWindow()
     all->setSpacing(0);
     all->addWidget(side);
     auto *content = new QVBoxLayout;
-    content->setContentsMargins(14, 14, 14, 14);
+    content->setContentsMargins(kGap, kGap, kGap, kGap);
     content->addWidget(m_pages);
     all->addLayout(content, 1);
     setCentralWidget(middle);
@@ -388,20 +388,19 @@ MainWindow::MainWindow()
     connect(full, &QAction::triggered, this, [this] { setFull(!m_full); });
     connect(m_live, &LiveView::fullScreenRequested, this, [this] { setFull(true); });
     connect(m_playback, &PlaybackView::fullScreenRequested, this, [this] { setFull(true); });
-    m_side = side;
     m_content = content;
-    m_sideHandle = new QPushButton(QStringLiteral("›"), middle);
-    m_sideHandle->setObjectName(QStringLiteral("sideHandle"));
-    m_sideHandle->setToolTip(tr("Show the sidebar (Ctrl+B)"));
-    m_sideHandle->setAccessibleName(m_sideHandle->toolTip());
-    m_sideHandle->setFocusPolicy(Qt::TabFocus);
-    connect(m_sideHandle, &QPushButton::clicked, this, [this] {
-        setSidebar(true);
+    m_nav = m_kept = new Sidebar(side, head, tr("Show the sidebar (Ctrl+B)"), tr("Hide the sidebar (Ctrl+B)"), middle);
+    connect(m_nav, &Sidebar::wanted, this, [this](bool on) {
+        setSidebar(on);
         m_settings.save();
     });
-    applySidebar();
+    middle->spare = [this] {
+        const int help = m_helpRoom ? m_helpRoom - qMax(0, m_pages->minimumSizeHint().width() - m_pages->minimumWidth()) : 0; // but no less than without it
+        return (m_alerts ? std::min(m_nav->width(), m_alerts->width()) : 0) + qMax(0, help);
+    };
+    middle->installEventFilter(this);
     m_leaveFull = new QPushButton(tr("Exit full screen"), middle);
-    m_leaveFull->setIcon(theme::icon(QStringLiteral("full")));
+    m_leaveFull->setIcon(theme::icon(QStringLiteral("full"), m_leaveFull));
     m_leaveFull->setToolTip(tr("Esc or F"));
     m_leaveFull->setFocusPolicy(Qt::NoFocus);
     m_leaveFull->hide();
@@ -416,7 +415,7 @@ MainWindow::MainWindow()
             m_mouse = at;
             m_still = 0;
             setIdle(false);
-        } else if (++m_still == 17 && !m_leaveFull->underMouse() && !m_sideHandle->underMouse() && !m_side->underMouse() && !m_recent->underMouse() && inFront()) {
+        } else if (++m_still == 17 && !m_leaveFull->underMouse() && !m_nav->underMouse() && !m_alerts->underMouse() && inFront()) {
             setIdle(true);
         }
     });
@@ -428,7 +427,7 @@ MainWindow::MainWindow()
     auto *bar = new QAction(this);
     bar->setShortcut(QKeySequence(QStringLiteral("Ctrl+B")));
     connect(bar, &QAction::triggered, this, [this] {
-        setSidebar(!sidebar());
+        setSidebar(!m_nav->open());
         m_settings.save();
     });
     addAction(bar);
@@ -507,18 +506,30 @@ MainWindow::MainWindow()
         m_live->addTool(a);
         m_playback->addTool(a);
     }
-    m_recentOn = new QAction(theme::icon(QStringLiteral("recent")), tr("Recent alerts"), this);
+    m_recentOn = new QAction(tr("Recent alerts"), this);
     m_recentOn->setObjectName(QStringLiteral("recentOn"));
-    m_recentOn->setToolTip(tr("Show recent alerts (E)"));
     m_recentOn->setShortcut(Qt::Key_E);
     m_recentOn->setCheckable(true);
     connect(m_recentOn, &QAction::triggered, this, &MainWindow::setRecent);
-    m_live->addAction(m_recentOn); // there also in full screen, without its button
-    m_live->addTool(m_recentOn);
+    m_live->addAction(m_recentOn); // only there
     m_recent = new RecentAlerts(m_events->shared());
     m_recent->setButtons(m_settings.recentKinds);
     m_recent->choose(m_settings.recentOnScreen, m_settings.recentCameras);
     m_live->setBeside(m_recent);
+    m_alerts = new Sidebar(m_recent, m_recent->head(), tr("Show recent alerts (E)"), tr("Hide recent alerts (E)"), middle);
+    connect(m_alerts, &Sidebar::wanted, this, &MainWindow::setRecent);
+    m_swap = new QAction(tr("Swap the sidebars"), this);
+    m_swap->setObjectName(QStringLiteral("swap"));
+    m_swap->setCheckable(true);
+    connect(m_swap, &QAction::triggered, this, [this](bool on) {
+        setSwapped(on);
+        m_settings.save();
+    });
+    for (QWidget *x : std::initializer_list<QWidget *>{side, m_nav->handle(), m_recent, m_alerts->handle()}) { // with the right button
+        x->addAction(m_swap);
+        x->setContextMenuPolicy(Qt::ActionsContextMenu);
+    }
+    setSwapped(m_settings.swapped);
     m_recent->loading = [this] { return m_live->playing() < m_live->shown(); };
     m_recent->talking = [this] { return m_live->talker()->state() != Talker::State::Quiet; };
     m_recent->awake = [this](int channel) { return m_live->showsNow(channel) && !m_live->asleep(channel); };
@@ -538,8 +549,10 @@ MainWindow::MainWindow()
         m_events->openEvent(event); // before the page asks for anything else
         showEvents();
     });
-    m_recent->setVisible(m_settings.recent);
-    m_recentOn->setChecked(m_settings.recent);
+    connect(m_pages, &QStackedWidget::currentChanged, this, [this] {
+        applySidebars();
+        applyNight();
+    });
     m_setup = new SettingsPage(programSettings());
     m_pages->addWidget(m_setup);
     m_setup->setPin(m_settings.pin);
@@ -674,7 +687,20 @@ QWidget *MainWindow::programSettings()
     auto *lookLine = new QHBoxLayout;
     lookLine->addWidget(label(tr("Light, dark, or match system"), "muted"), 1);
     lookLine->addWidget(look);
-    card(tr("Appearance"))->addLayout(lookLine);
+    auto *looks = card(tr("Appearance"));
+    looks->addLayout(lookLine);
+    auto *swap = new QCheckBox(m_swap->text());
+    swap->setObjectName(QStringLiteral("swapBox"));
+    swap->setChecked(m_settings.swapped);
+    connect(swap, &QCheckBox::toggled, m_swap, [this](bool on) {
+        if (on != m_swap->isChecked())
+            m_swap->trigger();
+    });
+    connect(m_swap, &QAction::toggled, swap, &QCheckBox::setChecked);
+    looks->addWidget(swap);
+    auto *swapNote = label(tr("Puts the navigation on the right and recent alerts on the left."), "muted");
+    swapNote->setWordWrap(true);
+    looks->addWidget(swapNote);
     auto *livePage = card(tr("Live page"));
     auto *back = new QCheckBox(tr("Return to all cameras after no activity for"));
     back->setObjectName(QStringLiteral("return"));
@@ -1210,7 +1236,7 @@ QString MainWindow::toastText() const { return m_toastText->text(); }
 
 void MainWindow::updateWatch()
 {
-    const bool wanted = m_settings.doorbell || m_settings.alerts.on || ((m_live->following() || m_settings.recent) && !m_resting);
+    const bool wanted = m_settings.doorbell || m_settings.alerts.on || ((m_live->following() || recentOn()) && !m_resting);
     for (auto i = m_links.cbegin(); i != m_links.cend(); ++i) {
         DoorWatch *&door = m_doors[i.key()];
         if (!door) {
@@ -1541,20 +1567,23 @@ void MainWindow::refusedBy(int number)
                      : notify(3'000'000 + number, tr("%1 rejected the password").arg(name), tr("ReoStation stopped trying so you don't get locked out."), tr("Enter password"), -1, change);
 }
 
+bool MainWindow::helpOpen() const { return m_help && !m_help->isHidden(); }
+
 void MainWindow::placeToast()
 {
-    m_toast->setMaximumWidth(qMax(200, centralWidget()->width() - 40));
+    // Between what is at the edges, whose own buttons stay free.
+    const int beyond = helpOpen() ? HelpPanel::Width : m_alerts->width();
+    const int from = m_nav->edge() == Qt::LeftEdge ? m_nav->width() : beyond, to = centralWidget()->width() - (m_nav->width() + beyond - from);
+    m_toast->setMaximumWidth(qMax(200, to - from - 40));
     m_toast->adjustSize();
     const bool talk = m_pages->currentWidget() == m_live && m_live->maximised() >= 0; // leave its button free
-    m_toast->move((centralWidget()->width() - m_toast->width()) / 2, centralWidget()->height() - m_toast->height() - (talk ? 96 : 26));
+    m_toast->move((from + to - m_toast->width()) / 2, centralWidget()->height() - m_toast->height() - (talk ? 96 : 26));
     m_toast->raise();
     m_leaveFull->adjustSize();
-    const int beside = m_pages->currentWidget() == m_live && m_settings.recent ? RecentAlerts::Width + 10 : 0; // its own buttons stay free
-    m_leaveFull->move(centralWidget()->width() - m_leaveFull->width() - 16 - beside, 16);
+    m_leaveFull->move(to - m_leaveFull->width() - 16, 16);
     m_leaveFull->raise();
-    const int wide = m_full ? 20 : 13; // the edge of the window is free; in full screen it lies on the picture
-    m_sideHandle->setGeometry(0, (centralWidget()->height() - 64) / 2, wide, 64);
-    m_sideHandle->raise();
+    m_nav->place(m_full);
+    m_alerts->place(m_full);
 }
 
 void MainWindow::setFull(bool on)
@@ -1572,30 +1601,101 @@ void MainWindow::changeEvent(QEvent *e)
 void MainWindow::setSidebar(bool on)
 {
     (m_full ? m_settings.sidebarFull : m_settings.sidebar) = on;
-    applySidebar();
+    if (on)
+        m_kept = m_nav;
+    applySidebars();
+}
+
+void MainWindow::setSwapped(bool on)
+{
+    m_settings.swapped = on;
+    m_swap->setChecked(on);
+    m_nav->setEdge(on ? Qt::RightEdge : Qt::LeftEdge);
+    m_alerts->setEdge(on ? Qt::LeftEdge : Qt::RightEdge);
+    auto *all = static_cast<QHBoxLayout *>(centralWidget()->layout());
+    for (const Sidebar *s : {m_nav, m_alerts}) {
+        all->removeWidget(s->panel());
+        all->insertWidget(s->edge() == Qt::LeftEdge ? 0 : -1, s->panel());
+    }
+    applySidebars();
+    placeHelp();
+}
+
+void MainWindow::applySidebars()
+{
+    const QWidget *page = m_pages->currentWidget();
+    const bool live = page == m_live;
+    bool nav = sidebar(), list = recentOn() && live;
+    // Without room for both the one opened last stays. The other comes back with its handle, or once there is room again.
+    if (nav && list && width() < 2 * Sidebar::Width + 2 * (m_full ? 0 : kGap) + m_live->minimumSizeHint().width())
+        (m_kept == m_nav ? list : nav) = false;
+    list = list && !helpOpen(); // which has its place meanwhile
+    const bool one = m_nav->show(nav, !nav && !m_idle), other = m_alerts->show(list, live && !list && !m_idle && !helpOpen());
+    m_recentOn->setChecked(list);
+    const Sidebar *right = m_nav->edge() == Qt::RightEdge ? m_nav : m_alerts;
+    const int free = m_full && !right->open() && (right == m_nav || live) ? Sidebar::HandleFull : 0; // also while it is away with the pointer
+    m_live->setFree(free);
+    m_playback->setFree(free);
+    if (other)
+        feedRecent();
+    if (one || other)
+        placeHelp();
     placeToast();
 }
 
-void MainWindow::applySidebar()
+// Around video in full screen all is dark, whatever the theme is.
+void MainWindow::applyNight()
 {
-    m_side->setVisible(sidebar());
-    m_sideHandle->setVisible(!sidebar() && !m_idle);
+    const QWidget *page = m_pages->currentWidget();
+    theme::setNight(centralWidget(), m_full && (page == m_live || page == m_playback));
+}
+
+bool MainWindow::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == centralWidget() && e->type() == QEvent::LayoutRequest && m_alerts) // the page may need more room now, or less
+        applySidebars();
+    return QMainWindow::eventFilter(o, e);
+}
+
+// From the left edge to the right one, whichever sidebar is there and whatever came later.
+bool MainWindow::focusNextPrevChild(bool next)
+{
+    const auto place = [this](const QWidget *w) {
+        for (const Sidebar *s : {m_nav, m_alerts})
+            if (w == s->handle() || s->panel()->isAncestorOf(w))
+                return s->edge() == Qt::LeftEdge ? 0 : 2;
+        if (m_help->isAncestorOf(w))
+            return m_alerts->edge() == Qt::LeftEdge ? 0 : 2;
+        return 1;
+    };
+    QWidget *now = focusWidget();
+    QList<QWidget *> all;
+    for (QWidget *w = nextInFocusChain(); w != this; w = w->nextInFocusChain())
+        if (w == now || ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy() && w->isVisible() && w->isEnabled() && w->window() == this))
+            all << w;
+    std::ranges::stable_sort(all, {}, place);
+    if (all.isEmpty() || all == QList{now})
+        return false;
+    const qsizetype at = all.indexOf(now), n = all.size();
+    all[at < 0 ? (next ? 0 : n - 1) : (at + (next ? 1 : n - 1)) % n]->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+    return true;
 }
 
 void MainWindow::setRecent(bool on)
 {
-    m_settings.recent = on;
+    (m_full ? m_settings.recentFull : m_settings.recent) = on;
     m_settings.save();
-    m_recentOn->setChecked(on);
-    m_recent->setVisible(on);
-    feedRecent();
+    if (on) {
+        m_kept = m_alerts;
+        setHelp(false); // it is in the same place
+    }
+    applySidebars();
     updateWatch();
-    placeToast();
 }
 
 void MainWindow::feedRecent()
 {
-    const bool on = m_settings.recent && m_live->active();
+    const bool on = m_alerts->open() && m_live->active();
     if (!on)
         m_recent->setActive(false); // before it asks for anything else
     m_recent->follow(m_live->around());
@@ -1607,7 +1707,9 @@ void MainWindow::applyFull()
     if (m_full == isFullScreen())
         return;
     m_full = isFullScreen();
-    applySidebar();
+    applyNight();
+    applySidebars();
+    updateWatch();
     if (m_full)
         setHelp(false);
     placeHelp();
@@ -1638,15 +1740,15 @@ void MainWindow::setIdle(bool on)
         return;
     m_idle = on;
     m_leaveFull->setVisible(m_full && !on);
-    applySidebar();
+    applySidebars();
     on ? QApplication::setOverrideCursor(Qt::BlankCursor) : QApplication::restoreOverrideCursor();
 }
 
 void MainWindow::resizeEvent(QResizeEvent *e)
 {
     QMainWindow::resizeEvent(e);
+    applySidebars();
     placeHelp();
-    placeToast();
 }
 
 void MainWindow::note(const QString &text, const QString &action, const std::function<void()> &run)
@@ -2795,28 +2897,29 @@ void MainWindow::setHelp(bool on)
     }
     m_help->setVisible(on);
     m_helpButton->setChecked(on || m_pages->currentWidget() == m_helpPage);
+    applySidebars();
     placeHelp();
 }
 
-// Beside the page if that leaves enough of it, or else over its right side.
+// In the place of recent alerts, opposite the navigation. The page makes room as far as it can; the rest of it is covered.
 void MainWindow::placeHelp()
 {
-    const int gap = m_full ? 0 : 14;
-    int right = gap, page = 0;
-    if (!m_help->isHidden()) {
+    const int gap = m_full ? 0 : kGap;
+    const Qt::Edge edge = m_alerts->edge();
+    int page = 0;
+    m_helpRoom = 0;
+    if (helpOpen()) {
         const QWidget *all = centralWidget();
-        m_help->setGeometry(all->width() - HelpPanel::Width, 0, HelpPanel::Width, all->height());
+        Sidebar::style(m_help, "side", edge);
+        m_help->setGeometry(edge == Qt::LeftEdge ? 0 : all->width() - HelpPanel::Width, 0, HelpPanel::Width, all->height());
         m_help->raise();
         page = qMax(560, m_pages->currentWidget()->minimumSizeHint().width());
-        if (all->width() - (m_side->isHidden() ? 0 : m_side->width()) - 2 * gap - HelpPanel::Width >= page)
-            right += HelpPanel::Width;
-        else
-            page = 0;
+        m_helpRoom = qBound(0, all->width() - m_nav->width() - 2 * gap - page, HelpPanel::Width);
         if (m_toast->isVisible())
             m_toast->raise();
     }
     m_pages->setMinimumWidth(page); // of this page only, or the widest of them would make the window grow
-    if (const QMargins m(gap, gap, right, gap); m_content->contentsMargins() != m)
+    if (const QMargins m(gap + (edge == Qt::LeftEdge ? m_helpRoom : 0), gap, gap + (edge == Qt::RightEdge ? m_helpRoom : 0), gap); m_content->contentsMargins() != m)
         m_content->setContentsMargins(m);
 }
 

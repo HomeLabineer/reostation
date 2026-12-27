@@ -34,7 +34,7 @@ public:
     explicit AlertPainter(AlertList *list) : QStyledItemDelegate(list), m_list(list) {}
     void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &index) const override
     {
-        const auto &c = theme::now();
+        const auto &c = theme::of(m_list);
         const EventList::Item &item = m_list->at(index.row());
         const int kind = Timeline::mainKind(item.what.kinds);
         const QRect r(o.rect.topLeft(), QSize(m_list->width() - kBar, o.rect.height() - kGap));

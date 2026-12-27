@@ -449,7 +449,8 @@ void PlaybackView::updateBar(Pane *p)
     p->volume->setVisible(volume && p->hover);
     p->bar->setVisible((several && (p->hover || p->view->hasPicture())) || (volume && p->hover));
     p->bar->adjustSize();
-    p->bar->move(qMax(0, p->view->width() - p->bar->width() - 6), 6);
+    const int free = p->view->mapTo(m_canvas, QPoint(p->view->width(), 0)).x() >= m_canvas->width() - 1 ? m_free : 0;
+    p->bar->move(qMax(0, p->view->width() - p->bar->width() - 6 - free), 6);
     p->bar->raise();
 }
 
@@ -747,6 +748,13 @@ void PlaybackView::addTool(QAction *a)
     for (auto *x : m_controls->findChildren<QToolButton *>())
         if (x->toolButtonStyle() == Qt::ToolButtonIconOnly && !x->property("round").toBool() && !x->icon().isNull())
             x->setProperty("tight", true); // there are many of them in one row
+}
+
+void PlaybackView::setFree(int right)
+{
+    if (std::exchange(m_free, right) != right)
+        for (Pane *p : std::as_const(m_panes))
+            updateBar(p);
 }
 
 void PlaybackView::setLargeOnly(bool on)

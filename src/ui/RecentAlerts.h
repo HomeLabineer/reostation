@@ -9,8 +9,8 @@
 #include "EventStore.h"
 #include <QDate>
 #include <QElapsedTimer>
-#include <QFrame>
 #include <QSet>
+#include <QWidget>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -18,6 +18,7 @@
 class AlertList;
 class CameraPick;
 class EventJob;
+class QHBoxLayout;
 class QLabel;
 class QTimer;
 class QToolButton;
@@ -40,11 +41,10 @@ int pause(int failures); // seconds until the next try
 
 } // namespace recent
 
-class RecentAlerts : public QFrame
+class RecentAlerts : public QWidget
 {
     Q_OBJECT
 public:
-    static constexpr int Width = 232;
     explicit RecentAlerts(EventStore *store, QWidget *parent = nullptr);
     ~RecentAlerts() override;
     void setCameras(const QList<Camera> &cams); // after the store was opened for them
@@ -65,6 +65,7 @@ public:
     const QList<EventList::Item> &items() const { return m_items; }
     bool hasPicture(int row) const;
     AlertList *list() const { return m_list; }
+    QHBoxLayout *head() const { return m_head; } // the top row
     QString stateText() const;
     int asked() const { return m_asked; } // how often a recorder was asked for something
 
@@ -122,6 +123,7 @@ private:
     QSet<QDate> m_days; // whose pictures on disk are known
     int m_asked = 0, m_ticks = 0;
     QTimer *m_tick, *m_soon;
+    QHBoxLayout *m_head;
     CameraPick *m_pick;
     QLabel *m_state;
     AlertList *m_list;

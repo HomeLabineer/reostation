@@ -30,6 +30,7 @@ struct Settings {
     bool boxes = false; // draw what the cameras recognise
     bool names = true, clock = false; // the camera's name, and date and time, on its picture
     bool sidebar = true, sidebarFull = false; // shown in a window, and in full screen
+    bool swapped = false; // the sidebars: this one on the right, recent alerts on the left
     bool doorbell = true; // say when someone rings
     alerts::Rules alerts;
     bool alertPictures = true; // a small one in each alert on the desktop
@@ -58,7 +59,7 @@ struct Settings {
     QString toldUpdate; // the version it told about, so it does that once
     QList<CameraGroup> groups;
     QSet<int> eventCameras; // shown on the events page; empty for all
-    bool recent = false; // the latest alerts beside live video
+    bool recent = false, recentFull = false; // the latest alerts beside live video, in a window and in full screen
     int recentKinds = Detection::Person | Detection::Vehicle | Detection::Animal; // of those with a button there
     bool recentOnScreen = true; // of the cameras on screen, or else of these; empty for all
     QSet<int> recentCameras;
