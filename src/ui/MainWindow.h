@@ -4,11 +4,14 @@
 #include "Settings.h"
 #include <QMainWindow>
 #include <QMap>
+#include <QPointer>
 #include <QSet>
 #include <functional>
 
 class AboutPage;
 class CameraList;
+class CameraWindow;
+class QImage;
 class CutPage;
 class DoorWatch;
 class AlertSettings;
@@ -33,6 +36,7 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 public:
     MainWindow();
+    ~MainWindow() override;
     void start();
     LiveView *live() const { return m_live; }
     PlaybackView *playback() const { return m_playback; }
@@ -57,6 +61,9 @@ public:
     static inline int presenceMs = 60000; // for tests
     QString lastTold() const { return m_lastTold; } // about who is there, in the window or on the desktop
     void report();
+    CameraWindow *openWindow(int channel); // of its own; there is one for each camera at most
+    void showMoment(int channel, const QDateTime &at); // in the recordings, from a little earlier
+    static inline int freshMs = 30000; // so long an alert is about what is happening now; for tests
     SettingsPage *settingsPage() const { return m_setup; }
     void openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void showCut();
@@ -101,6 +108,8 @@ private:
     void setAutostart(bool on);
     void askPin(const QString &why, const std::function<void()> &run); // for the PIN that is set
     void applyButtons(); // light and siren
+    void fillDeterrents();
+    QVBoxLayout *m_deterBox;
     QDialog *m_pinDialog = nullptr;
     std::function<void()> m_afterPin;
     void openSave(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
@@ -123,14 +132,20 @@ private:
     void updateWatch();
     void readLabels();
     void tellLabels(int names, int times, int of); // cameras that write them into the picture; of < 0: not known
+    bool inFront() const;
     void wake();
     void rest(); // everything that asks the recorder for something, but for the alerts
     // A message of the desktop's; one with the same key takes its place.
     void notify(int key, const QString &title, const QString &text, const QString &button, int milliseconds, const std::function<void()> &run);
+    // About something a camera has seen just now: a click shows it live, or once it is over, its recording.
+    void notifySeen(int key, int channel, int kinds, const QString &title, const QString &text, const QString &live, int fresh, int milliseconds, const std::function<void()> &run);
+    void send(int key, const QImage &picture);
+    void findDevices(QWidget *dialog);
     QString cameraName(int channel) const;
 
 private slots:
     void notified(uint id, const QString &action);
+    void closed(uint id, uint why);
     void allowed(uint id, const QString &token); // the desktop lets the click bring us to the front
 
 private:
@@ -173,10 +188,21 @@ private:
     QMap<int, DoorWatch *> m_doors; // by recorder
     struct Notice {
         uint id = 0;
-        std::function<void()> run;
+        QString title, text;
+        struct Button {
+            QString key, text;
+            std::function<void()> run;
+        };
+        QList<Button> buttons;
+        std::function<void()> run; // for a click on the rest of it
+        int milliseconds = -1;
+        int serial = 0; // of the event it is about
+        bool closed = false;
     };
     QHash<uint, QString> m_tokens;
     QHash<int, Notice> m_notices;
+    int m_serial = 0;
+    QMap<int, QPointer<CameraWindow>> m_windows;
     alerts::Judge m_judge;
     AlertSettings *m_alertSettings;
     QSystemTrayIcon *m_tray = nullptr;

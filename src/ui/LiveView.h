@@ -5,6 +5,7 @@
 #include "NvrHttp.h"
 #include <QWidget>
 #include <functional>
+#include <memory>
 
 class LayoutEditor;
 class Pager;
@@ -20,12 +21,14 @@ class QTimer;
 class QProgressBar;
 class QToolButton;
 class Talker;
+class Timeline;
 
 class LiveView : public QWidget
 {
     Q_OBJECT
 public:
-    explicit LiveView(QWidget *parent = nullptr);
+    // alone: for one camera in a window of its own; it remembers nothing and has no layouts.
+    explicit LiveView(QWidget *parent = nullptr, bool alone = false);
     ~LiveView() override;
     static inline QString statePath; // empty uses the settings folder
 
@@ -35,6 +38,12 @@ public:
     void maximise(int channel); // -1 returns to the layout
     int maximised() const { return m_single; }
     int playing() const;
+    double shapeOf(int channel) const { return m_state.shapes.value(channel, 16.0 / 9); }
+    void setReturn(int minutes); // back to all cameras when nobody touches anything for so long; 0 for never
+    static inline int minuteMs = 60000, batteryMs = 180000; // for tests
+    bool asleep(int channel) const; // a battery camera nobody has asked for
+    Timeline *timeline() const { return m_strip; }
+    int eventsKnown() const { return int(m_stripEvents.size()); }
     bool showsNow(int channel) const; // it is on screen, not on another page
     void setOnline(int channel, bool on);
     QList<Camera> onScreen() const; // online ones
@@ -74,15 +83,21 @@ public:
 
     struct Buttons { // light and siren: allowed here, and only with the PIN
         bool light = true, siren = true, lightPin = false, sirenPin = false;
+        bool allLights = true, allSirens = true, allLightsPin = false, allSirensPin = false;
+        QSet<int> noLight, noSiren; // cameras the buttons for all leave out
     };
+    const QHash<int, deter::Able> &deterrents() const { return m_deter; }
     void setButtons(const Buttons &b);
     std::function<void(const QString &why, const std::function<void()> &run)> withPin; // runs it once the PIN was right
 
 signals:
+    void deterrentsKnown(); // which cameras have a light or siren
     void refused(int channel); // its device doesn't accept the password any more
     void maximisedChanged(int channel);
     void boxesChanged(bool on);
     void fullScreenRequested();
+    void windowRequested(int channel); // for a window of its own
+    void recordingRequested(int channel, const QDateTime &at);
     void message(const QString &text);
     void followChanged(bool on);
     void labelsMoved(); // MpvWidget::titlePlaces is different now
@@ -113,9 +128,26 @@ private:
     void updateEditPanel();
     void updateTalk();
     void updatePad();
-    void updateDeter(); // light and siren
+    void updateDeter(); // light, siren and messages
+    void openHome(); // the part of the picture the open camera starts with
+    void keepView();
+    void rouse(Tile &t);
+    void fillStrip();
+    void showStrip();
+    void leaveStrip();
+    void comeBack();
+    void askDeter(const QList<int> &channels);
     void switchLight();
     void askForSiren();
+    void switchAllLights();
+    void askForAllSirens();
+    QList<int> withLight() const; // of those the buttons for all are about
+    QList<int> withSiren() const;
+    void sirens(const QList<int> &channels, bool on);
+    // Does it on each camera, as far as they let us, and tells which said yes.
+    void onEach(const QList<int> &channels, const std::function<void(NvrHttp &, int)> &what, const std::function<void(const QList<int> &)> &done);
+    void sure(const QString &title, const QString &question, const QString &more, const QString &button, const std::function<void()> &run);
+    QString namesOf(const QList<int> &channels) const;
     void showLabels(const QHash<int, QPointF> &places);
     void makeLarge(int channel);
     void lookAgain(); // whom to follow now
@@ -153,12 +185,24 @@ private:
     Talker *m_talker;
     PtzPad *m_pad;
     QWidget *m_talkBar;
-    QToolButton *m_talk, *m_light, *m_siren;
+    QToolButton *m_talk, *m_say, *m_light, *m_siren, *m_allLights, *m_allSirens;
     QHash<int, deter::Able> m_deter; // by camera, once asked
     Buttons m_buttons;
     bool m_switching = false;
-    int m_sounding = -1; // the camera whose siren is on, as far as we know
+    bool m_deterAsked = false;
+    QSet<int> m_sounding; // cameras whose siren is on, as far as we know
     QTimer *m_sirenOver;
     QProgressBar *m_level;
     bool m_resting = false;
+    const bool m_alone;
+    bool m_atHome = false; // the open camera shows the part it starts with
+    QToolButton *m_own, *m_keep, *m_stripButton;
+    int m_returnAfter = 0;
+    QTimer *m_idle, *m_stripTimer;
+    Timeline *m_strip;
+    struct Look; // a search for the strip that is under way
+    std::shared_ptr<Look> m_look;
+    int m_stripFor = -1;
+    QDateTime m_stripUntil; // events are known up to here
+    QList<Detection> m_stripEvents;
 };

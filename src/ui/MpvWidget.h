@@ -28,6 +28,7 @@ public:
     bool isPaused() const { return m_paused; }
     void setSpeed(double s);
     void setMuted(bool on);
+    double volume() const; // percent
     bool audible() const; // a sound track is playing and not muted
     static inline bool silent = false; // for tests: play sound without a speaker
     bool saveSnapshot(const QString &path);
@@ -43,6 +44,7 @@ public:
     void resetZoom();
     void setZoomable(bool on);
     QRectF visiblePart() const; // of the picture, in fractions; right when the widget has its shape
+    QRectF partAround() const; // the same around its middle, so it comes back in a widget of any shape
     void setVisiblePart(const QRectF &r);
     // Where a point of the picture (0..1 each way) currently appears in the widget.
     QPointF pictureToWidget(const QPointF &p) const;
@@ -86,6 +88,7 @@ protected:
 private:
     friend struct MpvCallbacks;
     void handleEvents();
+    void applyVolume();
     QSizeF shownSize() const;
     void applyZoom();
     void command(const QByteArrayList &args, quint64 id = 0);
@@ -103,7 +106,8 @@ private:
     qint64 m_wanted = -1, m_current = -1;
     double m_position = 0;
     QDateTime m_time;
-    bool m_live = false;
+    bool m_live = false, m_sideways = false;
+    Mode m_mode;
     QSize m_videoSize;
     double m_zoom = 1;
     QPointF m_pan; // of the picture's centre from the widget's, in pixels

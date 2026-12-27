@@ -3,6 +3,9 @@
 #include "AlertSettings.h"
 #include "Async.h"
 #include "CameraList.h"
+#include "CameraWindow.h"
+#include "Find.h"
+#include "Volumes.h"
 #include "CutPage.h"
 #include "Autostart.h"
 #include "EventPictures.h"
@@ -21,15 +24,22 @@
 #include "Theme.h"
 #include "Timeline.h"
 
+#include <atomic>
 #include <map>
 #include <QFileInfo>
 #include <QDir>
 #include <QDBusConnection>
+#include <QDBusArgument>
+#include <QDBusMetaType>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QAction>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QImage>
+#include <QListWidget>
+#include <QMutex>
 #include <QActionGroup>
 #include <QApplication>
 #include <QDesktopServices>
@@ -49,6 +59,21 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
+
+// A picture in the form the desktop's notifications take: "(iiibiiay)".
+struct NoticePicture {
+    QImage image; // RGB888
+};
+Q_DECLARE_METATYPE(NoticePicture)
+static QDBusArgument &operator<<(QDBusArgument &a, const NoticePicture &p)
+{
+    a.beginStructure();
+    a << p.image.width() << p.image.height() << int(p.image.bytesPerLine()) << false << 8 << 3
+      << QByteArray(reinterpret_cast<const char *>(p.image.constBits()), p.image.sizeInBytes());
+    a.endStructure();
+    return a;
+}
+static const QDBusArgument &operator>>(const QDBusArgument &a, NoticePicture &) { return a; } // never comes back
 
 static QPushButton *navButton(const QString &text, const QString &icon, const QString &tip, const QString &keys)
 {
@@ -76,9 +101,20 @@ static void pressWith(QWidget *window, QAbstractButton *b, const QString &keys)
 
 MainWindow::MainWindow()
 {
+    qDBusRegisterMetaType<NoticePicture>();
     setWindowTitle(tr("ReoViewer"));
     resize(1440, 880);
     m_settings = Settings::load();
+    Volumes::all().restore(m_settings.ownVolume, m_settings.volumes);
+    auto *keepVolumes = new QTimer(this); // not at every step of the slider
+    keepVolumes->setSingleShot(true);
+    keepVolumes->setInterval(700);
+    connect(keepVolumes, &QTimer::timeout, this, [this] { m_settings.save(); });
+    connect(&Volumes::all(), &Volumes::changed, this, [this, keepVolumes] {
+        m_settings.ownVolume = Volumes::all().on();
+        m_settings.volumes = Volumes::all().saved();
+        keepVolumes->start();
+    });
     m_live = new LiveView;
     m_playback = new PlaybackView;
     m_recorder = new RecorderPage;
@@ -316,7 +352,7 @@ MainWindow::MainWindow()
             m_mouse = at;
             m_still = 0;
             setIdle(false);
-        } else if (++m_still == 17 && !m_leaveFull->underMouse() && !m_sideHandle->underMouse() && !m_side->underMouse() && isActiveWindow()) {
+        } else if (++m_still == 17 && !m_leaveFull->underMouse() && !m_sideHandle->underMouse() && !m_side->underMouse() && inFront()) {
             setIdle(true);
         }
     });
@@ -430,8 +466,15 @@ MainWindow::MainWindow()
     m_retry->setInterval(20000);
     connect(m_retry, &QTimer::timeout, this, &MainWindow::retry);
     connect(m_live, &LiveView::followChanged, this, &MainWindow::updateWatch);
+    connect(m_live, &LiveView::windowRequested, this, &MainWindow::openWindow);
+    connect(m_live, &LiveView::recordingRequested, this, [this](int channel, const QDateTime &at) {
+        showPlayback(channel);
+        m_playback->goTo(at);
+    });
+    m_live->setReturn(m_settings.returnAfter);
     m_live->withPin = [this](const QString &why, const std::function<void()> &run) { askPin(why, run); };
     applyButtons();
+    connect(m_live, &LiveView::deterrentsKnown, this, &MainWindow::fillDeterrents);
     connect(m_live, &LiveView::maximisedChanged, this, &MainWindow::placeToast); // the buttons on the picture stay free
     connect(m_pages, &QStackedWidget::currentChanged, this, &MainWindow::placeToast);
     connect(m_live, &LiveView::refused, this, [this](int channel) { refusedBy(devices::numberOf(channel)); });
@@ -442,6 +485,8 @@ MainWindow::MainWindow()
                                           QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("ActionInvoked"), this, SLOT(notified(uint, QString)));
     QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
                                           QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("ActivationToken"), this, SLOT(allowed(uint, QString)));
+    QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+                                          QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("NotificationClosed"), this, SLOT(closed(uint, uint)));
     tellLabels(0, 0, -1);
     setNames(m_settings.names);
     setClock(m_settings.clock);
@@ -450,6 +495,12 @@ MainWindow::MainWindow()
     m_playback->setBoxes(m_settings.boxes);
     m_events->setBoxes(m_settings.boxes);
     updateList();
+}
+
+MainWindow::~MainWindow()
+{
+    for (const auto &w : std::as_const(m_windows))
+        delete w.data();
 }
 
 // The part of the settings page that is about this program.
@@ -517,6 +568,45 @@ QWidget *MainWindow::programSettings()
     lookLine->addWidget(label(tr("Light, dark or the same as the desktop"), "muted"), 1);
     lookLine->addWidget(look);
     card(tr("Look"))->addLayout(lookLine);
+    auto *livePage = card(tr("Live page"));
+    auto *back = new QCheckBox(tr("Go back to all cameras when nobody has touched ReoViewer for"));
+    back->setObjectName(QStringLiteral("return"));
+    auto *after = new QComboBox;
+    after->setObjectName(QStringLiteral("returnAfter"));
+    after->setAccessibleName(tr("Time until all cameras are back"));
+    after->setFocusPolicy(Qt::StrongFocus);
+    for (int m : {1, 2, 5, 10, 30, 60})
+        after->addItem(m == 1 ? tr("a minute") : m == 60 ? tr("an hour") : tr("%1 minutes").arg(m), m);
+    if (after->findData(m_settings.returnAfter) < 0 && m_settings.returnAfter)
+        after->addItem(tr("%1 minutes").arg(m_settings.returnAfter), m_settings.returnAfter);
+    after->setCurrentIndex(after->findData(m_settings.returnAfter ? m_settings.returnAfter : 5));
+    back->setChecked(m_settings.returnAfter > 0);
+    after->setEnabled(back->isChecked());
+    const auto keepReturn = [=, this] {
+        after->setEnabled(back->isChecked());
+        m_settings.returnAfter = back->isChecked() ? after->currentData().toInt() : 0;
+        m_settings.save();
+        m_live->setReturn(m_settings.returnAfter);
+    };
+    connect(back, &QCheckBox::clicked, this, keepReturn);
+    connect(after, &QComboBox::activated, this, keepReturn);
+    auto *backLine = new QHBoxLayout;
+    backLine->addWidget(back);
+    backLine->addWidget(after);
+    backLine->addStretch();
+    livePage->addLayout(backLine);
+    auto *backNote = label(tr("Never while you listen to a camera or talk through it. Cameras in windows of their own stay as they are."), "muted");
+    backNote->setWordWrap(true);
+    livePage->addWidget(backNote);
+    auto *volume = new QCheckBox(tr("Give each camera a volume of its own"));
+    volume->setObjectName(QStringLiteral("ownVolume"));
+    volume->setChecked(m_settings.ownVolume);
+    connect(volume, &QCheckBox::clicked, this, [](bool on) { Volumes::all().setOn(on); });
+    auto *sounds = card(tr("Sound"));
+    sounds->addWidget(volume);
+    auto *soundNote = label(tr("Adds a slider next to the loudspeaker on the picture, live and in recordings. ReoViewer remembers it for each camera. Off, only your system's volume counts."), "muted");
+    soundNote->setWordWrap(true);
+    sounds->addWidget(soundNote);
     auto *names = new QCheckBox(tr("Show the cameras' names (T)"));
     names->setChecked(m_settings.names);
     connect(names, &QCheckBox::toggled, m_names, [this](bool on) {
@@ -558,13 +648,22 @@ QWidget *MainWindow::programSettings()
     });
     connect(m_alertSettings, &AlertSettings::tryRequested, this, [this] {
         const int ch = m_cams.isEmpty() ? -1 : m_cams.first().channel;
-        notify(ch, tr("Person"), ch < 0 ? tr("Front door") : cameraName(ch), tr("Show"), -1, [this, ch] { this->look(ch); }); // not the menu of that name here
+        notifySeen(ch, ch, Detection::Person, tr("Person"), ch < 0 ? tr("Front door") : cameraName(ch), tr("Live"), freshMs, -1, [this, ch] { this->look(ch); }); // not the menu of that name here
     });
     auto *alertCard = card(tr("Alerts"));
     alertCard->addWidget(m_alertSettings);
     auto *when = label(tr("They come from your desktop while ReoViewer is running, also when its window is closed if that is on below."), "muted");
     when->setWordWrap(true);
     alertCard->addWidget(when);
+    auto *withPicture = new QCheckBox(tr("Show a small picture in the alert"));
+    withPicture->setObjectName(QStringLiteral("alertPictures"));
+    withPicture->setToolTip(tr("Your desktop may show alerts on the locked screen, too"));
+    withPicture->setChecked(m_settings.alertPictures);
+    connect(withPicture, &QCheckBox::clicked, this, [this](bool on) {
+        m_settings.alertPictures = on;
+        m_settings.save();
+    });
+    alertCard->addWidget(withPicture);
     auto *offline = new QCheckBox(tr("Tell me when a camera or recorder goes offline, and when it is back"));
     offline->setChecked(m_settings.offline);
     connect(offline, &QCheckBox::clicked, this, [this](bool on) {
@@ -612,53 +711,67 @@ QWidget *MainWindow::programSettings()
         grid->addWidget(b, at, column);
         return b;
     };
-    auto *light = box(tr("Light button"), "allowLight", 0, 0), *lightPin = box(tr("Ask for the PIN"), "lightPin", 0, 1);
-    auto *siren = box(tr("Siren button"), "allowSiren", 1, 0), *sirenPin = box(tr("Ask for the PIN"), "sirenPin", 1, 1);
-    lightPin->setAccessibleName(tr("Ask for the PIN before switching the light"));
-    sirenPin->setAccessibleName(tr("Ask for the PIN before sounding the siren"));
-    auto *about = label(tr("For cameras that have them, on the live page with one camera open. Without a PIN, ReoViewer asks if you are sure before it sounds a siren. This is about the buttons here only: what the cameras do by themselves, and other apps, aren't affected."), "muted");
+    struct One {
+        QCheckBox *on, *pin;
+        bool Settings::*allowed, Settings::*wantsPin;
+    };
+    const auto one = [&](const QString &text, const char *on, const char *pin, int at, bool Settings::*allowed, bool Settings::*wantsPin) {
+        One o{box(text, on, at, 0), box(tr("Ask for the PIN"), pin, at, 1), allowed, wantsPin};
+        o.pin->setAccessibleName(tr("%1: ask for the PIN").arg(text));
+        return o;
+    };
+    const QList<One> all4{one(tr("Light of the open camera"), "allowLight", "lightPin", 0, &Settings::light, &Settings::lightPin),
+                          one(tr("Siren of the open camera"), "allowSiren", "sirenPin", 1, &Settings::siren, &Settings::sirenPin),
+                          one(tr("All floodlights at once"), "allowAllLights", "allLightsPin", 2, &Settings::allLights, &Settings::allLightsPin),
+                          one(tr("All sirens at once"), "allowAllSirens", "allSirensPin", 3, &Settings::allSirens, &Settings::allSirensPin)};
+    m_deterBox = new QVBoxLayout;
+    buttons->addLayout(m_deterBox);
+    auto *about = label(tr("Without a PIN, ReoViewer asks if you are sure before it sounds a siren or turns on all floodlights. What is off or needs the PIN for one camera, is so for all at once, too. "
+                           "This is about the buttons on the live page only: what the cameras do by themselves, and other apps, aren't affected."), "muted");
     about->setWordWrap(true);
     buttons->addWidget(about);
     const auto showButtons = [=, this] {
-        light->setChecked(m_settings.light);
-        siren->setChecked(m_settings.siren);
-        lightPin->setChecked(m_settings.lightPin);
-        sirenPin->setChecked(m_settings.sirenPin);
-        lightPin->setEnabled(m_settings.light);
-        sirenPin->setEnabled(m_settings.siren);
+        for (int i = 0; i < all4.size(); ++i) {
+            const One &o = all4[i];
+            const One &single = all4[i % 2]; // what holds for one camera holds for all of them
+            o.on->setChecked(m_settings.*o.allowed && m_settings.*single.allowed);
+            o.on->setEnabled(i < 2 || m_settings.*single.allowed);
+            o.pin->setChecked(m_settings.*o.wantsPin || m_settings.*single.wantsPin);
+            o.pin->setEnabled(m_settings.*o.allowed && m_settings.*single.allowed && (i < 2 || !(m_settings.*single.wantsPin)));
+        }
         applyButtons();
     };
     const auto keep = [=, this](const QString &sealed) {
         m_settings.pin = sealed;
         if (sealed.isEmpty())
-            m_settings.lightPin = m_settings.sirenPin = false;
+            for (const One &o : all4)
+                m_settings.*o.wantsPin = false;
         m_settings.save();
         m_setup->setPin(sealed);
         tell();
         showButtons();
     };
-    light->setChecked(m_settings.light);
-    siren->setChecked(m_settings.siren);
-    lightPin->setChecked(m_settings.lightPin);
-    sirenPin->setChecked(m_settings.sirenPin);
-    lightPin->setEnabled(m_settings.light);
-    sirenPin->setEnabled(m_settings.siren);
-    for (const auto &[b, value] : {std::pair(light, &Settings::light), {siren, &Settings::siren}, {lightPin, &Settings::lightPin}, {sirenPin, &Settings::sirenPin}}) {
-        const bool wantsPin = b == lightPin || b == sirenPin;
-        connect(b, &QCheckBox::clicked, this, [=, this](bool on) {
-            if (on && wantsPin && m_settings.pin.isEmpty()) { // there has to be one first
+    for (const One &o : all4) {
+        connect(o.on, &QCheckBox::clicked, this, [=, this](bool on) {
+            m_settings.*o.allowed = on;
+            m_settings.save();
+            showButtons();
+        });
+        connect(o.pin, &QCheckBox::clicked, this, [=, this](bool on) {
+            if (on && m_settings.pin.isEmpty()) { // there has to be one first
                 showButtons();
                 askForPin([=, this](const QString &sealed) {
-                    m_settings.*value = true;
+                    m_settings.*o.wantsPin = true;
                     keep(sealed);
                 });
                 return;
             }
-            m_settings.*value = on;
+            m_settings.*o.wantsPin = on;
             m_settings.save();
             showButtons();
         });
     }
+    QMetaObject::invokeMethod(this, showButtons, Qt::QueuedConnection); // once the window is complete
     connect(set, &QPushButton::clicked, this, [=, this] { askForPin(keep); });
     connect(remove, &QPushButton::clicked, this, [=] { keep({}); });
     all->addStretch();
@@ -734,7 +847,11 @@ void MainWindow::tellLabels(int names, int times, int of)
 
 void MainWindow::redrawNames()
 {
-    for (auto *v : findChildren<MpvWidget *>())
+    auto all = findChildren<MpvWidget *>();
+    for (const auto &w : std::as_const(m_windows))
+        if (w)
+            all += w->findChildren<MpvWidget *>();
+    for (auto *v : std::as_const(all))
         for (auto *w : v->findChildren<QWidget *>())
             w->update();
 }
@@ -782,8 +899,8 @@ void MainWindow::doorbell(int channel)
     note(tr("Someone is ringing at %1").arg(name), tr("Answer"), [this, channel] { answer(channel); });
     m_toastTimer->start(60000);
     QApplication::alert(this);
-    if (!isActiveWindow())
-        notify(1'000'000 + channel, tr("Someone is ringing"), name, tr("Answer"), 60000, [this, channel] { answer(channel); });
+    if (!inFront())
+        notifySeen(1'000'000 + channel, channel, Detection::Visitor, tr("Someone is ringing"), name, tr("Answer"), 2 * freshMs, 60000, [this, channel] { answer(channel); });
 }
 
 void MainWindow::noticed(const alerts::Seen &what)
@@ -797,8 +914,8 @@ void MainWindow::noticed(const alerts::Seen &what)
 void MainWindow::tell(int channel, int kinds)
 {
     const QString what = Timeline::names(kinds), name = cameraName(channel);
-    if (!isActiveWindow()) {
-        notify(channel, what, name, tr("Show"), -1, [this, channel] { look(channel); });
+    if (!inFront()) {
+        notifySeen(channel, channel, kinds, what, name, tr("Live"), freshMs, -1, [this, channel] { look(channel); });
         return;
     }
     // Whoever is looking at the live picture sees it for themselves. And someone at the door goes first.
@@ -809,32 +926,116 @@ void MainWindow::tell(int channel, int kinds)
 
 void MainWindow::notify(int key, const QString &title, const QString &text, const QString &button, int milliseconds, const std::function<void()> &run)
 {
+    Notice &n = m_notices[key];
+    n = {n.id, title, text, {{QStringLiteral("show"), button, run}}, run, milliseconds, ++m_serial, false};
+    send(key, {});
+}
+
+void MainWindow::notifySeen(int key, int channel, int kinds, const QString &title, const QString &text, const QString &live, int fresh, int milliseconds, const std::function<void()> &run)
+{
+    const QDateTime when = QDateTime::currentDateTime();
+    const auto recording = [this, channel, when] { showMoment(channel, when); };
+    Notice &n = m_notices[key];
+    n = {n.id, title, text, {{QStringLiteral("live"), live, run}, {QStringLiteral("recording"), tr("Recording"), recording}},
+         [=] { when.msecsTo(QDateTime::currentDateTime()) > fresh ? recording() : run(); }, milliseconds, ++m_serial, false};
+    send(key, {});
+    // The picture takes a moment, and the news shouldn't wait for it.
+    const Camera *cam = nullptr;
+    for (const Camera &c : std::as_const(m_cams))
+        if (c.channel == channel && c.online)
+            cam = &c;
+    if (!m_settings.alertPictures || !cam)
+        return;
+    runAsync(this, [cam = *cam, kinds] {
+        bc::Session s(devices::of(cam.channel).ep);
+        s.login();
+        return EventStore::image(eventpictures::glance(s, cam, 480, kinds));
+    }, [this, key, serial = n.serial, when](const QImage &i) {
+        const Notice now = m_notices.value(key);
+        // Not if it was clicked or closed meanwhile: it would come up again.
+        if (now.serial == serial && now.id && !now.closed && !i.isNull() && when.secsTo(QDateTime::currentDateTime()) < 10)
+            send(key, i);
+    }, [](const QString &) {}); // then there is none
+}
+
+void MainWindow::send(int key, const QImage &picture)
+{
+    const Notice &n = m_notices[key];
+    QStringList buttons{QStringLiteral("default"), n.buttons.first().text};
+    for (const auto &b : n.buttons)
+        buttons << b.key << b.text;
+    QVariantMap hints{{QStringLiteral("desktop-entry"), QGuiApplication::desktopFileName()}};
+    if (!picture.isNull()) {
+        hints[QStringLiteral("image-data")] = QVariant::fromValue(NoticePicture{picture.convertToFormat(QImage::Format_RGB888)});
+        hints[QStringLiteral("suppress-sound")] = true;
+    }
     QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
                                                     QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
-    m << QStringLiteral("ReoViewer") << m_notices.value(key).id << QGuiApplication::desktopFileName() << title << text.toHtmlEscaped()
-      << QStringList{QStringLiteral("default"), button, QStringLiteral("show"), button}
-      << QVariantMap{{QStringLiteral("desktop-entry"), QGuiApplication::desktopFileName()}} << milliseconds;
-    m_notices[key].run = run;
+    m << QStringLiteral("ReoViewer") << n.id << QGuiApplication::desktopFileName() << n.title << n.text.toHtmlEscaped() << buttons << hints << n.milliseconds;
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, key] {
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, key, serial = n.serial] {
         const QDBusPendingReply<uint> r = *w;
-        m_notices[key].id = r.isValid() ? r.value() : 0;
+        if (Notice &n = m_notices[key]; n.serial == serial)
+            n.id = r.isValid() ? r.value() : 0;
         w->deleteLater();
     });
 }
 
 void MainWindow::allowed(uint id, const QString &token) { m_tokens[id] = token; }
 
-void MainWindow::notified(uint id, const QString &)
+void MainWindow::closed(uint id, uint)
+{
+    m_tokens.remove(id);
+    for (Notice &n : m_notices)
+        if (id && n.id == id)
+            n.closed = true;
+}
+
+void MainWindow::notified(uint id, const QString &action)
 {
     if (const QString token = m_tokens.take(id); !token.isEmpty()) // comes just before the click
         qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
-    for (const Notice &n : std::as_const(m_notices))
+    for (Notice &n : m_notices)
         if (id && n.id == id && n.run) {
-            const auto run = n.run; // it may change the list
+            n.closed = true;
+            auto run = n.run; // it may change the list
+            for (const auto &b : std::as_const(n.buttons))
+                if (b.key == action)
+                    run = b.run;
             run();
             return;
         }
+}
+
+void MainWindow::showMoment(int channel, const QDateTime &at)
+{
+    m_toast->hide();
+    toFront();
+    showPlayback(channel);
+    if (m_pages->currentWidget() == m_playback)
+        m_playback->goTo(at.addSecs(-5));
+}
+
+CameraWindow *MainWindow::openWindow(int channel)
+{
+    for (const Camera &c : std::as_const(m_cams)) {
+        if (c.channel != channel)
+            continue;
+        if (CameraWindow *there = m_windows.value(channel); there && there->isVisible()) {
+            there->raise();
+            there->activateWindow();
+            return there;
+        }
+        auto *w = new CameraWindow(c);
+        m_windows[channel] = w;
+        w->live()->withPin = m_live->withPin;
+        connect(w->live(), &LiveView::message, this, [this](const QString &t) { note(t); });
+        connect(w->live(), &LiveView::refused, this, [this](int ch) { refusedBy(devices::numberOf(ch)); });
+        applyButtons();
+        w->show();
+        return w;
+    }
+    return nullptr;
 }
 
 void MainWindow::toFront()
@@ -864,6 +1065,9 @@ void MainWindow::look(int channel)
         updateList();
     }
 }
+
+// A window that was just closed to the tray can still count as active.
+bool MainWindow::inFront() const { return isVisible() && isActiveWindow(); }
 
 bool MainWindow::toastShown() const { return m_toast->isVisible(); }
 QString MainWindow::toastText() const { return m_toastText->text(); }
@@ -1116,6 +1320,8 @@ void MainWindow::heard(int number, const QHash<int, bool> &online)
     m_alertSettings->setCameras(firstLenses(m_cams), m_able);
     for (const auto &[channel, on] : std::as_const(changed)) {
         m_live->setOnline(channel, on);
+        if (CameraWindow *w = m_windows.value(channel))
+            w->live()->setOnline(channel, on);
         m_events->setOnline(channel, on);
         m_setup->setOnline(channel, on);
     }
@@ -1142,7 +1348,7 @@ void MainWindow::tellPresence(int key, const QString &title, const QString &text
     if (!m_settings.offline)
         return;
     m_lastTold = title;
-    isActiveWindow() ? note(title + QStringLiteral(". ") + text) : notify(key, title, text, tr("Open"), -1, [this] { toFront(); });
+    inFront() ? note(title + QStringLiteral(". ") + text) : notify(key, title, text, tr("Open"), -1, [this] { toFront(); });
 }
 
 void MainWindow::refusedBy(int number)
@@ -1157,7 +1363,7 @@ void MainWindow::refusedBy(int number)
         askForDevice(r, tr("The password isn't accepted any more. Type the new one."));
     };
     m_lastTold = tr("%1 doesn't accept the password").arg(name);
-    isActiveWindow() ? note(tr("%1 doesn't accept the password any more.").arg(name), tr("Type it…"), change)
+    inFront() ? note(tr("%1 doesn't accept the password any more.").arg(name), tr("Type it…"), change)
                      : notify(3'000'000 + number, tr("%1 doesn't accept the password").arg(name), tr("ReoViewer has stopped trying, so you aren't locked out."), tr("Type it"), -1, change);
 }
 
@@ -1307,7 +1513,68 @@ void MainWindow::unlock(const Settings::Recorder &r)
 void MainWindow::applyButtons()
 {
     const bool pin = !m_settings.pin.isEmpty();
-    m_live->setButtons({m_settings.light, m_settings.siren, m_settings.lightPin && pin, m_settings.sirenPin && pin});
+    const LiveView::Buttons b{m_settings.light, m_settings.siren, m_settings.lightPin && pin, m_settings.sirenPin && pin,
+                        m_settings.allLights, m_settings.allSirens, m_settings.allLightsPin && pin, m_settings.allSirensPin && pin, m_settings.noLight, m_settings.noSiren};
+    m_live->setButtons(b);
+    for (const auto &w : std::as_const(m_windows))
+        if (w)
+            w->live()->setButtons(b);
+}
+
+// Which cameras the buttons for all of them are about.
+void MainWindow::fillDeterrents()
+{
+    while (QLayoutItem *i = m_deterBox->takeAt(0)) {
+        delete i->widget();
+        delete i;
+    }
+    auto *table = new QWidget;
+    auto *grid = new QGridLayout(table);
+    grid->setContentsMargins(0, 8, 0, 4);
+    grid->setHorizontalSpacing(28);
+    grid->setVerticalSpacing(8);
+    const auto text = [](const QString &t, const char *kind) {
+        auto *l = new QLabel(t);
+        l->setTextFormat(Qt::PlainText);
+        l->setObjectName(QString::fromLatin1(kind));
+        return l;
+    };
+    int row = 1;
+    const auto &able = m_live->deterrents();
+    for (const Camera &c : firstLenses(m_cams)) {
+        const deter::Able a = able.value(c.channel);
+        if (!a.light && !a.siren)
+            continue;
+        grid->addWidget(text(c.name, "name"), row, 0);
+        const auto put = [&](int column, bool can, QSet<int> Settings::*left, const char *name, const QString &what) {
+            if (!can) {
+                grid->addWidget(text(QStringLiteral("–"), "muted"), row, column, Qt::AlignHCenter);
+                return;
+            }
+            auto *b = new QCheckBox;
+            b->setObjectName(QStringLiteral("%1%2").arg(QLatin1StringView(name)).arg(c.channel));
+            b->setAccessibleName(QStringLiteral("%1: %2").arg(c.name, what));
+            b->setChecked(!(m_settings.*left).contains(c.channel));
+            connect(b, &QCheckBox::clicked, this, [this, left, ch = c.channel](bool on) {
+                on ? void((m_settings.*left).remove(ch)) : void((m_settings.*left) << ch);
+                m_settings.save();
+                applyButtons();
+            });
+            grid->addWidget(b, row, column, Qt::AlignHCenter);
+        };
+        put(1, a.light, &Settings::noLight, "inLights", tr("All floodlights"));
+        put(2, a.siren, &Settings::noSiren, "inSirens", tr("All sirens"));
+        ++row;
+    }
+    if (row == 1) {
+        delete table;
+        return;
+    }
+    grid->addWidget(text(tr("Included in"), "muted"), 0, 0);
+    grid->addWidget(text(tr("All floodlights"), "muted"), 0, 1, Qt::AlignHCenter);
+    grid->addWidget(text(tr("All sirens"), "muted"), 0, 2, Qt::AlignHCenter);
+    grid->setColumnStretch(3, 1);
+    m_deterBox->addWidget(table);
 }
 
 void MainWindow::askPin(const QString &why, const std::function<void()> &run)
@@ -1395,7 +1662,31 @@ void MainWindow::askForDevice(const Settings::Recorder &r, const QString &proble
     password->setEchoMode(QLineEdit::Password);
     if (!isNew)
         password->setPlaceholderText(tr("Not changed"));
-    form->addRow(tr("&Address"), host);
+    host->setObjectName(QStringLiteral("address"));
+    auto *search = new QPushButton(tr("Find…"));
+    search->setObjectName(QStringLiteral("find"));
+    search->setAutoDefault(false);
+    search->setToolTip(tr("Look for Reolink devices on your network. No password is sent"));
+    connect(search, &QPushButton::clicked, this, [this, d] { findDevices(d); });
+    auto *where = new QHBoxLayout;
+    where->addWidget(host, 1);
+    where->addWidget(search);
+    auto *addressLabel = new QLabel(tr("&Address"));
+    addressLabel->setBuddy(host);
+    form->addRow(addressLabel, where);
+    auto *found = new QListWidget;
+    found->setObjectName(QStringLiteral("found"));
+    found->setFixedHeight(120);
+    found->setAccessibleName(tr("Devices found"));
+    auto *foundText = new QLabel;
+    foundText->setObjectName(QStringLiteral("foundText"));
+    foundText->setWordWrap(true);
+    form->addRow(found);
+    form->addRow(foundText);
+    form->setRowVisible(found, false);
+    form->setRowVisible(foundText, false);
+    connect(found, &QListWidget::itemClicked, host, [host](const QListWidgetItem *i) { host->setText(i->data(Qt::UserRole).toString()); });
+    connect(found, &QListWidget::itemActivated, host, [host](const QListWidgetItem *i) { host->setText(i->data(Qt::UserRole).toString()); });
     form->addRow(tr("&User"), user);
     form->addRow(tr("&Password"), password);
     form->addRow(tr("&Name"), name);
@@ -1450,6 +1741,48 @@ void MainWindow::askForDevice(const Settings::Recorder &r, const QString &proble
         d->accept();
     });
     d->open();
+}
+
+void MainWindow::findDevices(QWidget *d)
+{
+    auto *host = d->findChild<QLineEdit *>(QStringLiteral("address"));
+    auto *list = d->findChild<QListWidget *>(QStringLiteral("found"));
+    auto *text = d->findChild<QLabel *>(QStringLiteral("foundText"));
+    auto *button = d->findChild<QPushButton *>(QStringLiteral("find"));
+    auto *form = qobject_cast<QFormLayout *>(d->layout());
+    QStringList known;
+    for (const auto &r : std::as_const(m_settings.recorders))
+        known << r.host;
+    known << host->text();
+    const QStringList nets = find::networks(known);
+    form->setRowVisible(list, false);
+    form->setRowVisible(text, true);
+    if (nets.isEmpty()) {
+        text->setText(tr("This computer is on no home network that could be searched. Type the address."));
+        return;
+    }
+    QStringList names;
+    for (const QString &n : nets)
+        names << n + QStringLiteral(".x");
+    button->setEnabled(false);
+    text->setText(tr("Looking on %1…").arg(names.join(QStringLiteral(", "))));
+    QPointer<QWidget> open(d);
+    auto gone = std::make_shared<std::atomic<bool>>(false);
+    connect(d, &QObject::destroyed, this, [gone] { *gone = true; });
+    runAsync(d, [nets, gone] { return find::devices(nets, [gone](double) { return !*gone && !NvrHttp::closing; }); }, [=](const QStringList &all) {
+        button->setEnabled(true);
+        list->clear();
+        for (const QString &a : all) {
+            auto *i = new QListWidgetItem(known.mid(0, known.size() - 1).contains(a) ? tr("%1  (added already)").arg(a) : a, list);
+            i->setData(Qt::UserRole, a);
+        }
+        form->setRowVisible(list, !all.isEmpty());
+        text->setText((all.isEmpty() ? tr("No Reolink device answered on %1.") : tr("Found on %1. Click one to use its address. Cameras that hang on a recorder needn't be added.")).arg(names.join(QStringLiteral(", ")))
+                      + u' ' + tr("Is it on another network? Type how its address begins, such as 192.168.20, and press Find again."));
+    }, [=](const QString &e) {
+        button->setEnabled(true);
+        text->setText(e);
+    });
 }
 
 static const QString kWebOff = QStringLiteral("web access is off");
@@ -1508,6 +1841,8 @@ void MainWindow::connectTo(Settings::Recorder r, const QString &password, bool a
             throw;
         } catch (const bc::Rejected &) {
             throw;
+        } catch (const bc::Outdated &) {
+            throw;
         } catch (const bc::Error &) {
             // Perhaps only the web access is off, as it is on new cameras.
             if (asked) {
@@ -1516,6 +1851,8 @@ void MainWindow::connectTo(Settings::Recorder r, const QString &password, bool a
                     bc::Session s(ep);
                     s.login();
                     there = true;
+                } catch (const bc::Outdated &) {
+                    throw;
                 } catch (const std::exception &) {
                 }
                 if (there)
@@ -1745,6 +2082,11 @@ void MainWindow::apply()
     m_live->setCameras(m_cams);
     m_playback->setCameras(m_cams);
     m_events->setCameras(firstLenses(m_cams));
+    for (auto i = m_windows.cbegin(); i != m_windows.cend(); ++i) {
+        const auto c = std::find_if(m_cams.cbegin(), m_cams.cend(), [&](const Camera &x) { return x.channel == i.key(); });
+        if (*i)
+            c == m_cams.cend() ? void((*i)->close()) : (*i)->setCamera(*c);
+    }
     fillRecorders();
     if (m_resting) // in the tray: no video
         m_pages->setCurrentWidget(m_live);
@@ -1769,6 +2111,9 @@ void MainWindow::removeDevice(int number)
     m_playback->leave();
     m_events->leave();
     m_live->setActive(false);
+    for (auto i = m_windows.cbegin(); i != m_windows.cend(); ++i)
+        if (*i && devices::numberOf(i.key()) == number)
+            delete *i;
     devices::remove(number);
     apply();
 }

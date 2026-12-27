@@ -1,10 +1,12 @@
 #include "Remuxer.h"
+#include "Movie.h"
 
 #include <stdexcept>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/display.h>
 #include <libavutil/mem.h>
 }
 
@@ -118,6 +120,16 @@ void Remuxer::begin()
             av_parser_parse2(parser, cc, &out, &n, reinterpret_cast<uint8_t *>(padded.data()), int(video->data.size()), 0, 0, 0);
             vp->width = parser->width;
             vp->height = parser->height;
+        }
+        if (arrivesSideways(vp->width, vp->height)) { // players turn it upright
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 15, 100)
+            auto *sd = av_packet_side_data_new(&vp->coded_side_data, &vp->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX, 9 * sizeof(int32_t), 0);
+            uint8_t *matrix = sd ? sd->data : nullptr;
+#else
+            uint8_t *matrix = av_stream_new_side_data(m_video, AV_PKT_DATA_DISPLAYMATRIX, 9 * sizeof(int32_t));
+#endif
+            if (matrix)
+                av_display_rotation_set(reinterpret_cast<int32_t *>(matrix), 270);
         }
         avcodec_free_context(&cc);
         if (parser)

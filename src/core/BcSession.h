@@ -28,6 +28,11 @@ struct Refused : Error {
 struct Rejected : Error {
     using Error::Error;
 };
+// It only knows encryption that is too weak to send a password over.
+struct Outdated : Error {
+    using Error::Error;
+};
+QString outdated(const QString &host); // what to say then
 struct Cancelled : Error {
     Cancelled() : Error(QStringLiteral("Cancelled")) {}
 };
@@ -44,6 +49,9 @@ struct Endpoint {
 bool rejected(const Endpoint &ep);
 void setRejected(const Endpoint &ep, bool on); // off: someone typed it again on purpose
 Rejected rejection(const Endpoint &ep);        // to throw
+
+// Whether a Reolink device answers there. Sends no name and no password.
+bool answers(const QString &host, quint16 port, int timeoutMs);
 
 class Session
 {
@@ -74,6 +82,7 @@ private:
     struct Message {
         quint32 command = 0, id = 0;
         quint16 status = 0;
+        quint16 offered = 0; // in the first answer: the encryption it wants to use
         QByteArray xml;
         QByteArray payload;
         bool rawBody = false;

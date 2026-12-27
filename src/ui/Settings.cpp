@@ -47,6 +47,10 @@ Settings Settings::load()
     s.alerts.kinds = alerts::Rules::readKinds(f.value(QStringLiteral("alerts/cameras")).toString());
     s.alerts.gap = qBound(5, f.value(QStringLiteral("alerts/gap"), s.alerts.gap).toInt(), 86400);
     s.alerts.special = f.value(QStringLiteral("alerts/special"), s.alerts.special).toBool();
+    s.alertPictures = f.value(QStringLiteral("alerts/pictures"), s.alertPictures).toBool();
+    s.returnAfter = qBound(0, f.value(QStringLiteral("view/returnAfter")).toInt(), 1440);
+    s.ownVolume = f.value(QStringLiteral("sound/ownVolume"), s.ownVolume).toBool();
+    s.volumes = alerts::Rules::readKinds(f.value(QStringLiteral("sound/volumes")).toString()); // the same "camera:number" form
     s.offline = f.value(QStringLiteral("alerts/offline"), s.offline).toBool();
     s.alerts.quiet = f.value(QStringLiteral("alerts/quiet"), s.alerts.quiet).toBool();
     for (const auto &[key, time] : {std::pair(QStringLiteral("alerts/from"), &s.alerts.from), std::pair(QStringLiteral("alerts/to"), &s.alerts.to)})
@@ -58,6 +62,18 @@ Settings Settings::load()
     s.siren = f.value(QStringLiteral("buttons/siren"), s.siren).toBool();
     s.lightPin = f.value(QStringLiteral("buttons/lightPin"), s.lightPin).toBool();
     s.sirenPin = f.value(QStringLiteral("buttons/sirenPin"), s.sirenPin).toBool();
+    s.allLights = f.value(QStringLiteral("buttons/allLights"), s.allLights).toBool();
+    s.allSirens = f.value(QStringLiteral("buttons/allSirens"), s.allSirens).toBool();
+    s.allLightsPin = f.value(QStringLiteral("buttons/allLightsPin"), s.allLightsPin).toBool();
+    s.allSirensPin = f.value(QStringLiteral("buttons/allSirensPin"), s.allSirensPin).toBool();
+    const auto numbers = [&f](const QString &key) {
+        QSet<int> out;
+        for (const QString &n : f.value(key).toString().split(u' ', Qt::SkipEmptyParts))
+            out << n.toInt();
+        return out;
+    };
+    s.noLight = numbers(QStringLiteral("buttons/noLight"));
+    s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
     s.pin = f.value(QStringLiteral("view/pin")).toString();
     s.clock = f.value(QStringLiteral("view/clock"), s.clock).toBool();
     s.names = f.value(QStringLiteral("view/names"), s.names).toBool();
@@ -81,6 +97,12 @@ void Settings::save() const
     f.setValue(QStringLiteral("alerts/gap"), alerts.gap);
     f.setValue(QStringLiteral("alerts/special"), alerts.special);
     f.setValue(QStringLiteral("alerts/offline"), offline);
+    f.setValue(QStringLiteral("alerts/pictures"), alertPictures);
+    f.setValue(QStringLiteral("view/returnAfter"), returnAfter);
+    f.setValue(QStringLiteral("sound/ownVolume"), ownVolume);
+    alerts::Rules form;
+    form.kinds = volumes;
+    f.setValue(QStringLiteral("sound/volumes"), form.kindsText());
     f.setValue(QStringLiteral("alerts/quiet"), alerts.quiet);
     f.setValue(QStringLiteral("alerts/from"), alerts.from.toString(QStringLiteral("HH:mm")));
     f.setValue(QStringLiteral("alerts/to"), alerts.to.toString(QStringLiteral("HH:mm")));
@@ -90,6 +112,19 @@ void Settings::save() const
     f.setValue(QStringLiteral("buttons/siren"), siren);
     f.setValue(QStringLiteral("buttons/lightPin"), lightPin);
     f.setValue(QStringLiteral("buttons/sirenPin"), sirenPin);
+    f.setValue(QStringLiteral("buttons/allLights"), allLights);
+    f.setValue(QStringLiteral("buttons/allSirens"), allSirens);
+    f.setValue(QStringLiteral("buttons/allLightsPin"), allLightsPin);
+    f.setValue(QStringLiteral("buttons/allSirensPin"), allSirensPin);
+    const auto text = [](const QSet<int> &all) {
+        QStringList out;
+        for (int n : all)
+            out << QString::number(n);
+        out.sort();
+        return out.join(u' ');
+    };
+    f.setValue(QStringLiteral("buttons/noLight"), text(noLight));
+    f.setValue(QStringLiteral("buttons/noSiren"), text(noSiren));
     pin.isEmpty() ? f.remove(QStringLiteral("view/pin")) : f.setValue(QStringLiteral("view/pin"), pin);
     for (const QString &g : f.childGroups())
         if (g.startsWith(u"device") && g != u"devices" && !recorder(g.mid(6).toInt()))

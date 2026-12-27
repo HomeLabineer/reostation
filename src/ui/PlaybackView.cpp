@@ -6,7 +6,9 @@
 #include "RecordingFeed.h"
 #include "Theme.h"
 #include "Timeline.h"
+#include "Volumes.h"
 
+#include <QSlider>
 #include <QMenu>
 #include <QButtonGroup>
 #include <QCalendarWidget>
@@ -29,6 +31,7 @@ struct PlaybackView::Pane {
     RecordingFeed *feed = nullptr;
     QWidget *bar = nullptr;
     QToolButton *speaker = nullptr, *large = nullptr;
+    QSlider *volume = nullptr;
     QDateTime now;
     bool muted = false, hover = false;
     bool waiting = false; // ahead of the others, so standing still
@@ -313,11 +316,13 @@ PlaybackView::Pane *PlaybackView::addPane(const Camera &cam)
     row->setSpacing(0);
     p->large = new QToolButton;
     p->speaker = new QToolButton;
-    for (auto *b : {p->large, p->speaker}) {
+    p->volume = Volumes::slider(cam.channel);
+    for (QWidget *b : std::initializer_list<QWidget *>{p->large, p->volume, p->speaker}) {
         b->setCursor(Qt::ArrowCursor);
         b->setFocusPolicy(Qt::TabFocus);
         row->addWidget(b);
     }
+    connect(&Volumes::all(), &Volumes::changed, p->view, [this, p] { updateBar(p); });
     p->large->setText(tr("Open"));
     p->large->setToolTip(tr("Only this camera, with Clear, zoom and detection boxes"));
     p->bar->hide();
@@ -439,8 +444,11 @@ void PlaybackView::updateBar(Pane *p)
     const QString tip = !sound ? tr("This camera recorded no sound") : p->muted ? tr("Hear this camera") : tr("Mute this camera");
     p->speaker->setToolTip(tip);
     p->speaker->setAccessibleName(tip);
-    p->large->setVisible(p->hover);
-    p->bar->setVisible(several && (p->hover || p->view->hasPicture()));
+    p->large->setVisible(p->hover && several);
+    p->speaker->setVisible(several);
+    const bool volume = Volumes::all().on() && sound && !quiet;
+    p->volume->setVisible(volume && p->hover);
+    p->bar->setVisible((several && (p->hover || p->view->hasPicture())) || (volume && p->hover));
     p->bar->adjustSize();
     p->bar->move(qMax(0, p->view->width() - p->bar->width() - 6), 6);
     p->bar->raise();

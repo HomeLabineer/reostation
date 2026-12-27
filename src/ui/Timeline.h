@@ -16,6 +16,8 @@ public:
     void setPlayhead(const QDateTime &t);
     void setSelection(const QDateTime &a, const QDateTime &b);
     void clearSelection();
+    void setNow(const QDateTime &t) { m_playhead = t; update(); } // the same without moving the view along
+    bool touched() const { return m_touched; } // someone zoomed or moved it since the day was set
     void showAround(const QDateTime &t, int seconds);
     bool hasSelection() const { return m_selStart.isValid() && m_selEnd.isValid() && m_selStart < m_selEnd; }
     QDateTime selectionStart() const { return m_selStart; }
@@ -53,5 +55,5 @@ private:
     double dayLength() const; // seconds; an hour more or less when the clocks change
     double m_from = 0, m_length = 86400; // seconds of the day in view
     double m_hover = -1, m_pressX = 0, m_pressFrom = 0;
-    bool m_pressed = false, m_panning = false, m_selecting = false;
+    bool m_pressed = false, m_panning = false, m_selecting = false, m_touched = false;
 };

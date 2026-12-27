@@ -1,10 +1,14 @@
 #include "MpvWidget.h"
 #include "Report.h"
 #include "Layouts.h"
+#include "Movie.h"
 #include "Timeline.h"
+#include "Volumes.h"
 
 #include <QFontMetrics>
 #include <QGuiApplication>
+#include <QImage>
+#include <QTransform>
 #include <QOpenGLContext>
 #include <QPainter>
 #include <mpv/client.h>
@@ -143,6 +147,7 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     set("rtsp-transport", "tcp");
     set("network-timeout", "10");
     m_live = mode == Mode::Live;
+    m_mode = mode;
     if (mode == Mode::Live) {
         set("profile", "low-latency");
         set("aid", "no");
@@ -171,6 +176,15 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, 0, "eof-reached", MPV_FORMAT_FLAG);
     mpv_set_wakeup_callback(m_mpv, &MpvCallbacks::wake, this);
+    connect(&Volumes::all(), &Volumes::changed, this, &MpvWidget::applyVolume);
+}
+
+void MpvWidget::applyVolume()
+{
+    if (m_mode == Mode::File) // a cut sounds as it will be saved
+        return;
+    double v = Volumes::all().of(static_cast<Overlay *>(m_overlay)->channel);
+    mpv_set_property_async(m_mpv, 0, "volume", MPV_FORMAT_DOUBLE, &v);
 }
 
 MpvWidget::~MpvWidget()
@@ -194,6 +208,7 @@ void MpvWidget::setTitle(const QString &t, int channel)
 {
     static_cast<Overlay *>(m_overlay)->channel = channel;
     static_cast<Overlay *>(m_overlay)->title = t;
+    applyVolume();
     m_overlay->update();
 }
 
@@ -426,6 +441,15 @@ QRectF MpvWidget::visiblePart() const
     return {qBound(0.0, 0.5 - (width() / 2.0 + m_pan.x()) / s.width(), 1 - w), qBound(0.0, 0.5 - (height() / 2.0 + m_pan.y()) / s.height(), 1 - w), w, w};
 }
 
+QRectF MpvWidget::partAround() const
+{
+    const QSizeF s = shownSize();
+    if (m_zoom <= 1 || s.isEmpty())
+        return {0, 0, 1, 1};
+    const double w = 1 / m_zoom;
+    return {qBound(0.0, 0.5 - m_pan.x() / s.width() - w / 2, 1 - w), qBound(0.0, 0.5 - m_pan.y() / s.height() - w / 2, 1 - w), w, w};
+}
+
 void MpvWidget::setVisiblePart(const QRectF &r)
 {
     const double zoom = r.width() > 0 ? qBound(1.0, 1 / r.width(), 16.0) : 1;
@@ -495,6 +519,13 @@ void MpvWidget::mouseReleaseEvent(QMouseEvent *e)
         emit clicked();
 }
 
+double MpvWidget::volume() const
+{
+    double v = -1;
+    mpv_get_property(m_mpv, "volume", MPV_FORMAT_DOUBLE, &v);
+    return v;
+}
+
 bool MpvWidget::audible() const
 {
     int muted = 1;
@@ -511,7 +542,13 @@ bool MpvWidget::saveSnapshot(const QString &path)
 {
     const QByteArray p = path.toUtf8();
     const char *args[] = {"screenshot-to-file", p.constData(), "video", nullptr};
-    return mpv_command(m_mpv, args) >= 0;
+    if (mpv_command(m_mpv, args) < 0)
+        return false;
+    if (!m_sideways)
+        return true;
+    // The player saves the picture as it came.
+    const QImage as(path);
+    return arrivesSideways(as.width(), as.height()) ? as.transformed(QTransform().rotate(270)).save(path, nullptr, 93) : !as.isNull();
 }
 
 QString MpvWidget::hwdec() const
@@ -554,6 +591,20 @@ void MpvWidget::handleEvents()
             int64_t w = 0, h = 0;
             mpv_get_property(m_mpv, "dwidth", MPV_FORMAT_INT64, &w);
             mpv_get_property(m_mpv, "dheight", MPV_FORMAT_INT64, &h);
+            // Files say themselves how to turn them; these streams don't.
+            int64_t rawWide = 0, rawHigh = 0;
+            mpv_get_property(m_mpv, "video-params/w", MPV_FORMAT_INT64, &rawWide);
+            mpv_get_property(m_mpv, "video-params/h", MPV_FORMAT_INT64, &rawHigh);
+            const bool sideways = m_mode != Mode::File && arrivesSideways(int(rawWide), int(rawHigh));
+            if (sideways != m_sideways) {
+                m_sideways = sideways;
+                int64_t turn = sideways ? 270 : 0;
+                mpv_set_property(m_mpv, "video-rotate", MPV_FORMAT_INT64, &turn);
+            }
+            if (sideways) {
+                w = rawHigh;
+                h = rawWide;
+            }
             if (w > 0 && h > 0 && m_videoSize != QSize(int(w), int(h))) {
                 m_videoSize = QSize(int(w), int(h));
                 applyZoom();

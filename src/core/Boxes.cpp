@@ -1,4 +1,5 @@
 #include "Boxes.h"
+#include "Movie.h"
 
 #include <QtEndian>
 
@@ -130,7 +131,9 @@ FrameBoxes parse(QByteArrayView extra, bool keyFrame)
                     h = le(v, 2, 2);
                     out.known = true;
                 } else if (t == 4 && v.size() >= 10 && w > 0 && h > 0) {
-                    const QRectF r(QPointF(le(v, 0, 2) / w, le(v, 2, 2) / h), QPointF(le(v, 4, 2) / w, le(v, 6, 2) / h));
+                    QRectF r(QPointF(le(v, 0, 2) / w, le(v, 2, 2) / h), QPointF(le(v, 4, 2) / w, le(v, 6, 2) / h));
+                    if (arrivesSideways(int(w), int(h))) // the picture gets turned, see Upright
+                        r = QRectF(r.top(), 1 - r.right(), r.height(), r.width());
                     const int k = kind == 1 ? Detection::Person : kind == 2 ? Detection::Vehicle : kind == 3 ? Detection::Animal : 0;
                     const QRectF inside = r.intersected(QRectF(0, 0, 1, 1));
                     if (k && inside.width() > 0 && inside.height() > 0)

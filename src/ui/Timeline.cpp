@@ -67,6 +67,7 @@ void Timeline::setDay(const QDate &day)
     m_footage.clear();
     m_detections.clear();
     m_playhead = m_selStart = m_selEnd = {};
+    m_touched = false;
     m_from = 0;
     m_length = dayLength();
     update();
@@ -206,6 +207,7 @@ void Timeline::paintEvent(QPaintEvent *)
 
 void Timeline::wheelEvent(QWheelEvent *e)
 {
+    m_touched = true;
     const double at = secondAt(e->position().x());
     if (e->angleDelta().x() && !e->angleDelta().y()) {
         m_from -= e->angleDelta().x() / 1200.0 * m_length;
@@ -237,7 +239,7 @@ void Timeline::mouseMoveEvent(QMouseEvent *e)
         m_selStart = qMin(timeAt(m_pressX), timeAt(m_hover));
         m_selEnd = qMax(timeAt(m_pressX), timeAt(m_hover));
     } else if (m_pressed && (m_panning || qAbs(m_hover - m_pressX) > 5)) {
-        m_panning = true;
+        m_panning = m_touched = true;
         m_from = m_pressFrom - (m_hover - m_pressX) / qMax(1, width()) * m_length;
         clampView();
     }

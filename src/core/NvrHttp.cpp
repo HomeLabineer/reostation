@@ -110,6 +110,13 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
     loop.exec();
     if (changed)
         throw CertificateChanged(QStringLiteral("The security certificate of %1 has changed. If you didn't reset or replace the device, something else may be answering in its place.").arg(m_ep.host));
+    if (reply->error() == QNetworkReply::SslHandshakeFailedError || reply->error() == QNetworkReply::UnknownNetworkError) {
+        // Firmware from years ago uses keys or versions that today's systems turn down, and for good reason.
+        const QString why = reply->errorString();
+        for (const char *sign : {"too small", "unsupported protocol", "protocol version", "no protocols available", "legacy sigalg", "wrong signature type", "no shared cipher", "handshake failure"})
+            if (why.contains(QLatin1StringView(sign), Qt::CaseInsensitive))
+                throw bc::Outdated(bc::outdated(m_ep.host));
+    }
     if (reply->error() != QNetworkReply::NoError)
         throw Error(QStringLiteral("Could not reach %1: %2").arg(m_ep.host, reply->errorString().remove(m_token.isEmpty() ? QStringLiteral("\x01") : m_token)));
     const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).array().at(0).toObject();
@@ -169,8 +176,12 @@ void NvrHttp::write(const QString &command, const QJsonObject &param)
 
 QJsonObject NvrHttp::abilities(int channel)
 {
-    const auto a = call(QStringLiteral("GetAbility"), {{"User", QJsonObject{{"userName", m_ep.user}}}});
-    return get(a, {"Ability", "abilityChn"}).toArray().at(devices::wire(channel)).toObject();
+    return allAbilities().at(devices::wire(channel)).toObject();
+}
+
+QJsonArray NvrHttp::allAbilities()
+{
+    return get(call(QStringLiteral("GetAbility"), {{"User", QJsonObject{{"userName", m_ep.user}}}}), {"Ability", "abilityChn"}).toArray();
 }
 
 QHash<int, int> NvrHttp::recognises()
@@ -319,8 +330,9 @@ QList<Camera> NvrHttp::cameras()
     }
     for (const Camera &c : first) {
         out << c;
+        out.last().battery = get(can.at(c.channel), {"battery", "ver"}).toInt() > 0 || get(can.at(c.channel), {"supportBattery", "ver"}).toInt() > 0;
         if (c.online && get(can.at(c.channel), {"supportAutoTrackStream", "ver"}).toInt() > 0)
-            out << Camera{c.channel + devices::Lens, QStringLiteral("%1 zoom").arg(c.name), c.uid, true};
+            out << Camera{c.channel + devices::Lens, QStringLiteral("%1 zoom").arg(c.name), c.uid, true, out.last().battery};
     }
     return out;
 }

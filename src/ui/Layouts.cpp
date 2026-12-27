@@ -219,6 +219,15 @@ State State::load(const QString &path)
     const QJsonObject shapes = o.value("shapes").toObject();
     for (auto it = shapes.begin(); it != shapes.end(); ++it)
         s.shapes[it.key().toInt()] = it.value().toDouble(16.0 / 9);
+    s.timeline = o.value("timeline").toBool();
+    const QJsonObject zooms = o.value("zooms").toObject();
+    for (auto it = zooms.begin(); it != zooms.end(); ++it) {
+        const QJsonObject z = it->toObject();
+        const double size = z.value("size").toDouble();
+        const QRectF r(z.value("x").toDouble(), z.value("y").toDouble(), size, size);
+        if (size >= 0.05 && size < 1 && QRectF(-0.001, -0.001, 1.002, 1.002).contains(r))
+            s.zooms[it.key().toInt()] = r;
+    }
     const QJsonObject labels = o.value("labels").toObject();
     for (auto it = labels.begin(); it != labels.end(); ++it)
         s.labels[it.key().toInt()] = {qBound(0.0, it->toObject().value("x").toDouble(), 1.0), qBound(0.0, it->toObject().value("y").toDouble(), 1.0)};
@@ -252,7 +261,9 @@ bool State::save(const QString &path) const
     QJsonArray orderJson, customJson;
     for (int c : order)
         orderJson << c;
-    QJsonObject shapesJson, labelsJson;
+    QJsonObject shapesJson, labelsJson, zoomsJson;
+    for (auto it = zooms.begin(); it != zooms.end(); ++it)
+        zoomsJson[QString::number(it.key())] = QJsonObject{{"x", it->x()}, {"y", it->y()}, {"size", it->width()}};
     for (auto it = labels.begin(); it != labels.end(); ++it)
         labelsJson[QString::number(it.key())] = QJsonObject{{"x", it->x()}, {"y", it->y()}};
     for (auto it = shapes.begin(); it != shapes.end(); ++it)
@@ -276,7 +287,7 @@ bool State::save(const QString &path) const
     QSaveFile f(path);
     return f.open(QIODevice::WriteOnly)
         && f.write(QJsonDocument(QJsonObject{{"current", current}, {"singleClear", singleClear}, {"follow", follow}, {"turn", turn}, {"followMotion", followMotion}, {"order", orderJson},
-                                             {"shapes", shapesJson}, {"labels", labelsJson}, {"custom", customJson}}).toJson()) > 0
+                                             {"shapes", shapesJson}, {"labels", labelsJson}, {"zooms", zoomsJson}, {"timeline", timeline}, {"custom", customJson}}).toJson()) > 0
         && f.commit();
 }
 

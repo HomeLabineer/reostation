@@ -55,6 +55,9 @@ public:
     }
     bool ptz = false;
     int searches = 0; // opened and not closed again
+    int sirens = 0;   // sounded so far
+    int said = 0;     // messages played at the door
+    bool old = false; // firmware that only knows the weak encryption
     int wrong = 0;    // sign-ins with a wrong password
     QSet<int> offline;
     QString password = QStringLiteral("demo");
@@ -210,6 +213,13 @@ private:
         const quint32 id = h.messageId, cmd = h.command;
         if (cmd == 1 && h.size == 20) {
             m_nonce = QString::number(QRandomGenerator::global()->generate64(), 16);
+            if (m_stage.old) { // the short header says which encryption it offers
+                QByteArray f = bc::legacyHello(id);
+                f[16] = char(0x01);
+                f[17] = char(0xdd);
+                m_socket->write(f);
+                return;
+            }
             return reply(1, id, 200, kXml + "<body>\n<Encryption version=\"1.1\">\n<type>md5</type>\n<nonce>" + m_nonce.toLatin1() + "</nonce>\n</Encryption>\n</body>\n");
         }
         if (cmd == 1) {
@@ -706,8 +716,14 @@ private:
         if (cmd == u"DemoOrder" && p["line"].toString().startsWith(u"password"))
             m_tokens.clear();
         if (cmd == u"DemoOrder")
-            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}}) : no("param error", -4);
+            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}}) : no("param error", -4);
+        if (cmd == u"QuickReplyPlay") {
+            ++stage->said;
+            say(QStringLiteral("Camera %1 plays message %2").arg(p["channel"].toInt() + 1).arg(p["id"].toInt()));
+            return yes({{"rspCode", 200}});
+        }
         if (cmd == u"AudioAlarmPlay") {
+            stage->sirens += p["alarm_mode"].toString() == u"times";
             say(QStringLiteral("Siren of camera %1: %2").arg(p["channel"].toInt() + 1).arg(p["alarm_mode"].toString() == u"times" ? QStringLiteral("sounds") : QStringLiteral("stops")));
             return yes({{"rspCode", 200}});
         }
@@ -732,6 +748,11 @@ private:
                 for (const auto &[k, ver] : {std::pair("ptzType", 2), {"ptzPreset", 1}, {"ptzPatrol", 1}, {"aiTrack", 1}, {"supportPtzSpeed", 1}, {"supportAutoTrackStream", 1}})
                     last[QLatin1StringView(k)] = QJsonObject{{"permit", 7}, {"ver", ver}};
                 chn[chn.size() - 1] = last;
+            }
+            if (battery >= 0 && battery < chn.size()) {
+                QJsonObject one = chn[battery].toObject();
+                one["battery"] = QJsonObject{{"permit", 6}, {"ver", 1}};
+                chn[battery] = one;
             }
             a["abilityChn"] = chn;
             v["Ability"] = a;
@@ -944,6 +965,7 @@ private:
 
 public:
     bool ptz = false;
+    int battery = -1;
 };
 
 int main(int argc, char **argv)
@@ -961,6 +983,8 @@ int main(int argc, char **argv)
     args.addOption({QStringLiteral("time"), QStringLiteral("What live video starts with: day or night."), QStringLiteral("time"), QStringLiteral("day")});
     args.addOption({QStringLiteral("single"), QStringLiteral("Be this one of the cameras, without a recorder."), QStringLiteral("number")});
     args.addOption({QStringLiteral("ptz"), QStringLiteral("The last camera turns, zooms and has a second lens. It only says what it would do; the lens shows the first camera.")});
+    args.addOption({QStringLiteral("battery"), QStringLiteral("This camera, counted from 1, says it runs on a battery."), QStringLiteral("number")});
+    args.addOption({QStringLiteral("old"), QStringLiteral("Offer only outdated encryption, as firmware from years ago does.")});
     args.addOption({QStringLiteral("web-off"), QStringLiteral("Start with web access and RTSP off, as new cameras do.")});
     args.process(app);
     const QString folder = args.positionalArguments().value(0);
@@ -991,6 +1015,8 @@ int main(int argc, char **argv)
         stage.setTime(args.value(QStringLiteral("time")) == u"night" ? QStringLiteral("night") : QStringLiteral("day"));
         Web web(footage, user, password, single, QJsonDocument::fromJson(answers.readAll()).object());
         web.stage = &stage;
+        web.battery = args.value(QStringLiteral("battery")).toInt() - 1;
+        stage.old = args.isSet(QStringLiteral("old"));
         web.ptz = stage.ptz = args.isSet(QStringLiteral("ptz"));
         stage.labels = [&web](int cam) { return web.labels(cam); };
         QTcpServer native, rtsp;

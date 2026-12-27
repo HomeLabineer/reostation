@@ -49,11 +49,15 @@ private slots:
         QTemporaryDir dir;
         layouts::State s;
         s.turn = 20;
+        s.timeline = true;
+        s.zooms = {{3, QRectF(0.25, 0.5, 0.5, 0.5)}, {4, QRectF(0.9, 0, 0.5, 0.5)}}; // the second one makes no sense
         s.put({"Mine", {{1, QRectF(0, 0, 1, 1)}}, 1.5, {{{2, QRectF(0, 0, 0.5, 1)}, {3, QRectF(0.5, 0, 0.5, 1)}}, {{1, QRectF(0, 0, 0.5, 0.5)}}}});
         s.put({"Plain", {{1, QRectF(0, 0, 1, 1)}}, 0});
         QVERIFY(s.save(dir.filePath("l.json")));
         const auto t = layouts::State::load(dir.filePath("l.json"));
         QCOMPARE(t.turn, 20);
+        QVERIFY(t.timeline);
+        QCOMPARE(t.zooms, (QHash<int, QRectF>{{3, QRectF(0.25, 0.5, 0.5, 0.5)}}));
         QCOMPARE(t.find("Mine")->pages(), s.find("Mine")->pages());
         QCOMPARE(t.find("Mine")->pages().size(), 3);
         QCOMPARE(t.find("Plain")->pages().size(), 1);

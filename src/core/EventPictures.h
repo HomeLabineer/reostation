@@ -26,7 +26,7 @@ void summary(bc::Session &s, const Camera &cam, const Detection &d, int width, c
 // One picture for each second.
 void seconds(bc::Session &s, const Camera &cam, const Detection &d, int width, const Sink &sink);
 
-// What the camera sees now, in Clear.
-movie::Picture glance(bc::Session &s, const Camera &cam, int width);
+// What the camera sees now, in Clear. With kinds, the part of it around such a thing if the camera points one out.
+movie::Picture glance(bc::Session &s, const Camera &cam, int width, int kinds = 0);
 
 } // namespace eventpictures

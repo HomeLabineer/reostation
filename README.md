@@ -25,12 +25,19 @@ Not affiliated with Reolink.
 - Several recorders at once, with their cameras side by side in live views, layouts, recordings, events and cuts. One that is off is tried again until it answers
 - Cameras without a recorder, by their own address, with the recordings on their memory card. If a camera's web access is still off, ReoViewer offers to turn it on
 - A report for bug reports, without names, addresses and passwords, to read before it goes anywhere (About, or `reoviewer --diagnostics`)
+- One camera in a window of its own (W), as many as you like
+- The last hours of the open camera on a timeline below it; a click opens the recording
+- A camera can open zoomed in on the spot that matters, and ReoViewer can go back to all cameras when nobody has touched it for a while
+- A volume for each camera, if you want one apart from the system's
+- Plays a doorbell's recorded messages on demand
+- Finds Reolink devices on your network when you add one. No password is sent for that
+- Battery cameras only play when you click them, for three minutes at a time, so watching doesn't empty them
 - PTZ cameras: turn, zoom, focus, saved positions, patrols, a home position and tracking. A second lens is shown as a camera of its own (not tried on real PTZ cameras yet)
 - Pictures of what you see, live or recorded, in full quality
-- Buttons for a camera's light and siren. The siren asks first; both can be turned off or want a PIN
+- Buttons for a camera's light and siren, and for all floodlights or all sirens at once, with a choice of which cameras take part. They ask first, can be turned off and can want a PIN
 - Tells when a camera or recorder goes offline and when it is back; can start with the desktop, in the tray
 - Follow: the large picture of a layout goes to whichever camera sees something. Someone at the door comes first, then people, vehicles, animals and plain motion
-- Alerts from your desktop when a camera sees a person, vehicle, animal or any motion, chosen per camera, with quiet hours. Off until you turn them on in the settings
+- Alerts from your desktop when a camera sees a person, vehicle, animal or any motion, chosen per camera, with quiet hours and a small picture. A click shows it live, or once it is over, its recording. Off until you turn them on in the settings
 - Can keep running in the tray for alerts, without loading any video. Starting ReoViewer again brings its window back
 - Recordings from several cameras side by side, kept at the same moment, with everyone's sound together or each camera muted on its own
 - Boxes around the people, vehicles and animals the camera recognised, live and in recordings (one camera, Clear video)
@@ -44,7 +51,7 @@ Not affiliated with Reolink.
 
 ## Not there yet
 
-Connecting by Reolink ID (UID), blurring in cuts, changing passwords, and packages. Battery cameras would be kept awake, so better not add them. PTZ cameras, second lenses and cameras without a recorder have only been tried on a pretend one.
+Connecting by Reolink ID (UID), blurring in cuts, changing passwords, and packages. Battery cameras only work through a recorder or hub. PTZ cameras, second lenses, battery cameras, the Duo 3 and cameras without a recorder have only been tried on a pretend one.
 
 ## Build
 
@@ -78,6 +85,7 @@ It uses Wayland, and X11 where there is no Wayland.
 | `Page Up`, `Page Down` | On the live page: the page before, the next page |
 | `Ctrl+P` | Save a picture of what is on screen |
 | `A` | On the live page: follow the camera that sees something |
+| `W` | The open camera in a window of its own (`Ctrl+W` closes that) |
 | `T`, `D` | Camera names, date and time on the pictures on or off |
 | `C` | Cut the range |
 | `Ctrl+1` to `Ctrl+4` | Live, recordings, recorder, last cut |
@@ -101,7 +109,7 @@ While cutting:
 
 ## Tests
 
-`ctest` covers parsing, encryption and the timeline. `reoviewer --self-test DIR 2025-03-12T14:00:00` drives the real app against your recorder and leaves screenshots in `DIR`. Add `live`, `pages`, `recordings`, `events`, `follow`, `alerts`, `zones`, `care`, `two`, `split`, `fold`, `cut`, `look` or `save` to run one part. Go easy on it: many quick starts can use up a recorder's playback places. `tools/pretend-recorder/` is a recorder to try all this on without real cameras, and `desktop.py` in there stands in for the desktop's notifications, which `alerts` needs. `zones` and `care` change settings, so they run only against the pretend recorder, and `buttons`, `guard` and `certificate` try the light, siren and PIN, and what goes wrong sooner or later. `two` wants `RECORDERS=2`, which makes `try.sh` start a second one. `single` wants `SINGLE=3`, a camera on its own. Add `-DREOVIEWER_SANITIZE=ON` for memory checks.
+`ctest` covers parsing, encryption and the timeline. `reoviewer --self-test DIR 2025-03-12T14:00:00` drives the real app against your recorder and leaves screenshots in `DIR`. Add `live`, `pages`, `recordings`, `events`, `follow`, `alerts`, `zones`, `care`, `two`, `split`, `fold`, `cut`, `look`, `buttons`, `extras`, `side`, `old` or `save` to run one part. Go easy on it: many quick starts can use up a recorder's playback places. Tests run through its `try.sh` open no window, unless `SHOW=1` is set. `tools/pretend-recorder/` is a recorder to try all this on without real cameras, and `desktop.py` in there stands in for the desktop's notifications, which `alerts` needs. `zones` and `care` change settings, so they run only against the pretend recorder, and `buttons`, `guard` and `certificate` try the light, siren and PIN, and what goes wrong sooner or later. `two` wants `RECORDERS=2`, which makes `try.sh` start a second one. `single` wants `SINGLE=3`, a camera on its own. Add `-DREOVIEWER_SANITIZE=ON` for memory checks.
 
 ## Thanks
 

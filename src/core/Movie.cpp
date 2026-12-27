@@ -126,7 +126,59 @@ struct Reader {
     }
 };
 
+const AVFrame *Upright::of(const AVFrame *f)
+{
+    if (!f || !arrivesSideways(f->width, f->height))
+        return f;
+    Frame plain8;
+    if (f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) {
+        plain8.reset(need(av_frame_alloc()));
+        plain8->format = AV_PIX_FMT_YUV420P;
+        plain8->width = f->width;
+        plain8->height = f->height;
+        need(av_frame_get_buffer(plain8.get(), 0), "Out of memory");
+        std::unique_ptr<SwsContext, SwsFree> s(need(sws_getContext(f->width, f->height, AVPixelFormat(f->format), f->width, f->height, AV_PIX_FMT_YUV420P, SWS_POINT, nullptr, nullptr, nullptr)));
+        sws_scale(s.get(), f->data, f->linesize, 0, f->height, plain8->data, plain8->linesize);
+        av_frame_copy_props(plain8.get(), f);
+        f = plain8.get();
+    }
+    Frame out{need(av_frame_alloc())};
+    out->format = f->format;
+    out->width = f->height;
+    out->height = f->width;
+    need(av_frame_get_buffer(out.get(), 0), "Out of memory");
+    av_frame_copy_props(out.get(), f);
+    for (int p = 0; p < 3; ++p) {
+        const int w = p ? (f->width + 1) / 2 : f->width, h = p ? (f->height + 1) / 2 : f->height;
+        constexpr int Block = 32; // row by row would miss the cache with every pixel
+        for (int by = 0; by < h; by += Block)
+            for (int bx = 0; bx < w; bx += Block)
+                for (int y = by; y < std::min(h, by + Block); ++y) {
+                    const uint8_t *from = f->data[p] + ptrdiff_t(y) * f->linesize[p];
+                    for (int x = bx; x < std::min(w, bx + Block); ++x)
+                        out->data[p][ptrdiff_t(w - 1 - x) * out->linesize[p] + y] = from[x];
+                }
+    }
+    m_turned = std::shared_ptr<AVFrame>(out.release(), FrameFree());
+    return m_turned.get();
+}
+
 struct VideoSource::D {
+    Upright upright;
+    const AVFrame *shown = nullptr; // what was turned last, and the result
+    qint64 shownPts = AV_NOPTS_VALUE;
+    const AVFrame *turned = nullptr;
+    const AVFrame *up(const AVFrame *f)
+    {
+        if (!f || !arrivesSideways(f->width, f->height))
+            return f;
+        if (f != shown || f->best_effort_timestamp != shownPts) {
+            turned = upright.of(f);
+            shown = f;
+            shownPts = f->best_effort_timestamp;
+        }
+        return turned;
+    }
     Reader r;
     bool keys;
     Frame now{need(av_frame_alloc())}, coming{need(av_frame_alloc())};
@@ -141,7 +193,11 @@ VideoSource::VideoSource(const QString &path, bool keysOnly) : d(new D(path, key
         throw std::runtime_error("The footage has no video");
 }
 VideoSource::~VideoSource() = default;
-QSize VideoSource::size() const { return {d->r.codec->width, d->r.codec->height}; }
+QSize VideoSource::size() const
+{
+    const QSize s(d->r.codec->width, d->r.codec->height);
+    return arrivesSideways(s.width(), s.height()) ? s.transposed() : s;
+}
 double VideoSource::fps() const { return av_q2d(d->r.in->streams[d->r.stream]->avg_frame_rate); }
 bool VideoSource::hasSound() const { return av_find_best_stream(d->r.in.get(), AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0) >= 0; }
 
@@ -157,15 +213,15 @@ const AVFrame *VideoSource::at(qint64 us)
         d->begun = true;
     }
     if (d->keys && d->comingUs) // the key frame just before is near enough
-        return d->coming.get();
+        return d->up(d->coming.get());
     while (d->comingUs && *d->comingUs <= us) {
         std::swap(d->now, d->coming);
         d->nowUs = d->comingUs;
         d->comingUs = d->r.next(d->coming.get());
     }
     if (d->nowUs)
-        return d->now.get();
-    return d->comingUs && *d->comingUs - us < 200000 ? d->coming.get() : nullptr;
+        return d->up(d->now.get());
+    return d->comingUs && *d->comingUs - us < 200000 ? d->up(d->coming.get()) : nullptr;
 }
 
 struct AudioSource::D {

@@ -232,6 +232,12 @@ static QStringList drawing(const QString &name)
         {QStringLiteral("zoom"), {QStringLiteral("O 10.5 10.5 6.5"), QStringLiteral("M 15.4 15.4 L 20.5 20.5"), QStringLiteral("M 7.8 10.5 L 13.2 10.5"), QStringLiteral("M 10.5 7.8 L 10.5 13.2")}},
         {QStringLiteral("bulb"), {QStringLiteral("O 12 10 6"), QStringLiteral("M 9.5 17 L 14.5 17"), QStringLiteral("M 10.5 20.5 L 13.5 20.5")}},
         {QStringLiteral("siren"), {QStringLiteral("M 5 19.5 L 19 19.5"), QStringLiteral("M 7.5 19.5 L 7.5 13.5 L 9.5 10.5 L 14.5 10.5 L 16.5 13.5 L 16.5 19.5"), QStringLiteral("M 12 3 L 12 6"), QStringLiteral("M 4.5 6 L 6.5 8"), QStringLiteral("M 19.5 6 L 17.5 8")}},
+        {QStringLiteral("bulbs"), {QStringLiteral("O 8.5 9 4.8"), QStringLiteral("M 6.5 15.5 L 10.5 15.5"), QStringLiteral("M 7.5 18.5 L 9.5 18.5"), QStringLiteral("M 15.2 4.6 L 18 5.6 L 19.8 8.2 L 19.6 11 L 17.6 13.2 L 15.6 13.8"), QStringLiteral("M 15 16.5 L 18 16.5")}},
+        {QStringLiteral("sirens"), {QStringLiteral("M 2.5 19.5 L 21.5 19.5"), QStringLiteral("M 4 19.5 L 4 14 L 5.5 11.5 L 9 11.5 L 10.5 14 L 10.5 19.5"), QStringLiteral("M 13.5 19.5 L 13.5 14 L 15 11.5 L 18.5 11.5 L 20 14 L 20 19.5"), QStringLiteral("M 12 4 L 12 7.5"), QStringLiteral("M 6 5 L 7 8"), QStringLiteral("M 18 5 L 17 8")}},
+        {QStringLiteral("window"), {QStringLiteral("R 3.5 8.5 12 12 2"), QStringLiteral("M 9 8 L 9 5.5 C 9 4.2 9.8 3.5 11 3.5 L 18.5 3.5 C 19.8 3.5 20.5 4.2 20.5 5.5 L 20.5 13 C 20.5 14.3 19.8 15 18.5 15 L 16 15")}},
+        {QStringLiteral("pin"), {QStringLiteral("O 12 9.5 6"), QStringLiteral("F O 12 9.5 2"), QStringLiteral("M 7.6 13.8 L 12 21 L 16.4 13.8")}},
+        {QStringLiteral("strip"), {QStringLiteral("R 3 4.5 18 8.5 2"), QStringLiteral("M 3 18.5 L 21 18.5"), QStringLiteral("M 8 16.5 L 8 20.5"), QStringLiteral("M 16 16.5 L 16 20.5")}},
+        {QStringLiteral("say"), {QStringLiteral("M 5.5 4.5 L 18.5 4.5 C 19.9 4.5 20.5 5.3 20.5 6.5 L 20.5 14 C 20.5 15.3 19.9 16 18.5 16 L 11 16 L 6.5 20 L 6.5 16 L 5.5 16 C 4.1 16 3.5 15.3 3.5 14 L 3.5 6.5 C 3.5 5.3 4.1 4.5 5.5 4.5 Z"), QStringLiteral("M 10.3 7.8 L 14.5 10.2 L 10.3 12.7 Z")}},
         {QStringLiteral("camera"), {QStringLiteral("R 3 7 18 12.5 2.5"), QStringLiteral("O 12 13.2 3.6"), QStringLiteral("M 8.5 7 L 10 4.5 L 14 4.5 L 15.5 7")}},
         {QStringLiteral("grid"), {QStringLiteral("R 3.5 3.5 7 7 1.6"), QStringLiteral("R 13.5 3.5 7 7 1.6"), QStringLiteral("R 3.5 13.5 7 7 1.6"), QStringLiteral("R 13.5 13.5 7 7 1.6")}},
     };

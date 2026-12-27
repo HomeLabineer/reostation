@@ -50,7 +50,7 @@ int main(int argc, char **argv)
     args.addOption(report);
     QCommandLineOption hidden(QStringLiteral("hidden"), QStringLiteral("Start in the tray, if it is on in the settings."));
     args.addOption(hidden);
-    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, pages, recordings, events, follow, alerts, fold, split, cut, look or save."), QStringLiteral("[time [part]]"));
+    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, pages, recordings, events, follow, alerts, extras, side, old, fold, split, cut, look or save."), QStringLiteral("[time [part]]"));
     args.process(app);
 
     if (args.isSet(report)) {

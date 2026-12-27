@@ -159,8 +159,10 @@ struct Reading {
             }
         return near ? *near : QList<Box>();
     }
-    movie::Picture picture(const AVFrame *f, qint64 us, int kinds, int width) const
+    movie::Picture picture(const AVFrame *as, qint64 us, int kinds, int width) const
     {
+        Upright up;
+        const AVFrame *f = up.of(as);
         const QList<Box> all = boxesAt(us);
         const Box *b = subject(all, kinds);
         return movie::scaled(f, b ? around(b->rect, {f->width, f->height}) : QRectF(0, 0, 1, 1), width);
@@ -216,21 +218,41 @@ void summary(bc::Session &s, const Camera &cam, const Detection &d, int width, c
     }
 }
 
-movie::Picture glance(bc::Session &s, const Camera &cam, int width)
+movie::Picture glance(bc::Session &s, const Camera &cam, int width, int kinds)
 {
     movie::Picture out;
+    MediaFrame first;
+    QList<Box> seen;
+    bool known = !kinds;
     MediaParser parser([&](MediaFrame &&f) {
-        if (!out.rgb.isEmpty() || f.kind != MediaFrame::Video || !f.key)
+        if (f.kind != MediaFrame::Video)
             return;
-        Decoder decoder(f.codec, 1);
-        const auto got = [&](const AVFrame *p, qint64) { out = movie::scaled(p, QRectF(0, 0, 1, 1), width); };
-        decoder.feed(&f.data, 0, got);
-        decoder.feed(nullptr, 0, got);
+        if (first.data.isEmpty() && !f.key)
+            return;
+        if (first.data.isEmpty())
+            first = f;
+        if (!known) // where to look; not every picture says
+            if (const FrameBoxes b = boxes::parse(f.extra, f.key); b.known) {
+                seen = b.boxes;
+                known = subject(seen, kinds);
+            }
+        known |= f.us - first.us > 700'000;
     });
     recordings::live(s, cam, true, [&](const QByteArray &data) {
         parser.feed(data);
-        return out.rgb.isEmpty();
+        return first.data.isEmpty() || !known;
     });
+    if (first.data.isEmpty())
+        return out;
+    Decoder decoder(first.codec, 1);
+    const auto got = [&](const AVFrame *p, qint64) {
+        Upright up;
+        const AVFrame *f = up.of(p);
+        const Box *b = subject(seen, kinds);
+        out = movie::scaled(f, b ? around(b->rect, {f->width, f->height}) : QRectF(0, 0, 1, 1), width);
+    };
+    decoder.feed(&first.data, 0, got);
+    decoder.feed(nullptr, 0, got);
     return out;
 }
 

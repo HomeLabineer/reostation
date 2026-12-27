@@ -21,6 +21,32 @@ static QByteArray tag(const QByteArray &xml, const char *name)
     return b < 0 ? QByteArray() : xml.mid(a + open.size(), b - a - open.size());
 }
 
+QString outdated(const QString &host)
+{
+    return QStringLiteral("%1 only offers outdated encryption, so ReoViewer doesn't send it your password. Its firmware is probably years old: update it with the Reolink app, or from reolink.com, and try again.").arg(host);
+}
+
+bool answers(const QString &host, quint16 port, int timeoutMs)
+{
+    QTcpSocket s;
+    s.connectToHost(host, port);
+    if (!s.waitForConnected(timeoutMs))
+        return false;
+    s.write(legacyHello(1u << 8 | 250));
+    QByteArray in;
+    Header h;
+    for (QDeadlineTimer deadline(2000); !deadline.hasExpired() && s.state() == QAbstractSocket::ConnectedState;) {
+        s.waitForReadyRead(200);
+        in += s.readAll();
+        const Parse p = parseHeader(in, h);
+        if (p == Parse::Invalid || in.size() > 4096)
+            return false;
+        if (p == Parse::Ok)
+            return h.command == 1;
+    }
+    return false;
+}
+
 Session::Session(const Endpoint &ep) : m_ep(ep) {}
 
 Session::~Session() { m_socket.abort(); }
@@ -92,6 +118,7 @@ Session::Message Session::receive(int timeoutMs, quint32 streamId)
     m.command = h.command;
     m.id = h.messageId;
     m.status = h.size == 24 ? h.status : 200;
+    m.offered = h.size == 20 ? h.status : 0;
     const quint8 offset = quint8(h.messageId & 0xff);
     if (h.payloadOffset == 0) {
         if (streamId && h.messageId == streamId) {
@@ -166,6 +193,8 @@ void Session::login()
     do
         hello = receive(8000);
     while (hello.command != 1);
+    if (hello.offered == 0xdd00 || hello.offered == 0xdd01) // none, or a scrambling with a well-known key
+        throw Outdated(outdated(m_ep.host));
     const QString nonce = QString::fromUtf8(tag(hello.xml, "nonce"));
     if (nonce.isEmpty())
         throw Error(QStringLiteral("%1 did not offer a sign-in this version understands").arg(m_ep.host));

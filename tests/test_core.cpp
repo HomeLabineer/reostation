@@ -1,6 +1,7 @@
 #include "Alerts.h"
 #include "Care.h"
 #include "Deter.h"
+#include "Find.h"
 #include "Devices.h"
 #include "Report.h"
 #include "EventPictures.h"
@@ -598,6 +599,57 @@ private slots:
         const auto back = qScopeGuard([] { NvrHttp::readOnly = false; });
         QVERIFY_THROWS_EXCEPTION(bc::Error, deter::sound(http, 4));
         QCOMPARE(nvr.sent.size(), before);
+    }
+    void messagesAtTheDoor()
+    {
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const auto bell = deter::read(http, 7);
+        QVERIFY(bell.speaks);
+        QCOMPARE(bell.messages.size(), 2);
+        QCOMPARE(bell.messages[0].second, "Leave it at the door");
+        QVERIFY(!deter::read(http, 4).speaks);
+        deter::say(http, 1007, 1);
+        QCOMPARE(nvr.sent.last().first, "QuickReplyPlay");
+        QCOMPARE(nvr.sent.last().second, (QJsonObject{{"id", 1}, {"channel", 7}}));
+    }
+    void networksToSearch()
+    {
+        QCOMPARE(find::network("192.168.20"), "192.168.20");
+        QCOMPARE(find::network(" 192.168.20. "), "192.168.20");
+        QCOMPARE(find::network("10.1.2.3"), "10.1.2");
+        QCOMPARE(find::network("172.31.9.1"), "172.31.9");
+        for (const char *no : {"8.8.8.8", "172.32.0.1", "300.1.1.1", "192.168", "camera.local", "", "192.168.1.1234", "1.2.3.4.5"})
+            QCOMPARE(find::network(no), QString());
+        QCOMPARE(find::networks({"192.168.250.7", "192.168.250.9", "nvr.example"}).count("192.168.250"), 1);
+    }
+    void sidewaysPictures()
+    {
+        QVERIFY(arrivesSideways(2160, 7680));
+        for (const QSize s : {QSize(7680, 2160), QSize(1536, 2048), QSize(1080, 1920), QSize(4608, 1728), QSize(0, 0)})
+            QVERIFY(!arrivesSideways(s.width(), s.height()));
+        // A quarter turn to the left: what was at the top right comes to the top left.
+        AVFrame *f = av_frame_alloc();
+        f->format = AV_PIX_FMT_YUV420P;
+        f->width = 34;
+        f->height = 102;
+        QVERIFY(av_frame_get_buffer(f, 0) >= 0);
+        for (int p = 0; p < 3; ++p)
+            for (int y = 0; y < (p ? 51 : 102); ++y)
+                for (int x = 0; x < (p ? 17 : 34); ++x)
+                    f->data[p][y * f->linesize[p] + x] = uint8_t(x + 2 * y);
+        Upright up;
+        const AVFrame *t = up.of(f);
+        QCOMPARE(QSize(t->width, t->height), QSize(102, 34));
+        for (int p = 0; p < 3; ++p) {
+            const int w = p ? 17 : 34, h = p ? 51 : 102;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    QCOMPARE(t->data[p][(w - 1 - x) * t->linesize[p] + y], uint8_t(x + 2 * y));
+        }
+        f->width = 60; // not that tall any more
+        QCOMPARE(up.of(f), f);
+        av_frame_free(&f);
     }
     void camerasOfAnotherRecorder()
     {

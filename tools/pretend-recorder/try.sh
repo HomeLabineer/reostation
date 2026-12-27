@@ -43,10 +43,14 @@ INI
     (sleep "${LATE:-0}"; exec "$root/build/pretend-recorder" "$footage" --answers "$root/tests/data/recorder.json" --port $((port + 1)) --web-port $((web + 1)) --rtsp-port $((rtsp + 1)) --time night </dev/null) &
     second=$!
 fi
+# BATTERY=2 makes that camera a battery camera, OLD=1 gives the recorder firmware with outdated encryption.
 # PTZ=1 gives the last camera a motor and a second lens. SINGLE=3 is that camera without a recorder instead, with its web access still off, as new ones come.
-"$root/build/pretend-recorder" "$footage" ${SINGLE:+--single $SINGLE --web-off} ${PTZ:+--ptz} --answers "$root/tests/data/recorder.json" --port "$port" --web-port "$web" --rtsp-port "$rtsp" --time "${TIME:-day}" <&0 &
+"$root/build/pretend-recorder" "$footage" ${SINGLE:+--single $SINGLE --web-off} ${PTZ:+--ptz} ${BATTERY:+--battery $BATTERY} ${OLD:+--old --web-off} --answers "$root/tests/data/recorder.json" --port "$port" --web-port "$web" --rtsp-port "$rtsp" --time "${TIME:-day}" <&0 &
 recorder=$!
 trap 'kill $recorder ${second:-} 2>/dev/null || true' EXIT INT TERM
 sleep 1
 kill -0 $recorder
-XDG_CONFIG_HOME=$app/config XDG_CACHE_HOME=$app/cache REOVIEWER_DEMO_PASSWORD=demo "$root/build/reoviewer" "$@"
+# Self-tests get a hidden desktop, so they don't get in the way of whoever is at the computer. SHOW=1 shows them.
+hidden=
+case " $* " in *" --self-test "*) [ -n "${SHOW:-}${QT_QPA_PLATFORM:-}" ] || hidden="$root/tools/pretend-recorder/hidden.sh" ;; esac
+$hidden env XDG_CONFIG_HOME=$app/config XDG_CACHE_HOME=$app/cache REOVIEWER_DEMO_PASSWORD=demo "$root/build/reoviewer" "$@"

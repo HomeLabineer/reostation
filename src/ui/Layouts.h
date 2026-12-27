@@ -48,7 +48,9 @@ struct State {
     bool follow = false, followMotion = true; // the largest place goes to the camera that sees something; see Follow
     int turn = 0; // seconds until the next page comes by itself; 0 for never
     bool singleClear = true; // full quality when one camera fills the page; layouts are always light
+    bool timeline = false; // the last hours under a single camera
     QHash<int, double> shapes;
+    QHash<int, QRectF> zooms; // the part of the picture a camera opens with; missing is all of it
     QHash<int, QPointF> labels; // by camera, the same in every layout; missing is top left
     QList<Layout> custom;
 

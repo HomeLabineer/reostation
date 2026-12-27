@@ -12,6 +12,19 @@
 
 struct AVFrame;
 
+// Some very wide cameras (Duo 3) send their Clear video turned a quarter to the right, since it is too wide
+// for the video format otherwise. Nothing in the video says so, but no camera is that tall by itself.
+constexpr bool arrivesSideways(int width, int height) { return width > 0 && height > width * 2; }
+
+// Turns such pictures upright, and hands on all others as they are.
+class Upright
+{
+public:
+    const AVFrame *of(const AVFrame *f); // valid until the next call, and as long as f
+private:
+    std::shared_ptr<AVFrame> m_turned;
+};
+
 // Footage of one camera in a local file.
 struct Footage {
     int channel = 0;

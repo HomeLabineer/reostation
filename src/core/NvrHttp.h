@@ -7,6 +7,7 @@
 #include <QDate>
 #include <QDateTime>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QSize>
@@ -16,6 +17,7 @@ struct Camera {
     QString name;
     QString uid;
     bool online = false;
+    bool battery = false; // watching it all the time would empty it
 };
 
 // Without second lenses: those that have settings, events and a voice.
@@ -61,6 +63,7 @@ public:
     struct CertificateChanged : bc::Error {
         using bc::Error::Error;
     };
+    QJsonArray allAbilities(); // by channel, in one question
     QHash<int, bool> online(); // by channel; empty for a camera on its own
     // Switches the web API on, over the native protocol. New cameras come with it off.
     static void openWeb(const bc::Endpoint &ep);

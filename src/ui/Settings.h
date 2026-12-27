@@ -1,6 +1,7 @@
 #pragma once
 #include "Alerts.h"
 #include "Secrets.h"
+#include <QSet>
 
 // Everything but the password, which stays in the keyring.
 struct Settings {
@@ -27,10 +28,16 @@ struct Settings {
     bool sidebar = true, sidebarFull = false; // shown in a window, and in full screen
     bool doorbell = true; // say when someone rings
     alerts::Rules alerts;
+    bool alertPictures = true; // a small one in each alert on the desktop
+    int returnAfter = 0; // minutes without anyone touching anything until all cameras are back; 0 for never
+    bool ownVolume = false; // per camera, on top of the system's
+    QHash<int, int> volumes; // percent; those not in here are at 100
     bool offline = true; // say when a camera or recorder goes away, and when it is back
     bool tray = false, trayTold = false; // keep running when the window is closed; and whether that was explained
     // The buttons for a camera's light and siren: whether they work here, and whether they want the PIN.
     bool light = true, siren = true, lightPin = false, sirenPin = false;
+    bool allLights = true, allSirens = true, allLightsPin = false, allSirensPin = false; // the ones for all cameras
+    QSet<int> noLight, noSiren; // cameras that those leave out
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
     static Settings load();
