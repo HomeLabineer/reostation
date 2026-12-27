@@ -47,9 +47,15 @@ Click a picture to see it larger.
 
 ## Install
 
-- **Flatpak:** *coming soon*
-- **Ubuntu 26.04 or newer, Debian 13:** .deb packages, *coming soon*
-- **From source:** five commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build)
+Download the file for your system from the [latest release](https://github.com/HomeLabineer/reostation/releases/latest), then run the command in the folder you saved it to. For PCs with a 64-bit Intel or AMD processor.
+
+| System | File | Command |
+|---|---|---|
+| **Ubuntu 26.04 or newer** | `reostation-…-ubuntu26.04.deb` | `sudo apt install ./reostation-*-ubuntu26.04.deb` |
+| **Debian 13** | `reostation-…-debian13.deb` | `sudo apt install ./reostation-*-debian13.deb` |
+| **Fedora and others** | `reostation-….flatpak` | `flatpak install --user ./reostation-*.flatpak` |
+
+Or build it from source: five commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build).
 
 ReoStation runs on Wayland and X11. When it starts, enter your recorder's address, or let it find Reolink devices on your network.
 

@@ -173,7 +173,7 @@ private slots:
         QFile f(QStringLiteral(SOURCE_DIR "/docs/images/badges/version.svg")), made(QStringLiteral(SOURCE_DIR "/CMakeLists.txt"));
         QVERIFY(f.open(QIODevice::ReadOnly) && made.open(QIODevice::ReadOnly));
         const auto m = QRegularExpression(QStringLiteral("project\\(reostation VERSION ([\\d.]+)")).match(QString::fromUtf8(made.readAll()));
-        QVERIFY(m.hasMatch() && f.readAll().contains("version: " + m.captured(1).toUtf8() + '<'));
+        QVERIFY(m.hasMatch() && f.readAll().contains("version: " + m.captured(1).toUtf8() + ' '));
     }
     void helpFiles()
     {
