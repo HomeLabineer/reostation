@@ -14,6 +14,7 @@
 - **Clips and cuts:** save a clip exactly as recorded, or trim, zoom and switch between cameras and save one finished video.
 - **Alerts:** desktop alerts for people, vehicles, animals, motion and the doorbell, with a picture. Click one to see it live or watch the recording.
 - **Settings:** change your recorder's and cameras' settings, draw detection zones and privacy masks, and lock it all with a PIN.
+- **Built-in help:** press F1 for steps and tips about the screen you're on, or search all topics. It works offline.
 
 It works with several recorders at once, and with cameras that don't have one.
 
