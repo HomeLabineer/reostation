@@ -21,6 +21,7 @@ class QLabel;
 class QLineEdit;
 class QMenu;
 class QTimer;
+class QHBoxLayout;
 class QProgressBar;
 class QToolButton;
 class Talker;
@@ -74,6 +75,9 @@ public:
     void setSound(int channel); // -1 is silence; one camera at a time
     int sound() const { return m_sound; }
     void addTool(QAction *a); // next to the full-screen button
+    void setBeside(QWidget *w); // to the right of the pictures
+    QSet<int> around() const { return m_around; } // the cameras of this page, also while one of them is open alone
+    bool active() const { return m_active; }
     void setBoxes(bool on); // what the camera recognised, on a single camera
     MpvWidget *view(int channel) const;
     void answer(int channel); // that camera alone, with its sound on
@@ -107,6 +111,7 @@ signals:
     void message(const QString &text);
     void followChanged(bool on);
     void groupsWanted(); // to change them
+    void aroundChanged(); // or whether this is active
     void labelsMoved(); // MpvWidget::titlePlaces is different now
 
 protected:
@@ -161,6 +166,7 @@ private:
     void showLabels(const QHash<int, QPointF> &places);
     void makeLarge(int channel);
     void lookAgain(); // whom to follow now
+    void tellAround();
     void tellFocus();
     qint64 clock() const;
     void save();
@@ -168,6 +174,10 @@ private:
     QList<Tile *> m_tiles;
     layouts::State m_state;
     QList<CameraGroup> m_groups;
+    QSet<int> m_behind, m_around; // the page's cameras, and with the open one
+    bool m_told = false; // that it was active
+    QWidget *m_beside = nullptr;
+    QHBoxLayout *m_row;
     int m_single = -1, m_sound = -1, m_focus = -1;
     Follow m_follow;
     QTimer *m_followTimer;

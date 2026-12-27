@@ -464,10 +464,16 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     box->setSpacing(10);
     box->addWidget(m_bar);
     box->addWidget(m_editPanel);
-    box->addWidget(m_canvas, 1);
+    m_row = new QHBoxLayout;
+    m_row->setSpacing(10);
+    auto *pictures = new QVBoxLayout;
+    pictures->setSpacing(10);
+    pictures->addWidget(m_canvas, 1);
     m_strip = new Timeline;
     m_strip->hide();
-    box->addWidget(m_strip);
+    pictures->addWidget(m_strip);
+    m_row->addLayout(pictures, 1);
+    box->addLayout(m_row, 1);
     connect(m_strip, &Timeline::timePicked, this, [this](const QDateTime &at) {
         if (m_single >= 0 && at < QDateTime::currentDateTime().addSecs(-5))
             emit recordingRequested(m_single, at);
@@ -845,6 +851,7 @@ void LiveView::sync()
     updateBar();
     updateTalk();
     showStrip();
+    tellAround();
 }
 
 void LiveView::arrange()
@@ -898,7 +905,7 @@ bool LiveView::eventFilter(QObject *o, QEvent *e)
             return true;
         }
         // A release always counts, or the camera would go on turning.
-        const bool down = e->type() == QEvent::KeyPress, free = !typing && !QApplication::activePopupWidget() && !(k->modifiers() & ~Qt::KeypadModifier);
+        const bool down = e->type() == QEvent::KeyPress, free = !typing && !(m_beside && m_beside->isAncestorOf(QApplication::focusWidget())) && !QApplication::activePopupWidget() && !(k->modifiers() & ~Qt::KeypadModifier);
         if (k->isAutoRepeat() ? free && m_pad->usable() && k->key() >= Qt::Key_Left && k->key() <= Qt::Key_PageDown : (free || !down) && m_pad->key(k->key(), down))
             return true;
     }
@@ -938,6 +945,9 @@ void LiveView::updateTileBar(Tile &t)
 void LiveView::updateBar()
 {
     const bool single = m_single >= 0;
+    // What goes, goes first: with both kinds in the bar for a moment, the window would grow and stay so.
+    for (QWidget *w : single ? QList<QWidget *>{m_layouts, m_groupButton, m_edit, m_followButton, m_followText, m_pager} : QList<QWidget *>{m_back, m_own, m_stripButton, m_keep, m_quality})
+        w->hide();
     m_quality->setVisible(single);
     m_boxButton->setEnabled(single);
     m_boxButton->setChecked(m_boxes && single);
@@ -988,6 +998,30 @@ void LiveView::addTool(QAction *a)
     b->setIconSize({20, 20});
     auto *bar = static_cast<QHBoxLayout *>(m_bar->layout());
     bar->insertWidget(bar->indexOf(m_full), b);
+}
+
+void LiveView::setBeside(QWidget *w)
+{
+    m_beside = w;
+    m_row->addWidget(w);
+}
+
+// Which cameras these are doesn't change while one is open or the layout is edited.
+void LiveView::tellAround()
+{
+    if (m_single < 0 && m_editor->isHidden()) {
+        m_behind.clear();
+        for (const Placement &p : placements())
+            m_behind << devices::firstLens(p.channel);
+    }
+    QSet<int> now = m_behind;
+    if (m_single >= 0)
+        now << devices::firstLens(m_single); // it can be from another page
+    if (now == m_around && m_told == m_active)
+        return;
+    m_around = now;
+    m_told = m_active;
+    emit aroundChanged();
 }
 
 void LiveView::setBarVisible(bool on)

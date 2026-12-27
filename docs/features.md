@@ -9,6 +9,7 @@ The long list. It will move to the docs website later.
 - One camera can play in Clear (full quality) or Fluent (uses less bandwidth). Several cameras together always play in Fluent.
 - Zoom in with the mouse wheel, and save that zoom as a camera's default view.
 - Open cameras in separate windows, as many as you like.
+- **Recent alerts** beside the video: the latest alerts of the cameras on screen with their best picture, filtered by people, vehicles, animals and motion. Click one to play it on the Events page. Off until you turn it on.
 - Show the last four hours below an open camera. Click a moment to open its recording.
 - Listen to one camera at a time, with a separate volume for each camera if you want one.
 - Hold to talk, for up to two minutes at a time, or play one of the doorbell's recorded messages.

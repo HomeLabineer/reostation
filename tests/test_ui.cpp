@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "AlertList.h"
 #include "AlertSettings.h"
 #include "CutLanes.h"
 #include "Help.h"
@@ -7,6 +8,7 @@
 #include <QCheckBox>
 #include "EventList.h"
 #include "EventStore.h"
+#include "RecentAlerts.h"
 #include "LayoutEditor.h"
 #include "DayCalendar.h"
 #include "PinLock.h"
@@ -22,7 +24,9 @@
 #include "Devices.h"
 #include "WeekEditor.h"
 #include "ZoneEditor.h"
+#include <QScrollBar>
 #include <QSignalSpy>
+#include <QToolButton>
 #include <QLocalSocket>
 #include <QWheelEvent>
 #include <QtTest>
@@ -477,6 +481,162 @@ private slots:
         QVERIFY(list.isOpen(1));
         QTest::keyClick(&list, Qt::Key_Down);
         QCOMPARE(picked.takeFirst(), QVariantList({902, 0}));
+    }
+    // A row that is selected or open stays so while its event goes on.
+    void eventsGrow()
+    {
+        EventStore store;
+        EventList list(&store);
+        const QDateTime t(day, QTime(9, 0));
+        list.setItems({{{t, t.addSecs(20), Detection::Person}, 1, "Porch"}, {{t, t.addSecs(20), Detection::Person}, 0, "Drive"}});
+        list.select(1, false);
+        list.setOpen(1, true);
+        list.setItems({{{t.addSecs(9), t.addSecs(12), Detection::Person}, 0, "Drive"}, {{t, t.addSecs(20), Detection::Person}, 1, "Porch"}, {{t, t.addSecs(55), Detection::Person}, 0, "Drive"}});
+        QVERIFY(list.selected() == 2 && list.isOpen(2) && !list.isOpen(0) && !list.isOpen(1));
+    }
+    void daysAreLearnt()
+    {
+        EventStore store;
+        const QDateTime noon(day, QTime(12, 0));
+        const auto at = [&](int s, int length) { return Detection{noon.addSecs(s), noon.addSecs(s + length), Detection::Person}; };
+        QVERIFY(!store.found(3, day) && recent::stale(store.found(3, day), day, noon));
+        store.learn(3, day, day.startOfDay(), noon, {at(-3000, 10), at(-700, 690), at(-60, 50)});
+        QVERIFY(store.found(3, day)->all.size() == 3 && !store.found(4, day) && !store.found(3, day.addDays(-1)));
+        // Later only the last minutes: one that went on is longer now, one isn't there any more, and one is new.
+        store.learn(3, day, noon.addSecs(-600), noon.addSecs(100), {at(-700, 750), at(20, 5)});
+        const auto *f = store.found(3, day);
+        QCOMPARE(f->all.size(), 3);
+        QVERIFY(std::any_of(f->all.begin(), f->all.end(), [&](const Detection &d) { return d.start == noon.addSecs(-700) && d.end == noon.addSecs(50); }));
+        // When to ask again.
+        QVERIFY(!recent::stale(f, day, noon.addSecs(160)) && recent::stale(f, day, noon.addSecs(300)));
+        QVERIFY(recent::stale(f, day, noon.addSecs(-3600))); // the clock was set back
+        QVERIFY(recent::stale(f, day, noon.addDays(1))); // the evening is missing
+        store.learn(3, day, noon, day.addDays(1).startOfDay().addSecs(30), {});
+        QVERIFY(!recent::stale(store.found(3, day), day, day.addDays(1).startOfDay().addSecs(50)) && recent::stale(store.found(3, day), day, day.addDays(1).startOfDay().addSecs(95)));
+        store.learn(3, day, noon, day.addDays(1).startOfDay().addSecs(95), {});
+        QVERIFY(!recent::stale(store.found(3, day), day, noon.addDays(3))); // that day is over
+        QVERIFY(recent::pause(1) == 15 && recent::pause(2) == 30 && recent::pause(50) == 600);
+    }
+    void latestAlerts()
+    {
+        using D = Detection;
+        constexpr int all = D::Person | D::Vehicle | D::Animal | D::Motion;
+        QVERIFY(recent::shown(D::Person | D::Motion, D::Person) && !recent::shown(D::Person | D::Motion, D::Motion) && recent::shown(D::Motion, D::Motion));
+        QVERIFY(recent::shown(D::Visitor, D::Person) && !recent::shown(D::Visitor, D::Vehicle));
+        QVERIFY(recent::shown(D::Package, D::Vehicle) && !recent::shown(D::Package, 0) && !recent::shown(D::Person | D::Zone, D::Vehicle));
+        QVERIFY(recent::shown(D::Other, D::Motion) && !recent::shown(D::Other, recent::Usual));
+
+        const QDateTime now(day, QTime(0, 10)); // just after midnight
+        const auto text = [&](qint64 s) { return recent::when(now.addSecs(-s), now); };
+        QCOMPARE(text(-20), QString("Just now"));
+        QCOMPARE(text(59), QString("Just now"));
+        QCOMPARE(text(125), QString("2 min ago"));
+        QCOMPARE(text(1200), QString("20 min ago")); // yesterday, but only by the calendar
+        QCOMPARE(text(2 * 3600), QString("Yesterday 22:10"));
+        QCOMPARE(recent::when(now.addDays(-3), now), now.addDays(-3).toString("ddd HH:mm"));
+        QCOMPARE(recent::when(now, now.addSecs(7200)), QString("00:10"));
+
+        EventStore store;
+        Camera porch, drive;
+        porch.name = "Porch";
+        drive.channel = 1;
+        drive.name = "Drive";
+        const QDateTime late(day.addDays(-1), QTime(23, 59, 50));
+        store.learn(0, day, day.startOfDay(), now, {{late, late.addSecs(30), D::Person}, {now.addSecs(-60), now.addSecs(-50), D::Person}, {now.addSecs(-120), now.addSecs(-110), D::Motion}});
+        store.learn(0, day.addDays(-1), late.addSecs(-3600), now, {{late, late.addSecs(30), D::Person}}); // it is in both days
+        store.learn(1, day, day.startOfDay(), now, {{now.addSecs(-90), now.addSecs(-80), D::Vehicle}, {now.addSecs(3600), now.addSecs(3610), D::Vehicle}});
+        store.learn(1, day.addDays(-recent::Days), day.addDays(-recent::Days).startOfDay(), now, {{now.addDays(-recent::Days), now.addDays(-recent::Days), D::Person}}); // too long ago
+        const auto names = [&](const QList<Camera> &cams, int buttons, int most = recent::Most) {
+            QStringList out;
+            for (const auto &i : recent::latest(store, cams, buttons, now, most))
+                out << i.camera + ' ' + i.what.start.toString("HH:mm:ss");
+            return out;
+        };
+        QCOMPARE(names({porch, drive}, recent::Usual), QStringList({"Porch 00:09:00", "Drive 00:08:30", "Porch 23:59:50"}));
+        QCOMPARE(names({porch, drive}, all).size(), 4);
+        QCOMPARE(names({drive}, all), QStringList("Drive 00:08:30"));
+        QCOMPARE(names({porch, drive}, all, 2), QStringList({"Porch 00:09:00", "Drive 00:08:30"}));
+        QVERIFY(names({porch, drive}, 0).isEmpty() && names({}, all).isEmpty());
+    }
+    void alertListKeepsItsPlace()
+    {
+        EventStore store;
+        AlertList list(&store);
+        list.resize(220, 500);
+        list.show();
+        const QDateTime now(day, QTime(12, 0));
+        QList<EventList::Item> items;
+        for (int i = 0; i < 30; ++i)
+            items << EventList::Item{{now.addSecs(-i * 100 - 100), now.addSecs(-i * 100 - 90), Detection::Person}, i % 2, "Porch"};
+        list.setItems(items, now);
+        QCOMPARE(list.count(), 30);
+        QCOMPARE(list.item(1)->data(Qt::AccessibleTextRole).toString(), QString("Person, Porch, 3 min ago"));
+        list.setCurrentRow(12);
+        list.verticalScrollBar()->setValue(list.verticalScrollBar()->maximum() / 2);
+        const int first = list.rowsInView().first, y = list.visualItemRect(list.item(first)).y();
+        QVERIFY(first > 3 && list.rowsInView().second > first);
+        // Two new ones, and one that goes away.
+        auto more = items;
+        more.removeAt(2);
+        more.prepend({{now.addSecs(-10), now, Detection::Animal}, 0, "Porch"});
+        more.prepend({{now.addSecs(-5), now, Detection::Vehicle}, 1, "Drive"});
+        list.setItems(more, now);
+        QCOMPARE(list.currentRow(), 13);
+        QCOMPARE(list.visualItemRect(list.item(first + 1)).y(), y);
+        QCOMPARE(list.at(0).camera, QString("Drive"));
+        // At the top, new ones come into view.
+        list.verticalScrollBar()->setValue(0);
+        list.setItems(items, now);
+        QVERIFY(list.count() == 30 && list.verticalScrollBar()->value() == 0);
+        // An event that goes on keeps its row, and its picture until there is another.
+        QImage red(480, 270, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        store.add(EventStore::key(0, items[0].what), EventStore::Role::Best, 5, red);
+        QVERIFY(!list.picture(0).isNull() && list.picture(1).isNull());
+        list.setCurrentRow(0);
+        QListWidgetItem *row = list.item(0);
+        items[0].what.end = now;
+        list.setItems(items, now);
+        QVERIFY(list.item(0) == row && list.currentRow() == 0 && !list.picture(0).isNull());
+        QVERIFY(qRed(list.grab().toImage().pixel(100, 40)) > 200);
+        // Opened with a click or a key.
+        QSignalSpy picked(&list, &AlertList::picked);
+        QTest::mouseClick(list.viewport(), Qt::LeftButton, {}, list.visualItemRect(list.item(1)).center());
+        QTest::keyClick(&list, Qt::Key_Down);
+        QTest::keyClick(&list, Qt::Key_Return);
+        QCOMPARE(picked, (QList<QVariantList>{{1}, {2}}));
+    }
+    void recentAlertsAreRemembered()
+    {
+        QTemporaryDir dir;
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        Settings s = Settings::load();
+        QVERIFY(!s.recent && s.recentKinds == recent::Usual && s.eventCameras.isEmpty());
+        s.recent = true;
+        s.recentKinds = Detection::Animal | Detection::Motion;
+        s.save();
+        QVERIFY(Settings::load().recent && Settings::load().recentKinds == s.recentKinds);
+
+        EventStore store;
+        RecentAlerts side(&store);
+        QSignalSpy changed(&side, &RecentAlerts::buttonsChanged);
+        side.setButtons(s.recentKinds);
+        QVERIFY(changed.isEmpty());
+        for (auto *b : side.findChildren<QToolButton *>())
+            if (b->property("kind").isValid()) {
+                QCOMPARE(b->isChecked(), bool(s.recentKinds & b->property("kind").toInt()));
+                if (b->property("kind").toInt() == Detection::Person)
+                    b->click();
+            }
+        QCOMPARE(changed, (QList<QVariantList>{{Detection::Animal | Detection::Motion | Detection::Person}}));
+        // Nothing is asked for without a device, or for cameras that sleep.
+        Camera cam;
+        cam.online = cam.battery = true;
+        side.setCameras({cam});
+        side.follow({0});
+        side.setActive(true);
+        QTest::qWait(400);
+        QVERIFY(side.asked() == 0 && side.stateText().startsWith("Battery cameras"));
     }
     void eventPicturesAreKept()
     {

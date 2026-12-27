@@ -27,6 +27,8 @@
 #include "MpvWidget.h"
 #include "PlaybackView.h"
 #include "PtzPad.h"
+#include "AlertList.h"
+#include "RecentAlerts.h"
 #include "Theme.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
@@ -1498,6 +1500,225 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(failures ? 1 : 0);
             return;
         }
+        if (part == u"sidebar") { // the latest alerts beside live video; the tests decide what time it is
+            RecentAlerts *ra = w->recent();
+            AlertList *list = ra->list();
+            EventsPage *ev = w->events();
+            const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
+            const auto tool = [&] { return w->findChild<QAction *>(QStringLiteral("recentOn")); };
+            const auto chip = [](QWidget *in, int kind) -> QToolButton * {
+                for (auto *b : in->findChildren<QToolButton *>())
+                    if (b->property("kind").toInt() == kind)
+                        return b;
+                return nullptr;
+            };
+            const auto pictures = [&](int rows) { return waitFor([&] { for (int i = 0; i < rows; ++i) if (!ra->hasPicture(i)) return false; return ra->items().size() >= rows; }, 25000); };
+            const auto whole = [&] {
+                bool inside = true;
+                for (QWidget *b : live->findChildren<QAbstractButton *>())
+                    if (b->isVisible() && !b->parentWidget()->objectName().startsWith(u"tileBar"))
+                        inside &= w->rect().contains(QRect(b->mapTo(w, QPoint()), b->size())) && b->visibleRegion().boundingRect().width() == b->width();
+                return inside;
+            };
+            QDateTime base = QDateTime::fromString(QStringLiteral("2026-12-24T14:26:00"), Qt::ISODate);
+            QElapsedTimer since;
+            since.start();
+            RecentAlerts::clock = [&] { return base.addMSecs(since.elapsed()); };
+            const auto setTime = [&](const char *t) {
+                base = QDateTime::fromString(QString::fromLatin1(t), Qt::ISODate);
+                since.start();
+            };
+            QWidget *stage = live->findChild<QWidget *>(QStringLiteral("stage"));
+            const int wide = stage->width();
+            check("it is off at first, and asks for nothing", !ra->isVisible() && !tool()->isChecked() && ra->asked() == 0);
+            tool()->trigger();
+            check("one click shows it beside the pictures", waitFor([&] { return ra->isVisible() && stage->width() == wide - RecentAlerts::Width - 10; }, 1000) && tool()->isChecked());
+            check("alerts are found", waitFor([&] { return ra->items().size() == 4; }, 15000));
+            bool order4 = true;
+            for (int i = 1; i < ra->items().size(); ++i)
+                order4 &= ra->items()[i - 1].what.start >= ra->items()[i].what.start;
+            check("the latest first", order4 && ra->items()[0].what.kinds & Detection::Visitor);
+            check("each gets its picture", pictures(4));
+            check("which the events page has, too", ev->store().entry(EventStore::key(ra->items()[0].channel, ra->items()[0].what)).ready());
+            check("live video plays on", live->playing() >= online);
+            rest(400);
+            const int before = ra->asked();
+            rest(6000);
+            check("then it is quiet", ra->asked() == before + 6 || ra->asked() == before); // the days before are looked up once
+            std::printf("      asked %d times\n", ra->asked());
+            shot(QStringLiteral("sidebar-first"));
+
+            // Something new: the camera says so, the recorder has it, and it comes by itself.
+            const auto see = [&](int channel, const char *what) { w->door()->take("<body><AlarmEventList><AlarmEvent><channelId>" + QByteArray::number(channel) + "</channelId><status>none</status><AItype>" + what + "</AItype></AlarmEvent></AlarmEventList></body>"); };
+            const int quiet = ra->asked();
+            see(3, "dog_cat");
+            check("when a camera sees something, the recorder is asked", waitFor([&] { return ra->asked() == quiet + 1; }, 8000));
+            setTime("2026-12-24T14:32:29");
+            see(3, "none");
+            clock.restart();
+            check("a new alert comes by itself, at the top", waitFor([&] { return ra->items().size() == 5 && ra->items()[0].channel == 3; }, 9000));
+            check("first without a picture", !ra->hasPicture(0) && list->picture(0).isNull());
+            rest(200);
+            shot(QStringLiteral("sidebar-waiting"));
+            check("then with one", waitFor([&] { return ra->hasPicture(0) && !list->picture(0).isNull(); }, 25000));
+            ev->shared()->learn(1, base.date(), base.addSecs(-100), base, {{base.addSecs(-90), base.addSecs(-80), Detection::Motion}}); // the demo has no such event
+            chip(ra, Detection::Motion)->click();
+            check("motion comes with its button", waitFor([&] { return ra->items().size() == 6; }, 1000) && ra->buttons() & Detection::Motion);
+            check("which isn't the one of the events page", !chip(ev, Detection::Motion)->isChecked());
+            pictures(6);
+            rest(300);
+            shot(QStringLiteral("sidebar-dark"));
+            w->setTheme(QStringLiteral("light"));
+            rest(500);
+            shot(QStringLiteral("sidebar-light"));
+            w->setTheme(QStringLiteral("dark"));
+            for (int k : {Detection::Person, Detection::Vehicle, Detection::Animal, Detection::Motion})
+                chip(ra, k)->click();
+            check("without any button it says why it is empty", ra->items().isEmpty() && !list->isVisible() && ra->stateText().contains(QStringLiteral("filter")));
+            shot(QStringLiteral("sidebar-empty"));
+            for (int k : {Detection::Person, Detection::Vehicle, Detection::Animal})
+                chip(ra, k)->click();
+            check("and they come back", ra->items().size() == 5);
+
+            // Whose alerts: those of the cameras on screen.
+            const auto from = [&] {
+                QSet<int> out;
+                for (const auto &i : ra->items())
+                    out << i.channel;
+                return out;
+            };
+            live->maximise(3);
+            rest(600);
+            check("one open camera changes nothing", from() == QSet<int>{0, 1, 2, 3} && w->width() == 1440);
+            shot(QStringLiteral("sidebar-single"));
+            live->maximise(-1);
+            live->setLayoutKey(QStringLiteral("pages-2"));
+            check("a page shows its own", from() == QSet<int>{0, 1} && live->around() == QSet<int>{0, 1});
+            live->setPage(1);
+            check("the next one, too", from() == QSet<int>{2, 3});
+            live->maximise(2);
+            rest(300);
+            check("also with one of them open", from() == QSet<int>{2, 3});
+            live->maximise(-1);
+            live->setLayoutKey(QStringLiteral("fitted"));
+            live->setGroups({{1, QStringLiteral("Front of house"), {0, 1}}});
+            live->setGroup(1);
+            check("and a group its own", from() == QSet<int>{0, 1});
+            live->setGroup(0);
+            live->setGroups({});
+            waitFor([&] { return live->playing() >= online; }, 15000);
+
+            // Keys
+            list->setFocus();
+            list->setCurrentRow(0);
+            QTest::keyClick(list, Qt::Key_Down);
+            check("keys move through it", list->currentRow() == 1);
+            check("a screen reader gets it all", list->item(1)->data(Qt::AccessibleTextRole).toString().contains(QStringLiteral("Doorbell, ")) && list->item(1)->data(Qt::AccessibleTextRole).toString().contains(ra->items()[1].camera));
+            std::printf("      %s\n", qPrintable(list->item(1)->data(Qt::AccessibleTextRole).toString()));
+            rest(200);
+            shot(QStringLiteral("sidebar-keys"));
+
+            // A click opens exactly that event, whatever the events page leaves out.
+            w->showEvents();
+            ev->setCamera(1);
+            chip(ev, Detection::Animal)->click();
+            ev->setDay(when.date().addDays(-2));
+            rest(300);
+            const int asked = ra->asked();
+            rest(3000);
+            check("hidden, it asks for nothing", ra->asked() == asked);
+            w->showLive();
+            waitFor([&] { return live->playing() >= online && !ra->items().isEmpty(); }, 15000);
+            const EventList::Item dog = ra->items()[0];
+            rest(500);
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+            EventList *rows = ev->list();
+            const auto there = [&] { const int i = rows->selected(); return i >= 0 && rows->items()[i].channel == dog.channel && rows->items()[i].what.start == dog.what.start; };
+            check("a click opens the events page at this one", ev->isVisible() && ev->day() == dog.what.start.date() && there());
+            check("and plays it", waitFor([&] { return ev->video()->hasPicture() && ev->now() >= dog.what.start.addSecs(-5) && ev->now() <= dog.what.end.addSecs(5); }, 10000));
+            check("in view", rows->viewport()->rect().contains(rows->pictureRect(rows->selected(), 1)));
+            check("the choices there stay", ev->chosen() == QSet<int>{1} && !chip(ev, Detection::Animal)->isChecked());
+            waitFor([&] { return ev->loaded(); }, 15000);
+            rest(800);
+            check("and it is still there when all is found", there());
+            shot(QStringLiteral("sidebar-event"));
+            chip(ev, Detection::Vehicle)->click();
+            check("touching the filters ends the exception", !there());
+            chip(ev, Detection::Vehicle)->click();
+            chip(ev, Detection::Animal)->click();
+            ev->setCamera(-1);
+            // With the keyboard.
+            w->showLive();
+            waitFor([&] { return live->playing() >= online; }, 15000);
+            list->setFocus();
+            list->setCurrentRow(2);
+            const EventList::Item third = ra->items()[2];
+            QTest::keyClick(list, Qt::Key_Return);
+            check("Enter does the same", ev->isVisible() && rows->selected() >= 0 && rows->items()[rows->selected()].what.start == third.what.start && rows->items()[rows->selected()].channel == third.channel);
+            w->showLive();
+            waitFor([&] { return live->playing() >= online; }, 15000);
+
+            // A narrow window, and full screen
+            const QSize size = w->size();
+            w->resize(900, 640);
+            rest(700);
+            std::printf("      narrow: %d x %d, pictures %d wide, live needs %d\n", w->width(), w->height(), stage->width(), live->minimumSizeHint().width());
+            check("a narrow window keeps every button whole", whole() && stage->width() >= 320);
+            shot(QStringLiteral("sidebar-narrow"));
+            w->resize(size);
+            rest(400);
+
+            w->setFull(true);
+            check("it is there in full screen", waitFor([&] { return w->isFullScreen() && ra->isVisible() && ra->mapTo(w, QPoint(ra->width(), 0)).x() <= w->width(); }, 3000));
+            rest(1500);
+            QPushButton *leave = nullptr;
+            for (auto *b : w->findChildren<QPushButton *>())
+                if (b->text() == MainWindow::tr("Exit full screen"))
+                    leave = b;
+            check("beside the button to leave", leave && !QRect(leave->mapTo(w, QPoint()), leave->size()).intersects(QRect(ra->mapTo(w, QPoint()), ra->size())));
+            shot(QStringLiteral("sidebar-full"));
+            w->setFull(false);
+            waitFor([&] { return !w->isFullScreen(); }, 3000);
+            rest(500);
+            // Other days
+            setTime("2026-12-25T00:10:00");
+            ra->setButtons(ra->buttons());
+            check("after midnight they are from yesterday", waitFor([&] { return ra->items().size() == 9; }, 15000) && list->item(0)->text() == RecentAlerts::tr("Yesterday %1").arg(QStringLiteral("21:47")));
+            pictures(3);
+            rest(300);
+            shot(QStringLiteral("sidebar-midnight"));
+            setTime("2026-12-10T12:00:00");
+            ra->setButtons(ra->buttons());
+            rest(100);
+            check("with nothing yet it says that it looks", ra->items().isEmpty() && ra->stateText().startsWith(QStringLiteral("Looking")));
+            check("and then that there is nothing", waitFor([&] { return ra->stateText().startsWith(QStringLiteral("No alerts")); }, 20000));
+            shot(QStringLiteral("sidebar-nothing"));
+            // Without the recorder
+            setTime("2026-12-24T14:33:30");
+            ra->setButtons(ra->buttons());
+            check("what is known is there at once", ra->items().size() == 5);
+            try {
+                order(QStringLiteral("quit"));
+            } catch (const bc::Error &) { // it can't answer any more
+            }
+            for (int i = 0; i < 2; ++i) {
+                see(0, "people");
+                rest(200);
+                see(0, "none");
+                waitFor([&] { return ra->stateText().startsWith(QStringLiteral("Can't check")); }, 24000);
+            }
+            check("a recorder that is gone is told, calmly", ra->stateText().startsWith(QStringLiteral("Can't check")) && ra->items().size() == 5);
+            const int tries = ra->asked();
+            rest(5000);
+            check("and not asked all the time", ra->asked() <= tries + 1);
+            shot(QStringLiteral("sidebar-gone"));
+            tool()->trigger();
+            check("it goes away again", waitFor([&] { return !ra->isVisible() && stage->width() == live->width(); }, 1000));
+            RecentAlerts::clock = {};
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         if (part == u"groups") {
             EventsPage *ev = w->events();
             auto *button = live->findChild<QToolButton *>(QStringLiteral("liveGroup"));
@@ -1626,6 +1847,20 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             const int weak = 1;
             check("a battery camera waits for a click", live->asleep(weak) && live->shown() == 3 && live->view(weak)->message().contains(QStringLiteral("Battery")));
             shot(QStringLiteral("extras-battery"));
+            {   // nor do the alerts beside it wake it
+                RecentAlerts *ra = w->recent();
+                const QDateTime t = QDateTime::fromString(QStringLiteral("2026-12-24T14:26:00"), Qt::ISODate);
+                RecentAlerts::clock = [t] { return t; };
+                const auto known = [&] { return w->events()->store().found(weak, t.date()) != nullptr; };
+                w->setRecent(true);
+                check("recent alerts leave it alone", waitFor([&] { return ra->items().size() == 3 && ra->hasPicture(0) && ra->hasPicture(2); }, 20000) && !known());
+                rest(3000);
+                check("later, too", !known() && live->asleep(weak));
+                w->door()->take("<body><AlarmEventList><AlarmEvent><channelId>1</channelId><status>none</status><AItype>people</AItype></AlarmEvent></AlarmEventList></body>");
+                check("until it notices something itself", waitFor([&] { return ra->items().size() == 4; }, 9000) && live->asleep(weak));
+                w->setRecent(false);
+                RecentAlerts::clock = {};
+            }
             LiveView::batteryMs = 4000;
             QTest::mouseClick(live->view(weak), Qt::LeftButton);
             check("then it plays", waitFor([&] { return live->view(weak)->hasPicture(); }, 4000));
@@ -2032,6 +2267,18 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("all play live together", waitFor([&] { return live->playing() == 8; }, 20000));
             waitFor([] { return false; }, 1500);
             shot(QStringLiteral("two-live"));
+            {   // the alerts beside them are from both
+                RecentAlerts *ra = w->recent();
+                RecentAlerts::clock = [] { return QDateTime::fromString(QStringLiteral("2026-12-24T14:40:00"), Qt::ISODate); };
+                w->setRecent(true);
+                const auto from = [&](int recorder) { return std::count_if(ra->items().begin(), ra->items().end(), [&](const auto &i) { return devices::numberOf(i.channel) == recorder; }); };
+                check("recent alerts of both", waitFor([&] { return from(0) == 5 && from(1) == 5; }, 15000));
+                check("with a picture from the right one", waitFor([&] { return ra->hasPicture(0) && ra->hasPicture(1); }, 15000));
+                waitFor([] { return false; }, 300);
+                shot(QStringLiteral("two-recent"));
+                w->setRecent(false);
+                RecentAlerts::clock = {};
+            }
             live->maximise(far);
             check("one of the second opens in Clear", waitFor([&] { return live->playing() == 1 && live->view(far)->videoSize().width() >= 1280; }, 12000));
             const auto dark = [&](int ch) { // the second recorder is set to night

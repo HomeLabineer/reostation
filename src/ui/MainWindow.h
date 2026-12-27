@@ -34,6 +34,7 @@ class QToolButton;
 class QCheckBox;
 class RecorderCard;
 class QVBoxLayout;
+class RecentAlerts;
 class RecorderPage;
 class SettingsPage;
 
@@ -55,6 +56,8 @@ public:
     EventsPage *events() const { return m_events; }
     void showRecorder(int number = -1); // -1: the first
     void showSettings();
+    void setRecent(bool on); // the latest alerts beside live video
+    RecentAlerts *recent() const { return m_recent; }
     void toFront(); // from the tray, or when ReoStation is started again
     void quit();
     AlertSettings *alertSettings() const { return m_alertSettings; }
@@ -137,6 +140,7 @@ private:
     void placeToast();
     void applyFull();
     void applySidebar();
+    void feedRecent();
     void setIdle(bool on);
     void updateList();
     QWidget *programSettings();
@@ -207,6 +211,8 @@ private:
     RecorderPage *m_recorder;
     CutPage *m_cut;
     EventsPage *m_events;
+    RecentAlerts *m_recent;
+    QAction *m_recentOn;
     SettingsPage *m_setup;
     QLabel *m_folder, *m_section;
     QVBoxLayout *m_recorderRows, *m_cardBox;

@@ -6,17 +6,36 @@
 #include <QDir>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <algorithm>
 
 static constexpr char kRoles[] = "abcs"; // as in Shot::Role
 
 void EventStore::open(const QString &folder)
 {
     m_folder = folder;
+    m_found.clear();
     m_all.clear();
     m_near.clear();
     m_near.setMaxCost(160'000); // kB
     if (!folder.isEmpty() && QDir().mkpath(folder))
         QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+}
+
+const EventStore::Found *EventStore::found(int channel, const QDate &day) const
+{
+    const auto it = m_found.constFind({channel, day});
+    return it == m_found.constEnd() ? nullptr : &*it;
+}
+
+void EventStore::learn(int channel, const QDate &day, const QDateTime &from, const QDateTime &until, const QList<Detection> &found)
+{
+    m_found.removeIf([&](const auto &i) { return i.key().second < until.date().addDays(-14) && i.key().second != day; }); // older ones are hardly opened twice
+    Found &f = m_found[{channel, day}];
+    f.all.removeIf([&](const Detection &old) {
+        return old.start >= from || std::any_of(found.begin(), found.end(), [&](const Detection &d) { return d.start == old.start; });
+    });
+    f.all += found;
+    f.until = until;
 }
 
 QString EventStore::key(int channel, const Detection &d)

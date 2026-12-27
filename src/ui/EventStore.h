@@ -22,6 +22,16 @@ public:
 
     explicit EventStore(const QString &folder = {}) { open(folder); }
     void open(const QString &folder);
+    // What was found on a day. The events page and the alerts beside live video both add to it, so that
+    // neither has to ask for what the other one knows.
+    struct Found {
+        QList<Detection> all; // in no particular order
+        QDateTime until;      // it is complete up to here
+        bool whole(const QDate &day) const { return until >= day.addDays(1).startOfDay().addSecs(60); } // nothing can be added
+    };
+    const Found *found(int channel, const QDate &day) const; // null if nobody asked yet
+    // What there was from a time on. Events that were known from then on, or that were still going on, are replaced.
+    void learn(int channel, const QDate &day, const QDateTime &from, const QDateTime &until, const QList<Detection> &found);
     static QString key(int channel, const Detection &d);
     void loadDay(const QDate &day); // what is on disk already
     const Entry &entry(const QString &key) const;
@@ -41,6 +51,7 @@ public:
 private:
     static QString path(const QString &folder, const QString &key, Role role, int offset);
     QString m_folder;
+    QHash<std::pair<int, QDate>, Found> m_found;
     QHash<QString, Entry> m_all;
     mutable QCache<QString, QPixmap> m_near;
 };

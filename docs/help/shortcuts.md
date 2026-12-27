@@ -28,6 +28,7 @@ Most of what you do often has a key.
 | Key | Does |
 |---|---|
 | `A` | Turn Follow on or off |
+| `E` | Show or hide recent alerts |
 | `Page Up` and `Page Down` | Previous and next page of cameras |
 | `Esc` | Undo the zoom, then back to all cameras |
 

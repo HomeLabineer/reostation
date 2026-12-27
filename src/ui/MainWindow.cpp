@@ -23,9 +23,11 @@
 #include "MpvWidget.h"
 #include "PinLock.h"
 #include "PlaybackView.h"
+#include "RecentAlerts.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
 #include "SettingsPage.h"
+#include "Talker.h"
 #include "Theme.h"
 #include "Timeline.h"
 
@@ -413,7 +415,7 @@ MainWindow::MainWindow()
             m_mouse = at;
             m_still = 0;
             setIdle(false);
-        } else if (++m_still == 17 && !m_leaveFull->underMouse() && !m_sideHandle->underMouse() && !m_side->underMouse() && inFront()) {
+        } else if (++m_still == 17 && !m_leaveFull->underMouse() && !m_sideHandle->underMouse() && !m_side->underMouse() && !m_recent->underMouse() && inFront()) {
             setIdle(true);
         }
     });
@@ -504,6 +506,32 @@ MainWindow::MainWindow()
         m_live->addTool(a);
         m_playback->addTool(a);
     }
+    m_recentOn = new QAction(theme::icon(QStringLiteral("recent")), tr("Recent alerts"), this);
+    m_recentOn->setObjectName(QStringLiteral("recentOn"));
+    m_recentOn->setToolTip(tr("Show recent alerts (E)"));
+    m_recentOn->setShortcut(Qt::Key_E);
+    m_recentOn->setCheckable(true);
+    connect(m_recentOn, &QAction::triggered, this, &MainWindow::setRecent);
+    m_live->addAction(m_recentOn); // there also in full screen, without its button
+    m_live->addTool(m_recentOn);
+    m_recent = new RecentAlerts(m_events->shared());
+    m_recent->setButtons(m_settings.recentKinds);
+    m_live->setBeside(m_recent);
+    m_recent->loading = [this] { return m_live->playing() < m_live->shown(); };
+    m_recent->talking = [this] { return m_live->talker()->state() != Talker::State::Quiet; };
+    m_recent->awake = [this](int channel) { return m_live->showsNow(channel) && !m_live->asleep(channel); };
+    connect(m_live, &LiveView::aroundChanged, this, &MainWindow::feedRecent);
+    connect(m_recent, &RecentAlerts::closed, this, [this] { setRecent(false); });
+    connect(m_recent, &RecentAlerts::buttonsChanged, this, [this](int kinds) {
+        m_settings.recentKinds = kinds;
+        m_settings.save();
+    });
+    connect(m_recent, &RecentAlerts::picked, this, [this](const EventList::Item &event) {
+        m_events->openEvent(event); // before the page asks for anything else
+        showEvents();
+    });
+    m_recent->setVisible(m_settings.recent);
+    m_recentOn->setChecked(m_settings.recent);
     m_setup = new SettingsPage(programSettings());
     m_pages->addWidget(m_setup);
     m_setup->setPin(m_settings.pin);
@@ -521,6 +549,7 @@ MainWindow::MainWindow()
         m_live->setCameras(m_cams);
         m_playback->setCameras(m_cams);
         m_events->setCameras(firstLenses(m_cams));
+        m_recent->setCameras(firstLenses(m_cams));
         m_setup->setCameras(firstLenses(m_cams));
         updateList();
     });
@@ -1003,6 +1032,7 @@ void MainWindow::doorbell(int channel)
 void MainWindow::noticed(const alerts::Seen &what)
 {
     m_live->see(what);
+    m_recent->notice(what);
     const int kinds = m_judge.due(what, m_settings.alerts, QDateTime::currentDateTime());
     if (kinds && !((what.kinds & Detection::Visitor) && m_settings.doorbell)) // ringing says it all
         tell(what.channel, kinds);
@@ -1172,7 +1202,7 @@ QString MainWindow::toastText() const { return m_toastText->text(); }
 
 void MainWindow::updateWatch()
 {
-    const bool wanted = m_settings.doorbell || m_settings.alerts.on || (m_live->following() && !m_resting);
+    const bool wanted = m_settings.doorbell || m_settings.alerts.on || ((m_live->following() || m_settings.recent) && !m_resting);
     for (auto i = m_links.cbegin(); i != m_links.cend(); ++i) {
         DoorWatch *&door = m_doors[i.key()];
         if (!door) {
@@ -1457,6 +1487,7 @@ void MainWindow::heard(int number, const QHash<int, bool> &online)
         if (CameraWindow *w = m_windows.value(channel))
             w->live()->setOnline(channel, on);
         m_events->setOnline(channel, on);
+        m_recent->setOnline(channel, on);
         m_setup->setOnline(channel, on);
     }
     updateList();
@@ -1509,7 +1540,8 @@ void MainWindow::placeToast()
     m_toast->move((centralWidget()->width() - m_toast->width()) / 2, centralWidget()->height() - m_toast->height() - (talk ? 96 : 26));
     m_toast->raise();
     m_leaveFull->adjustSize();
-    m_leaveFull->move(centralWidget()->width() - m_leaveFull->width() - 16, 16);
+    const int beside = m_pages->currentWidget() == m_live && m_settings.recent ? RecentAlerts::Width + 10 : 0; // its own buttons stay free
+    m_leaveFull->move(centralWidget()->width() - m_leaveFull->width() - 16 - beside, 16);
     m_leaveFull->raise();
     const int wide = m_full ? 20 : 13; // the edge of the window is free; in full screen it lies on the picture
     m_sideHandle->setGeometry(0, (centralWidget()->height() - 64) / 2, wide, 64);
@@ -1539,6 +1571,26 @@ void MainWindow::applySidebar()
 {
     m_side->setVisible(sidebar());
     m_sideHandle->setVisible(!sidebar() && !m_idle);
+}
+
+void MainWindow::setRecent(bool on)
+{
+    m_settings.recent = on;
+    m_settings.save();
+    m_recentOn->setChecked(on);
+    m_recent->setVisible(on);
+    feedRecent();
+    updateWatch();
+    placeToast();
+}
+
+void MainWindow::feedRecent()
+{
+    const bool on = m_settings.recent && m_live->active();
+    if (!on)
+        m_recent->setActive(false); // before it asks for anything else
+    m_recent->follow(m_live->around());
+    m_recent->setActive(on);
 }
 
 void MainWindow::applyFull()
@@ -2346,6 +2398,7 @@ void MainWindow::apply()
     m_live->setCameras(m_cams);
     m_playback->setCameras(m_cams);
     m_events->setCameras(firstLenses(m_cams));
+    m_recent->setCameras(firstLenses(m_cams));
     for (auto i = m_windows.cbegin(); i != m_windows.cend(); ++i) {
         const auto c = std::find_if(m_cams.cbegin(), m_cams.cend(), [&](const Camera &x) { return x.channel == i.key(); });
         if (*i)

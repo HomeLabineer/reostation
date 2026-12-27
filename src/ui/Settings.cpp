@@ -82,6 +82,8 @@ Settings Settings::load()
     s.noLight = numbers(QStringLiteral("buttons/noLight"));
     s.eventCameras = numbers(QStringLiteral("events/cameras"));
     s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
+    s.recent = f.value(QStringLiteral("recent/on"), s.recent).toBool();
+    s.recentKinds = f.value(QStringLiteral("recent/kinds"), s.recentKinds).toInt() & (Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Motion);
     for (const QString &k : f.childGroups())
         if (bool ok = false; k.startsWith(u"group")) {
             const CameraGroup g{k.mid(5).toInt(&ok), f.value(k + QStringLiteral("/name")).toString().simplified(), numbers(k + QStringLiteral("/cameras"))};
@@ -148,6 +150,8 @@ void Settings::save() const
     };
     f.setValue(QStringLiteral("buttons/noLight"), text(noLight));
     f.setValue(QStringLiteral("events/cameras"), text(eventCameras));
+    f.setValue(QStringLiteral("recent/on"), recent);
+    f.setValue(QStringLiteral("recent/kinds"), recentKinds);
     f.setValue(QStringLiteral("buttons/noSiren"), text(noSiren));
     for (auto i = direct.cbegin(); i != direct.cend(); ++i) {
         f.setValue(QStringLiteral("camera%1/host").arg(i.key()), i->host);

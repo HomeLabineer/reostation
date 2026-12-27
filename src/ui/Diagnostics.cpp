@@ -210,6 +210,7 @@ QString settings(const State &s)
     out += line(QStringLiteral("Detection boxes"), on(t.boxes));
     out += line(QStringLiteral("Labels"), QStringLiteral("names %1, time %2").arg(on(t.names), on(t.clock)));
     out += line(QStringLiteral("Alerts"), QStringLiteral("%1, doorbell %2, quiet hours %3").arg(on(t.alerts.on), on(t.doorbell), on(t.alerts.quiet)));
+    out += line(QStringLiteral("Recent alerts"), on(t.recent));
     out += line(QStringLiteral("Tray"), on(t.tray));
     out += line(QStringLiteral("PIN"), on(!t.pin.isEmpty()));
     return scrubber(s).clean(out);
