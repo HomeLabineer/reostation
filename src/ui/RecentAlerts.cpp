@@ -95,8 +95,7 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent),
     all->setContentsMargins(10, 8, 1, 6); // the scroll bar has the room on the right
     all->setSpacing(8);
     auto *head = new QHBoxLayout;
-    head->setContentsMargins(0, 0, 6, 0);
-    head->setSpacing(2);
+    head->setContentsMargins(0, 0, 10, 0);
     m_pick = new CameraPick(QStringLiteral("recentCameras"));
     m_pick->offerKinds({{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}});
     m_pick->offerOnScreen();
@@ -117,16 +116,6 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent),
     connect(m_pick, &CameraPick::groupWanted, this, &RecentAlerts::groupWanted);
     connect(m_pick, &CameraPick::groupsWanted, this, &RecentAlerts::groupsWanted);
     head->addWidget(m_pick, 1);
-    auto *close = new QToolButton;
-    close->setObjectName(QStringLiteral("closeRecent"));
-    close->setIcon(theme::icon(QStringLiteral("close")));
-    close->setIconSize({16, 16});
-    close->setToolTip(tr("Hide recent alerts (E)"));
-    close->setAccessibleName(close->toolTip());
-    close->setFocusPolicy(Qt::TabFocus);
-    close->setProperty("tight", true);
-    connect(close, &QToolButton::clicked, this, &RecentAlerts::closed);
-    head->addWidget(close);
     all->addLayout(head);
 
     m_state = new QLabel;

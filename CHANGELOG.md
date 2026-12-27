@@ -2,6 +2,17 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.36.0 (2026-12-27)
+
+### Changed
+
+- Recent alerts: the menu has the full width and says *Cameras on screen*. Close the list with the button above the video or with `E`
+- Code from others is only merged after its author has signed a contributor agreement. See CONTRIBUTING.md
+
+### Fixed
+
+- Saving a motion zone no longer changes the zones for people, vehicles and animals. Some recorders copied it to all of them. If you've saved a motion zone before, check the other three
+
 ## 0.35.0 (2026-12-27)
 
 ### Added

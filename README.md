@@ -2,11 +2,11 @@
 <h1 align="center">ReoStation</h1>
 <p align="center">A native Linux app for Reolink cameras and recorders.<br><sub>Not affiliated with Reolink.</sub></p>
 <p align="center">
-<a href="https://github.com/HomeLabineer/reostation/releases/latest"><img src="https://img.shields.io/github/v/release/HomeLabineer/reostation?label=version&color=e8a33d" alt="Latest version"></a>
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-2ea44f" alt="License: GPL 3.0 or later"></a>
-<a href="#install"><img src="https://img.shields.io/badge/platform-Linux-1793d1?logo=linux&logoColor=white" alt="Platform: Linux"></a>
+<a href="https://github.com/HomeLabineer/reostation/releases/latest"><img src="docs/images/badges/version.svg" alt="Latest version"></a>
+<a href="LICENSE"><img src="docs/images/badges/license.svg" alt="License: GPL 3.0 or later"></a>
+<a href="#install"><img src="docs/images/badges/platform.svg" alt="Platform: Linux"></a>
 <a href="https://github.com/HomeLabineer/reostation/actions/workflows/gitleaks.yml"><img src="https://github.com/HomeLabineer/reostation/actions/workflows/gitleaks.yml/badge.svg?branch=main" alt="Secret scan"></a>
-<a href="https://ko-fi.com/homelabineer"><img src="https://img.shields.io/badge/Ko--fi-leave%20a%20tip-ff5e5b?logo=kofi&logoColor=white" alt="Leave a tip on Ko-fi"></a>
+<a href="https://ko-fi.com/homelabineer"><img src="docs/images/badges/ko-fi.svg" alt="Leave a tip on Ko-fi"></a>
 </p>
 <p align="center"><a href="docs/help/README.md">Help</a> · <a href="../../issues">Report a problem</a></p>
 
@@ -78,7 +78,7 @@ Your password stays in your desktop's keyring, and nothing on a device changes u
 - **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues).
 - **How do I…?** Press F1 in ReoStation, or read the [help](docs/help/README.md) here. See also [all features and known limits](docs/features.md).
 - **Support the project:** [leave a tip on Ko-fi](https://ko-fi.com/homelabineer). ReoStation is free either way.
-- **Want to help?** See [CONTRIBUTING.md](CONTRIBUTING.md). What's new is in [CHANGELOG.md](CHANGELOG.md).
+- **Want to help?** Bug reports and ideas are welcome. For code, see [CONTRIBUTING.md](CONTRIBUTING.md#send-a-change) first. What's new is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Built with AI
 

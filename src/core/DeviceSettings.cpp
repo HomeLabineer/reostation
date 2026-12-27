@@ -734,10 +734,61 @@ Page load(NvrHttp &http, int camera, int any, bool single)
     return page;
 }
 
+// Some recorders lay a new motion zone over the zones for people, vehicles and animals as well, so the
+// ones that were there are kept to be put back.
+struct Zones {
+    QList<std::pair<Group, QString>> all;
+
+    static QString read(NvrHttp &http, const Group &g, QJsonObject *value = nullptr)
+    {
+        const QJsonObject now = http.read(QStringLiteral("Get") + g.command, question(g)).value;
+        if (value)
+            *value = now;
+        return at(now.value(g.key), QStringLiteral("scope.area")).toString();
+    }
+    void keep(NvrHttp &http, int channel)
+    {
+        for (const char *type : {"people", "vehicle", "dog_cat"}) {
+            Group g;
+            g.command = g.key = QStringLiteral("AiAlarm");
+            g.channel = channel;
+            g.aiType = QString::fromLatin1(type);
+            g.style = Group::Leaves;
+            try {
+                QJsonObject value;
+                const QString area = read(http, g, &value);
+                Field f;
+                f.path = QStringLiteral("scope.area");
+                f.kind = Field::Zone;
+                f.columns = at(value.value(g.key), QStringLiteral("scope.cols")).toInt();
+                f.rows = at(value.value(g.key), QStringLiteral("scope.rows")).toInt();
+                g.fields << f;
+                if (!area.isEmpty())
+                    all.append({g, area});
+            } catch (const NvrHttp::Refused &) { // this camera doesn't tell them apart
+            }
+            pause(60);
+        }
+    }
+    void putBack(NvrHttp &http) const
+    {
+        for (const auto &[g, area] : all) {
+            QJsonObject value;
+            if (read(http, g, &value) != area)
+                http.write(QStringLiteral("Set") + g.command, request(g, value, {{QStringLiteral("scope.area"), area}}));
+            pause(60);
+        }
+    }
+};
+
 QStringList save(NvrHttp &http, const Group &g, const Changes &changes)
 {
+    Zones zones;
+    if (g.command == u"MdAlarm" && changes.contains(QStringLiteral("scope.table")))
+        zones.keep(http, g.channel);
     const auto now = http.read(QStringLiteral("Get") + g.command, question(g));
     http.write(QStringLiteral("Set") + g.command, request(g, now.value, changes, now.range));
+    zones.putBack(http);
     if (g.command == u"LocalLink") // it may answer somewhere else from now on
         return {};
     QStringList lost;

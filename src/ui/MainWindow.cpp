@@ -530,7 +530,6 @@ MainWindow::MainWindow()
     });
     connect(m_recent, &RecentAlerts::groupWanted, this, &MainWindow::saveGroup);
     connect(m_recent, &RecentAlerts::groupsWanted, this, &MainWindow::editGroups);
-    connect(m_recent, &RecentAlerts::closed, this, [this] { setRecent(false); });
     connect(m_recent, &RecentAlerts::buttonsChanged, this, [this](int kinds) {
         m_settings.recentKinds = kinds;
         m_settings.save();

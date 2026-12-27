@@ -830,6 +830,18 @@ private:
                 m_changed[key(get, c, ai, m_replies.contains(get))] = r;
                 any = true;
             }
+            // As a real recorder does it: a new motion zone goes over those for people, vehicles and animals.
+            if (const QString all = p["MdAlarm"].toObject()["scope"].toObject()["table"].toString(); any && !all.isEmpty())
+                for (const QString &type : {QStringLiteral("people"), QStringLiteral("vehicle"), QStringLiteral("dog_cat")}) {
+                    const QString other = QStringLiteral("GetAiAlarm");
+                    QJsonObject r = setting(other, ch, type);
+                    if (r.isEmpty())
+                        continue;
+                    QJsonObject v = r["value"].toObject();
+                    merge(v, {{"AiAlarm", QJsonObject{{"scope", QJsonObject{{"area", all}}}}}});
+                    r["value"] = v;
+                    m_changed[key(other, ch, type, m_replies.contains(other))] = r;
+                }
             return any ? yes({{"rspCode", 200}}) : no("not support", -9);
         }
         return no("not support", -9);

@@ -177,7 +177,7 @@ void CameraPick::fill(const QList<Camera> &cams, const QList<CameraGroup> &all, 
     for (const CameraGroup &g : std::as_const(m_groups))
         if (!group && !some.isEmpty() && known(groups::there(g, m_cams), m_cams) == some)
             group = &g;
-    const QString what = m_onScreen ? m_kinds.isEmpty() ? tr("Cameras on screen") : tr("On screen") : group ? group->name : names.isEmpty() ? tr("All cameras") : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
+    const QString what = m_onScreen ? tr("Cameras on screen") : group ? group->name : names.isEmpty() ? tr("All cameras") : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
     setText(plain(fontMetrics().elidedText(what, Qt::ElideRight, m_kinds.isEmpty() ? 150 : 100)) + QStringLiteral("  ▾"));
     m_what = what;
     m_whose = names.size() > 1 ? tr("Events from: %1").arg(names.join(QStringLiteral(", "))) : tr("Choose which cameras to show events from");
