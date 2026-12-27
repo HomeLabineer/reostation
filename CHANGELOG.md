@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.0 (2026-12-27)
+
+- Recent alerts beside live video, with the best picture of each. Filter by people, vehicles, animals and motion, and click one to play it on the Events page
+- ReoStation no longer freezes for seconds when a device can't be reached
+- ReoStation tells you when a device's clock is wrong
+- Live video no longer stands still after a camera reconnects
+- The window no longer grows when you open a camera
+- The .deb package brings the drivers that let the graphics chip decode video
+- Links to GitHub and Ko-fi on the About page
+
 ## 0.33.0 (2026-12-27)
 
 - Leaving locked settings without entering the PIN no longer crashes ReoStation
