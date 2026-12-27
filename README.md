@@ -12,7 +12,7 @@
 
 ![Demo: a courier rings the doorbell and is answered, the events of a day and a night are looked through, and a recording of the dog is trimmed](docs/images/demo.gif)
 
-> **Early beta.** So far it has only been tried with one recorder and five camera models. [Tell us about yours.](../../issues)
+> **Early beta.** So far it has only been tried with one recorder and five camera models. [Tell us about yours.](../../issues/new?template=it_works.yml)
 
 ## What it does
 
@@ -68,7 +68,7 @@ ReoStation runs on Wayland and X11. When it starts, enter your recorder's addres
 | **Desktop** | <ul><li>Fedora 45 with KDE Plasma 6.8, on Wayland</li><li>Ubuntu 26.04 with its GNOME desktop, on Wayland</li></ul> |  |
 | **Graphics** | <ul><li>Intel Arc integrated graphics (Meteor Lake) with Mesa 26.3 and Intel's media driver</li><li>Intel N150 with Mesa 26.0, with and without Intel's media driver</li></ul> |  |
 
-Battery cameras need a recorder or a hub. Not tried at all yet: the Home Hub, and AMD and NVIDIA graphics. If you have one, or anything from the right-hand column, we'd love to hear how it goes.
+Battery cameras need a recorder or a hub. Not tried at all yet: the Home Hub, and AMD and NVIDIA graphics. If you have one, or anything from the right-hand column, we'd love to [hear how it goes](../../issues/new?template=it_works.yml). It takes a minute.
 
 ## Privacy
 
@@ -81,7 +81,7 @@ Your password stays in your desktop's keyring, and nothing on a device changes u
 
 ## Help
 
-- **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues).
+- **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues/new/choose).
 - **How do I…?** Press F1 in ReoStation, or read the [help](docs/help/README.md) here. See also [all features and known limits](docs/features.md).
 - **Support the project:** [leave a tip on Ko-fi](https://ko-fi.com/homelabineer). ReoStation is free either way.
 - **Want to help?** Bug reports and ideas are welcome. For code, see [CONTRIBUTING.md](CONTRIBUTING.md#send-a-change) first. What's new is in [CHANGELOG.md](CHANGELOG.md).
