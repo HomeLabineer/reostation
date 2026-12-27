@@ -68,6 +68,7 @@
 #include <QWheelEvent>
 #include <QtTest>
 #include <cstdio>
+#include <sys/resource.h>
 #include <ctime>
 #include <functional>
 
@@ -1801,6 +1802,73 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             std::printf("%d failure(s)\n", failures);
             QApplication::exit(failures ? 1 : 0);
             return;
+        }
+        if (part == u"fluent") { // Fluent over RTSP and over Reolink's own protocol; ways fail and come back
+            const auto now = [] {
+                rusage u;
+                getrusage(RUSAGE_SELF, &u);
+                return double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6;
+            };
+            const auto way = [&] { // how all of them come; -1: not all the same, or not all there
+                int n = 0;
+                for (const Camera &c : w->cameras())
+                    n += !devices::secondLens(c.channel) && live->native(c.channel);
+                return live->playing() < w->cameras().size() ? -1 : n == 4 ? 1 : n == 0 ? 0 : -1;
+            };
+            const auto moving = [&] { // not a picture that stands still
+                QHash<int, double> at;
+                for (const Camera &c : w->cameras())
+                    at[c.channel] = live->view(c.channel)->position();
+                waitFor([] { return false; }, 1500);
+                return std::ranges::all_of(w->cameras(), [&](const Camera &c) { return live->view(c.channel)->position() > at[c.channel] + 0.5; });
+            };
+            const auto restart = [&](bool native) {
+                LiveView::nativeFirst = native;
+                live->setCameras({});
+                waitFor([] { return false; }, 2500);
+                order(QStringLiteral("recount"));
+                live->setCameras(w->cameras());
+            };
+            for (const bool native : {false, true}) {
+                restart(native);
+                QElapsedTimer t;
+                t.start();
+                qint64 one = 0;
+                while (live->playing() < w->cameras().size() && t.elapsed() < 15000) {
+                    QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 5);
+                    if (!one && live->playing())
+                        one = t.elapsed();
+                }
+                const qint64 all = t.elapsed();
+                check(native ? "plays natively" : "plays over RTSP", way() == int(native));
+                waitFor([] { return false; }, 2000);
+                const double before = now();
+                t.restart();
+                waitFor([] { return false; }, 5000);
+                const double cpu = (now() - before) * 100000 / double(t.elapsed());
+                const QJsonObject n = order(QStringLiteral("count"));
+                std::printf("      %s: first picture %lld ms, all four %lld ms, %.1f%% of a core, native connections %d (%d opened, at most %d), RTSP %d (%d opened, at most %d)\n",
+                            native ? "native" : "RTSP  ", one, all, cpu, n["native"].toInt(), n["nativeAll"].toInt(), n["nativeMost"].toInt(), n["rtsp"].toInt(), n["rtspAll"].toInt(), n["rtspMost"].toInt());
+                for (const Camera &c : w->cameras())
+                    if (devices::secondLens(c.channel))
+                        check("a second lens keeps to RTSP", !live->native(c.channel));
+                shot(native ? QStringLiteral("fluent-native") : QStringLiteral("fluent-rtsp"));
+            }
+            for (const bool native : {true, false}) {
+                const QString first = native ? QStringLiteral("native") : QStringLiteral("rtsp");
+                restart(native);
+                check("starts the usual way", waitFor([&] { return way() == int(native); }, 15000));
+                order(QStringLiteral("break ") + first);
+                check("the other way takes over", waitFor([&] { return way() == int(!native); }, 20000));
+                check("and goes on moving", moving());
+                if (!native)
+                    break;
+                order(QStringLiteral("mend"));
+                order(QStringLiteral("break ") + (native ? QStringLiteral("rtsp") : QStringLiteral("native")));
+                check("and back when that one fails", waitFor([&] { return way() == int(native); }, 20000) && moving());
+                order(QStringLiteral("mend"));
+            }
+            LiveView::nativeFirst = false;
         }
         if (part == u"clock") { // AHEAD=300, alone and with RECORDERS=2: recorders that don't know what time it is
             const bool two = devices::all().size() == 2;

@@ -67,6 +67,16 @@ public:
     int wrong = 0;    // sign-ins with a wrong password
     int ahead = 0;    // seconds its clock is wrong
     int clocks = 0;   // times someone asked for it
+    struct Count {
+        int now = 0, most = 0, all = 0;
+        void add(QTcpSocket *s)
+        {
+            ++all;
+            most = qMax(most, ++now);
+            QObject::connect(s, &QTcpSocket::disconnected, s, [this] { --now; });
+        }
+    } viewers, rtsp; // connections
+    QSet<QString> broken; // ways that show no live video: native, rtsp
     QSet<int> offline;
     QString password = QStringLiteral("demo");
     std::function<bool(const QString &line)> order; // what can be typed, also as a web command
@@ -333,6 +343,8 @@ private:
     void begin(quint32 cmd, quint32 id, int ch, const QByteArray &xml)
     {
         const QByteArray kind = tag(xml, "streamType");
+        if (cmd == 3 && m_stage.broken.contains(QStringLiteral("native")))
+            return reply(cmd, id, 400, {});
         if (kind == "externStream" || kind == "mobileStream") { // the second lens
             if (!m_stage.ptz || ch != m.cams.size() - 1)
                 return reply(cmd, id, 400, {});
@@ -743,7 +755,8 @@ private:
         if (cmd == u"DemoOrder" && p["line"].toString().startsWith(u"password"))
             m_tokens.clear();
         if (cmd == u"DemoOrder")
-            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}, {"clocks", stage->clocks}}) : no("param error", -4);
+            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}, {"clocks", stage->clocks},
+                {"native", stage->viewers.now}, {"nativeMost", stage->viewers.most}, {"nativeAll", stage->viewers.all}, {"rtsp", stage->rtsp.now}, {"rtspMost", stage->rtsp.most}, {"rtspAll", stage->rtsp.all}}) : no("param error", -4);
         if (cmd == u"QuickReplyPlay") {
             ++stage->said;
             say(QStringLiteral("Camera %1 plays message %2").arg(p["channel"].toInt() + 1).arg(p["id"].toInt()));
@@ -1061,12 +1074,21 @@ int main(int argc, char **argv)
         QSslServer https;
         https.setSslConfiguration(ssl);
         QObject::connect(&native, &QTcpServer::newConnection, &app, [&] {
-            while (QTcpSocket *s = native.nextPendingConnection())
+            while (QTcpSocket *s = native.nextPendingConnection()) {
+                stage.viewers.add(s);
                 new Viewer(s, footage, stage, user, password, single);
+            }
         });
         QObject::connect(&rtsp, &QTcpServer::newConnection, &app, [&] {
-            while (QTcpSocket *s = rtsp.nextPendingConnection())
+            while (QTcpSocket *s = rtsp.nextPendingConnection()) {
+                if (stage.broken.contains(QStringLiteral("rtsp"))) {
+                    s->abort();
+                    s->deleteLater();
+                    continue;
+                }
+                stage.rtsp.add(s);
                 new Rtsp(s, footage, stage);
+            }
         });
         QObject::connect(&https, &QTcpServer::pendingConnectionAvailable, &app, [&] {
             while (QTcpSocket *s = https.nextPendingConnection())
@@ -1106,6 +1128,14 @@ int main(int argc, char **argv)
                 stage.hub = rest != u"off";
             else if (what == u"online")
                 stage.offline.remove(rest.toInt() - 1);
+            else if (what == u"recount")
+                stage.viewers.most = stage.viewers.now, stage.viewers.all = 0, stage.rtsp.most = stage.rtsp.now, stage.rtsp.all = 0;
+            else if (what == u"break") { // native or rtsp shows no more live video, and hangs up on whoever watches
+                stage.broken << rest;
+                for (QTcpSocket *s : (rest == u"rtsp" ? rtsp : native).findChildren<QTcpSocket *>())
+                    s->abort();
+            } else if (what == u"mend")
+                stage.broken.clear();
             else if (what == u"zone") // someone crosses a line in front of that camera
                 emit stage.event(rest.toInt() - 1, "none", "none", "crossline");
             else if (what == u"password") { // and everyone is thrown out
