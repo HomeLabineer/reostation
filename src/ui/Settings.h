@@ -30,6 +30,7 @@ struct Settings {
     bool boxes = false; // draw what the cameras recognise
     bool names = true, clock = false; // the camera's name, and date and time, on its picture
     bool sidebar = true, sidebarFull = false; // shown in a window, and in full screen
+    bool swapped = false; // the sidebars: this one on the right, recent alerts on the left
     bool doorbell = true; // say when someone rings
     alerts::Rules alerts;
     bool alertPictures = true; // a small one in each alert on the desktop

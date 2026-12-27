@@ -94,6 +94,7 @@ public:
     void setClock(bool on);
     void setSidebar(bool on); // here: windowed and full screen each remember their own
     bool sidebar() const { return m_full ? m_settings.sidebarFull : m_settings.sidebar; }
+    void setSwapped(bool on); // the sidebars, each to the edge of the other
     DoorWatch *door() const { return m_doors.isEmpty() ? nullptr : m_doors.first(); } // of the first recorder
     bool connected() const { return !m_cams.isEmpty(); }
     QString lastError() const { return m_error; }
@@ -223,7 +224,7 @@ private:
     CutPage *m_cut;
     EventsPage *m_events;
     RecentAlerts *m_recent;
-    QAction *m_recentOn;
+    QAction *m_recentOn, *m_swap;
     SettingsPage *m_setup;
     QLabel *m_folder, *m_section;
     QVBoxLayout *m_recorderRows, *m_cardBox;

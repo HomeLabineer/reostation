@@ -48,6 +48,7 @@ Settings Settings::load()
     s.boxes = f.value(QStringLiteral("view/boxes"), s.boxes).toBool();
     s.sidebar = f.value(QStringLiteral("view/sidebar"), s.sidebar).toBool();
     s.sidebarFull = f.value(QStringLiteral("view/sidebarFull"), s.sidebarFull).toBool();
+    s.swapped = f.value(QStringLiteral("view/swapped"), s.swapped).toBool();
     s.doorbell = f.value(QStringLiteral("view/doorbell"), s.doorbell).toBool();
     s.alerts.on = f.value(QStringLiteral("alerts/on"), s.alerts.on).toBool();
     s.alerts.kinds = alerts::Rules::readKinds(f.value(QStringLiteral("alerts/cameras")).toString());
@@ -118,6 +119,7 @@ void Settings::save() const
     f.setValue(QStringLiteral("view/clock"), clock);
     f.setValue(QStringLiteral("view/sidebar"), sidebar);
     f.setValue(QStringLiteral("view/sidebarFull"), sidebarFull);
+    f.setValue(QStringLiteral("view/swapped"), swapped);
     f.setValue(QStringLiteral("view/doorbell"), doorbell);
     f.setValue(QStringLiteral("alerts/on"), alerts.on);
     f.setValue(QStringLiteral("alerts/cameras"), alerts.kindsText());

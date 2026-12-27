@@ -1,6 +1,6 @@
 # Find your way around
 
-The sidebar on the left takes you everywhere.
+The sidebar takes you everywhere.
 
 ## The sidebar
 
@@ -13,6 +13,7 @@ The sidebar on the left takes you everywhere.
 ## Good to know
 
 - **Need more room?** Press `Ctrl+B` or click the button at the top of the sidebar to hide it. The small arrow at the edge of the window brings it back. Press `F` for full screen, and `Esc` to leave it.
+- **Rather have it on the right?** Right-click the sidebar and choose **Swap the sidebars**. Recent alerts then open on the left. It's also in **Settings**, under **Appearance**.
 - **What does a button do?** Rest the pointer on it. Many hints also show the shortcut.
 - **Where is help?** Press `F1`, or click **?** at the bottom of the sidebar, on any page.
 

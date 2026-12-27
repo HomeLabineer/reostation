@@ -20,7 +20,7 @@ These settings only change ReoStation on this computer, not your cameras.
 
 - **Clip folder:** where clips and pictures are saved.
 - **Recorders and cameras:** add, change or remove a device.
-- **Appearance:** light, dark, or the same as your system.
+- **Appearance:** light, dark, or the same as your system, and which side each sidebar is on.
 - **Live page:** return to all cameras after a while.
 - **Sound:** a separate volume for each camera.
 - **Video labels:** camera names, and the date and time, on your screen only.

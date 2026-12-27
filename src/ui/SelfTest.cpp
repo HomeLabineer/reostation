@@ -1357,7 +1357,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             const int before = w->findChild<QStackedWidget *>()->width();
             button->click();
             check("help opens beside the live view", shows(QStringLiteral("live")));
-            check("and leaves room for it", waitFor([&] { return w->findChild<QStackedWidget *>()->width() == before - HelpPanel::Width; }, 1000) && live->playing() == online);
+            check("and leaves room for it", waitFor([&] { return w->findChild<QStackedWidget *>()->width() == before - HelpPanel::Width - w->alerts()->handleWidth(); }, 1000) && live->playing() == online);
             shot(QStringLiteral("help-live"));
             live->maximise(w->cameras().first().channel);
             check("it follows to a single camera", shows(QStringLiteral("talk")));
@@ -1515,7 +1515,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(failures ? 1 : 0);
             return;
         }
-        if (part == u"sides") { // recent alerts work like the sidebar at the other edge: in a window, in a narrow one and in full screen
+        if (part == u"sides" || part == u"swapped") { // recent alerts work like the sidebar at the other edge: in a window, in a narrow one and in full screen
             RecentAlerts *ra = w->recent();
             const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
             auto *menu = ra->findChild<QMenu *>(QStringLiteral("recentCameras"));
@@ -1703,7 +1703,68 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 w->showLive();
                 waitFor([&] { return live->playing() >= online && ra->isVisible(); }, 15000);
             };
+            if (part == u"swapped") {
+                auto *box = w->findChild<QCheckBox *>(QStringLiteral("swapBox"));
+                w->showSettings();
+                w->settingsPage()->open(SettingsPage::Program);
+                rest(300);
+                if (auto *area = w->settingsPage()->findChild<QScrollArea *>())
+                    area->ensureWidgetVisible(box, 0, 200);
+                check("they aren't swapped at first", !box->isChecked() && nav->edge() == Qt::LeftEdge && side->edge() == Qt::RightEdge);
+                box->click();
+                rest(300);
+                check("a setting swaps them at once", nav->edge() == Qt::RightEdge && side->edge() == Qt::LeftEdge && at(nav->panel()).right() == w->width() - 1);
+                shot(QStringLiteral("swapped-settings"));
+                w->showLive();
+                waitFor([&] { return live->playing() >= online; }, 15000);
+            }
             edgeTest(part);
+            if (part == u"swapped") {
+                auto *swap = w->findChild<QAction *>(QStringLiteral("swap"));
+                check("both have it in their menu", nav->panel()->actions().contains(swap) && ra->actions().contains(swap) && ra->contextMenuPolicy() == Qt::ActionsContextMenu);
+                QTimer::singleShot(400, w, [] { // a hidden desktop may close it before
+                    if (QWidget *m = QApplication::activePopupWidget())
+                        m->close();
+                });
+                const QPoint middle = ra->list()->viewport()->rect().center();
+                QContextMenuEvent right(QContextMenuEvent::Mouse, middle, ra->list()->viewport()->mapToGlobal(middle));
+                QCoreApplication::sendEvent(ra->list()->viewport(), &right);
+                check("also over an alert", right.isAccepted());
+                // In Recordings the handle of the navigation is where the buttons on the pictures are.
+                PlaybackView *pb = w->playback();
+                for (auto *b : w->findChildren<QPushButton *>())
+                    if (b->text() == MainWindow::tr("Recordings"))
+                        b->click();
+                pb->showCameras({0, 1, 2, 3});
+                pb->goTo(when);
+                w->setFull(true);
+                waitFor([&] { return w->isFullScreen(); }, 3000);
+                w->setSidebar(false);
+                rest(4000);
+                QTest::mouseMove(w->windowHandle(), w->rect().center() + QPoint(9, 9));
+                waitFor([&] { return nav->handle()->isVisible(); }, 2000);
+                bool shown = false, free = nav->handle()->isVisible() && !side->handle()->isVisible();
+                for (auto *b : pb->findChildren<QAbstractButton *>())
+                    if (b->isVisible()) {
+                        shown = true;
+                        free &= !at(b).intersects(at(nav->handle()));
+                    }
+                check("buttons on recordings stay free", shown && free);
+                shot(QStringLiteral("swapped-recordings"));
+                w->setFull(false);
+                waitFor([&] { return !w->isFullScreen(); }, 3000);
+                w->showLive();
+                rest(500);
+                swap->trigger();
+                rest(300);
+                check("which puts them back", nav->edge() == Qt::LeftEdge && at(nav->panel()).x() == 0 && at(ra).right() == w->width() - 1 && !w->findChild<QCheckBox *>(QStringLiteral("swapBox"))->isChecked());
+                check("with the keys still their own", [&] {
+                    QTest::keyClick(w, Qt::Key_B, Qt::ControlModifier);
+                    const bool one = !nav->open() && side->open();
+                    QTest::keyClick(w, Qt::Key_B, Qt::ControlModifier);
+                    return one && nav->open();
+                }());
+            }
             RecentAlerts::clock = {};
             std::printf("%d failure(s)\n", failures);
             QApplication::exit(failures ? 1 : 0);

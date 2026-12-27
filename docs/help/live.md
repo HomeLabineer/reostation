@@ -14,7 +14,7 @@ Watch all your cameras at once, or open one to see it large.
 
 - **What does Follow do?** It puts the camera with activity in the largest view. The doorbell comes first, then people, vehicles, animals and motion. It needs a layout with a large view, so it may change yours, and picking a grid or pages turns it off.
 - **What happened earlier?** With a camera open, turn on the timeline button to see the last four hours. Click a moment to open its recording.
-- **Want the latest alerts next to the video?** Click the small arrow at the right edge of the window, or press `E`. Click an alert to open it on the [Events](events.md) page.
+- **Want the latest alerts next to the video?** Click the small arrow at the edge of the window, or press `E`. Click an alert to open it on the [Events](events.md) page.
 - **A battery camera isn't playing?** It pauses to save power. Click it to watch.
 
 ## Shortcuts
@@ -31,9 +31,9 @@ Watch all your cameras at once, or open one to see it large.
 
 ## Recent alerts
 
-The list on the right shows the latest alerts, with the best view of each. At first it follows the cameras on screen: if you show a group or a page, you see only the alerts of those cameras. It works in full screen, too, and ReoStation remembers separately whether it was open there and in the window.
+The list beside the video shows the latest alerts, with the best view of each. At first it follows the cameras on screen: if you show a group or a page, you see only the alerts of those cameras. It works in full screen, too, and ReoStation remembers separately whether it was open there and in the window.
 
-- **Open or close it** with the small arrow at the right edge, the button at the top of the list, or `E`. If the window is too narrow for this list and the sidebar, only the one you opened last stays.
+- **Open or close it** with the small arrow at the right edge (the left one if you swapped the sidebars), the button at the top of the list, or `E`. If the window is too narrow for this list and the sidebar, only the one you opened last stays.
 - **The menu at the top** chooses what is in the list, and the colored lights on it show which kinds of alerts are on. **People** includes the doorbell. Packages, lines and zones are always shown.
 - **Whose alerts?** In the same menu, pick **Cameras on screen**, **All cameras**, single cameras or one of your groups. None of this changes the filters on the Events page.
 - **Click an alert** to play it on the Events page. If your filters or cameras there would hide it, it's shown anyway, and your choices stay as they are.

@@ -779,7 +779,10 @@ private slots:
             QVERIFY(f.contains(QStringLiteral("recent/full")));
             f.remove(QStringLiteral("recent/full"));
         }
-        QVERIFY(Settings::load().recentFull);
+        QVERIFY(Settings::load().recentFull && !Settings::load().swapped);
+        s.swapped = true;
+        s.save();
+        QVERIFY(Settings::load().swapped);
         QVERIFY(!Settings::load().recentOnScreen && Settings::load().recentCameras == s.recentCameras);
         QVERIFY(Settings::load().recent && Settings::load().recentKinds == s.recentKinds);
 

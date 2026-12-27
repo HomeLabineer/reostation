@@ -514,9 +514,19 @@ MainWindow::MainWindow()
     m_recent->choose(m_settings.recentOnScreen, m_settings.recentCameras);
     m_live->setBeside(m_recent);
     m_alerts = new Sidebar(m_recent, m_recent->head(), tr("Show recent alerts (E)"), tr("Hide recent alerts (E)"), middle);
-    m_alerts->setEdge(Qt::RightEdge);
-    all->addWidget(m_recent);
     connect(m_alerts, &Sidebar::wanted, this, &MainWindow::setRecent);
+    m_swap = new QAction(tr("Swap the sidebars"), this);
+    m_swap->setObjectName(QStringLiteral("swap"));
+    m_swap->setCheckable(true);
+    connect(m_swap, &QAction::triggered, this, [this](bool on) {
+        setSwapped(on);
+        m_settings.save();
+    });
+    for (QWidget *x : std::initializer_list<QWidget *>{side, m_nav->handle(), m_recent, m_alerts->handle()}) { // with the right button
+        x->addAction(m_swap);
+        x->setContextMenuPolicy(Qt::ActionsContextMenu);
+    }
+    setSwapped(m_settings.swapped);
     m_recent->loading = [this] { return m_live->playing() < m_live->shown(); };
     m_recent->talking = [this] { return m_live->talker()->state() != Talker::State::Quiet; };
     m_recent->awake = [this](int channel) { return m_live->showsNow(channel) && !m_live->asleep(channel); };
@@ -536,7 +546,6 @@ MainWindow::MainWindow()
         m_events->openEvent(event); // before the page asks for anything else
         showEvents();
     });
-    applySidebars();
     connect(m_pages, &QStackedWidget::currentChanged, this, [this] {
         applySidebars();
         applyNight();
@@ -675,7 +684,20 @@ QWidget *MainWindow::programSettings()
     auto *lookLine = new QHBoxLayout;
     lookLine->addWidget(label(tr("Light, dark, or match system"), "muted"), 1);
     lookLine->addWidget(look);
-    card(tr("Appearance"))->addLayout(lookLine);
+    auto *looks = card(tr("Appearance"));
+    looks->addLayout(lookLine);
+    auto *swap = new QCheckBox(m_swap->text());
+    swap->setObjectName(QStringLiteral("swapBox"));
+    swap->setChecked(m_settings.swapped);
+    connect(swap, &QCheckBox::toggled, m_swap, [this](bool on) {
+        if (on != m_swap->isChecked())
+            m_swap->trigger();
+    });
+    connect(m_swap, &QAction::toggled, swap, &QCheckBox::setChecked);
+    looks->addWidget(swap);
+    auto *swapNote = label(tr("Puts the navigation on the right and recent alerts on the left."), "muted");
+    swapNote->setWordWrap(true);
+    looks->addWidget(swapNote);
     auto *livePage = card(tr("Live page"));
     auto *back = new QCheckBox(tr("Return to all cameras after no activity for"));
     back->setObjectName(QStringLiteral("return"));
@@ -1576,6 +1598,21 @@ void MainWindow::setSidebar(bool on)
     if (on)
         m_kept = m_nav;
     applySidebars();
+}
+
+void MainWindow::setSwapped(bool on)
+{
+    m_settings.swapped = on;
+    m_swap->setChecked(on);
+    m_nav->setEdge(on ? Qt::RightEdge : Qt::LeftEdge);
+    m_alerts->setEdge(on ? Qt::LeftEdge : Qt::RightEdge);
+    auto *all = static_cast<QHBoxLayout *>(centralWidget()->layout());
+    for (const Sidebar *s : {m_nav, m_alerts}) {
+        all->removeWidget(s->panel());
+        all->insertWidget(s->edge() == Qt::LeftEdge ? 0 : -1, s->panel());
+    }
+    applySidebars();
+    placeHelp();
 }
 
 void MainWindow::applySidebars()
