@@ -7,6 +7,7 @@
 #include "Timeline.h"
 #include "Volumes.h"
 
+#include <QOpenGLFunctions>
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QImage>
@@ -643,6 +644,11 @@ void MpvWidget::initializeGL()
         mpv_render_context_free(m_render);
         m_render = nullptr;
     }
+    // Without a graphics chip, Mesa paints with the processor. Its compute shaders leave holes in enlarged
+    // pictures there, and the plain way is faster anyway.
+    const QByteArray chip(reinterpret_cast<const char *>(context()->functions()->glGetString(GL_RENDERER)));
+    if (chip.contains("llvmpipe") || chip.contains("softpipe"))
+        mpv_set_property_string(m_mpv, "gpu-dumb-mode", "yes");
     mpv_opengl_init_params gl{&MpvCallbacks::glAddress, nullptr};
     void *wayland = nullptr, *x11 = nullptr;
 #if QT_CONFIG(wayland)

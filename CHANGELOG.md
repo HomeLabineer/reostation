@@ -3,6 +3,8 @@
 ## Unreleased
 
 - A .deb package for Ubuntu 26.04 and newer, and for Debian 13
+- Video is drawn correctly on computers without a graphics driver, such as virtual machines
+- The arrows in the calendars are visible on every desktop
 
 ## 0.28.0 (2026-12-27)
 
