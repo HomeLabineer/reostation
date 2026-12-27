@@ -53,6 +53,7 @@ The long list. It will move to the docs website later.
 
 - Several recorders together, and cameras without one, with the recordings on their memory card.
 - If a device's certificate changes, ReoStation refuses to sign in until you say it's fine. It also refuses devices that only offer outdated encryption.
+- That check covers ReoStation's web connection to the device. Video arrives over Reolink's other connections, which have no certificate, so only use ReoStation on a network you trust.
 
 ## Updates
 

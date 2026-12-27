@@ -14,10 +14,12 @@ public:
     void setRecorded(const QSet<int> &days, bool complete);
     QSet<int> recorded() const { return m_days; }
     bool complete() const { return m_complete; }
+    void untilToday(); // the last day to pick; by itself it goes on after midnight
 
 protected:
     void paintCell(QPainter *p, const QRect &r, QDate day) const override;
     void changeEvent(QEvent *e) override;
+    void showEvent(QShowEvent *e) override;
 
 private:
     void format();

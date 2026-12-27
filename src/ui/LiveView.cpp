@@ -1364,12 +1364,12 @@ void LiveView::updateDeter()
     m_allLights->setEnabled(mayLight && !lights.isEmpty() && !m_switching);
     m_allLights->setChecked(lit && mayLight);
     m_allLights->setIcon(theme::icon(QStringLiteral("bulbs"), !m_allLights->isEnabled() ? grey : QColor()));
-    m_allLights->setToolTip(!mayLight ? off : lights.isEmpty() ? nobody : lit ? tr("Turn all floodlights off") : tr("Turn on all floodlights: %1").arg(namesOf(lights)));
+    m_allLights->setToolTip(!mayLight ? off : lights.isEmpty() ? nobody : lit ? tr("Turn all floodlights off") : theme::tip(tr("Turn on all floodlights: %1").arg(namesOf(lights))));
     m_allSirens->setVisible(several && (anySiren || loud));
     m_allSirens->setEnabled(loud || (maySiren && !sirens.isEmpty()));
     m_allSirens->setChecked(loud);
     m_allSirens->setIcon(theme::icon(QStringLiteral("sirens"), !m_allSirens->isEnabled() ? grey : QColor()));
-    m_allSirens->setToolTip(loud ? tr("Stop all sirens now") : !maySiren ? off : sirens.isEmpty() ? nobody : tr("Sound all sirens: %1").arg(namesOf(sirens)));
+    m_allSirens->setToolTip(loud ? tr("Stop all sirens now") : !maySiren ? off : sirens.isEmpty() ? nobody : theme::tip(tr("Sound all sirens: %1").arg(namesOf(sirens))));
 }
 
 void LiveView::setButtons(const Buttons &b)

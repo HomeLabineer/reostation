@@ -338,7 +338,11 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     connect(m_list, &EventList::viewChanged, m_soon, qOverload<>(&QTimer::start));
     m_again = new QTimer(this); // today keeps growing
     m_again->setInterval(60000);
-    connect(m_again, &QTimer::timeout, this, &EventsPage::next);
+    connect(m_again, &QTimer::timeout, this, [this] {
+        if (m_today != QDate::currentDate())
+            nameDay(); // midnight has passed
+        next();
+    });
     m_day = QDate::currentDate();
     showPlayer();
 }
@@ -389,6 +393,8 @@ void EventsPage::enter()
     m_active = true;
     m_store.forgetFailures();
     m_again->start();
+    if (const QDate today = QDate::currentDate(); m_today != today) // open since yesterday
+        m_day == m_today ? setDay(today) : nameDay();
     next();
 }
 
@@ -413,13 +419,19 @@ void EventsPage::setDay(const QDate &day)
         m_list->setItems({});
     }
     m_day = d;
-    m_calendar->setMaximumDate(today);
+    nameDay();
     m_calendar->setSelectedDate(d);
-    m_dayButton->setText(d == today ? tr("Today") : d == today.addDays(-1) ? tr("Yesterday") : d.toString(QStringLiteral("ddd d MMM yyyy")));
-    m_later->setEnabled(d < today);
     m_store.loadDay(d);
     fill();
     next();
+}
+
+void EventsPage::nameDay()
+{
+    m_today = QDate::currentDate();
+    m_calendar->untilToday();
+    m_dayButton->setText(m_day == m_today ? tr("Today") : m_day == m_today.addDays(-1) ? tr("Yesterday") : m_day.toString(QStringLiteral("ddd d MMM yyyy")));
+    m_later->setEnabled(m_day < m_today);
 }
 
 QSet<int> EventsPage::chosen() const
@@ -515,7 +527,7 @@ void EventsPage::fillCameras()
     const QString what = group ? fontMetrics().elidedText(group->name, Qt::ElideRight, 150) : names.isEmpty() ? tr("All cameras") : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
     m_cameraButton->setText(QString(what).replace(u'&', QStringLiteral("&&")) + QStringLiteral("  ▾"));
     const QString tip = names.size() > 1 ? tr("Events from: %1").arg(names.join(QStringLiteral(", "))) : tr("Choose which cameras to show events from");
-    m_cameraButton->setToolTip(tip);
+    m_cameraButton->setToolTip(theme::tip(tip));
     m_cameraButton->setAccessibleName(QStringLiteral("%1. %2").arg(what, tip));
     // The menu can be open while this runs, so its entries stay unless the cameras are others now.
     enum { Everyone = -1, SaveGroup = -2, EditGroups = -3, Groups = -10 }; // groups count down from there; a line is 0 with a separator

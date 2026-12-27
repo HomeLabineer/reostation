@@ -123,10 +123,12 @@ int main(int argc, char **argv)
         one.release(); // the window is about to go
     }
     NvrHttp::closing = true;
-    QThreadPool::globalInstance()->waitForDone(5000);
+    const bool done = QThreadPool::globalInstance()->waitForDone(5000);
     NvrHttp::signOut();
     logbook::close(QStringLiteral("quit"));
     if (!args.isSet(self))
         diagnostics::end();
+    if (!done) // something still waits for a device, and must not find the program half gone
+        ::_exit(result);
     return result;
 }

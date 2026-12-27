@@ -50,6 +50,7 @@ private:
     void save();
     void updateBar();
     void say(const QString &text);
+    void takeProgram(); // out of the scroll area, which deletes what it holds when it gets something else
     QWidget *editor(int group, const device::Field &f);
     void draw(int group, const device::Field &f); // on the camera's picture
     void change(int group, const device::Field &f, const QJsonValue &v);

@@ -15,6 +15,7 @@
 #include "Diagnostics.h"
 #include "DoorWatch.h"
 #include "Devices.h"
+#include "PinLock.h"
 #include "SettingsPage.h"
 #include "CutSave.h"
 #include "EventsPage.h"
@@ -1860,6 +1861,41 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("a new cut asks about the old one", start(QMessageBox::Cancel) && QFile::exists(left.fileName()) && !w->cut()->isOpen());
             check("which goes only", start(QMessageBox::Ok) && w->cut()->isOpen());
             check("once the new one is there", waitFor([&] { return w->cut()->ready(); }, 30000) && !QFile::exists(old) && CutPage::hasSaved());
+            // A cut that gets nothing makes room for the last one again.
+            const int pieces = int(w->cut()->edit().pieces().size());
+            Camera nobody = w->cameras()[1];
+            nobody.channel = 30; // nothing is plugged in there
+            const QString none = w->cut()->open({nobody}, when, when.addSecs(10));
+            check("a cut without recordings says so", none.isEmpty() && waitFor([&] { return w->toastText().contains(QStringLiteral("no recordings")); }, 20000) && !w->cut()->ready());
+            w->showLive();
+            w->showCut();
+            check("and the last one is still there", w->cut()->ready() && int(w->cut()->edit().pieces().size()) == pieces);
+            // Boxes switched on in live view don't start a recording nobody sees.
+            w->showPlayback(1);
+            pb->setClear(false);
+            pb->goTo(when);
+            check("a recording plays", waitFor([&] { return pb->playing() == 1; }, 15000));
+            w->showLive();
+            waitFor([] { return false; }, 1000);
+            emit live->boxesChanged(true);
+            check("recordings stay off while hidden", !waitFor([&] { return pb->playing() > 0; }, 5000));
+            w->showPlayback(1);
+            check("and come back with boxes", waitFor([&] { return pb->playing() == 1; }, 15000));
+            emit live->boxesChanged(false);
+            // Locked settings can be left without the PIN, twice, and still have their first page.
+            const auto locks = w->settingsPage();
+            locks->setPin(pin::seal(QStringLiteral("4711")));
+            w->showLive();
+            w->showSettings();
+            locks->open(1);
+            w->showLive();
+            w->showSettings();
+            check("locked settings survive being left", locks->locked());
+            w->showLive();
+            locks->setPin({});
+            w->showSettings();
+            locks->open(SettingsPage::Program);
+            check("and open again", !locks->locked() && std::ranges::any_of(w->findChildren<QPushButton *>(), [&](QPushButton *b) { return b->property("recorder").isValid() && b->isVisibleTo(w); }));
             // A changed password: one try, not dozens.
             w->showLive();
             waitFor([&] { return live->playing() == 4; }, 15000);

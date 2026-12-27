@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "AlertSettings.h"
+#include "Theme.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -150,7 +151,7 @@ void AlertSettings::fill()
             if (!can) {
                 blind = true;
                 auto *none = label(QStringLiteral("–"));
-                none->setToolTip(tr("%1 can't detect this type of activity").arg(c.name));
+                none->setToolTip(theme::tip(tr("%1 can't detect this type of activity").arg(c.name)));
                 grid->addWidget(none, row, at, Qt::AlignHCenter);
                 continue;
             }

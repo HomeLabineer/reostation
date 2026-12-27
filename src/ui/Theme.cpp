@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <QStyleFactory>
 #include <QStyleHints>
+#include <QTextDocument>
 
 namespace theme {
 
@@ -315,5 +316,7 @@ private:
 };
 
 QIcon icon(const QString &name, const QColor &fixed) { return QIcon(new Engine(name, fixed)); }
+
+QString tip(const QString &text) { return Qt::mightBeRichText(text) ? QStringLiteral("<span>%1</span>").arg(text.toHtmlEscaped()) : text; }
 
 } // namespace theme

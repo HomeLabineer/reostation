@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
+#include <QNetworkProxy>
 
 namespace bc {
 
@@ -31,6 +32,7 @@ QString outdated(const QString &host)
 bool answers(const QString &host, quint16 port, int timeoutMs)
 {
     QTcpSocket s;
+    s.setProxy(QNetworkProxy::NoProxy);
     s.connectToHost(host, port);
     if (!s.waitForConnected(timeoutMs))
         return false;
@@ -49,7 +51,7 @@ bool answers(const QString &host, quint16 port, int timeoutMs)
     return false;
 }
 
-Session::Session(const Endpoint &ep) : m_ep(ep) {}
+Session::Session(const Endpoint &ep) : m_ep(ep) { m_socket.setProxy(QNetworkProxy::NoProxy); }
 
 Session::~Session() { m_socket.abort(); }
 

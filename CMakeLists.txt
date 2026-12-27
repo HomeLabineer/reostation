@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(reostation VERSION 0.32.0 LANGUAGES CXX)
+project(reostation VERSION 0.33.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,7 +81,7 @@ target_link_libraries(test_core PRIVATE reostation_core Qt6::Test PkgConfig::AV)
 add_test(NAME core COMMAND test_core)
 
 add_executable(test_ui tests/test_ui.cpp src/ui/Layouts.cpp src/ui/PinLock.cpp src/ui/PinLock.h src/ui/LayoutEditor.cpp src/ui/LayoutEditor.h src/ui/Timeline.cpp src/ui/Timeline.h src/ui/SaveDialog.cpp src/ui/SaveDialog.h
-  src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h src/ui/EventList.cpp src/ui/EventList.h src/ui/EventStore.cpp src/ui/EventStore.h src/ui/AlertSettings.cpp src/ui/AlertSettings.h src/ui/OnlyOne.cpp src/ui/OnlyOne.h src/ui/ZoneEditor.cpp src/ui/ZoneEditor.h src/ui/WeekEditor.cpp src/ui/WeekEditor.h src/ui/Autostart.cpp src/ui/Autostart.h src/ui/Help.cpp src/ui/Help.h src/ui/Groups.cpp src/ui/Groups.h src/ui/Settings.cpp src/ui/Settings.h)
+  src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h src/ui/EventList.cpp src/ui/EventList.h src/ui/EventStore.cpp src/ui/EventStore.h src/ui/AlertSettings.cpp src/ui/AlertSettings.h src/ui/OnlyOne.cpp src/ui/OnlyOne.h src/ui/ZoneEditor.cpp src/ui/ZoneEditor.h src/ui/WeekEditor.cpp src/ui/WeekEditor.h src/ui/Autostart.cpp src/ui/Autostart.h src/ui/Help.cpp src/ui/Help.h src/ui/Groups.cpp src/ui/Groups.h src/ui/Settings.cpp src/ui/Settings.h src/ui/SettingsPage.cpp src/ui/SettingsPage.h src/ui/CarePanel.cpp src/ui/CarePanel.h src/ui/DayCalendar.cpp src/ui/DayCalendar.h)
 target_compile_definitions(test_ui PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_include_directories(test_ui PRIVATE src/ui)
 target_link_libraries(test_ui PRIVATE reostation_core Qt6::Widgets Qt6::DBus Qt6::Test)

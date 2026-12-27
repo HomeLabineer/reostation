@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QMutex>
 #include <QNetworkAccessManager>
+#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QSslCertificate>
 #include <QSslConfiguration>
@@ -80,6 +81,7 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
     req.setTransferTimeout(timeoutMs);
 
     QNetworkAccessManager net;
+    net.setProxy(QNetworkProxy::NoProxy); // the device is on this network, and its password is for nobody in between
     const QByteArray body = QJsonDocument(QJsonArray{QJsonObject{{"cmd", command}, {"action", action}, {"param", param}}}).toJson(QJsonDocument::Compact);
     QNetworkReply *reply = net.post(req, body);
     bool changed = false;
@@ -101,6 +103,14 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
         if (!known())
             reply->abort();
     });
+    // Real answers are a few kB. One without end must not fill the memory.
+    bool flood = false;
+    QObject::connect(reply, &QNetworkReply::readyRead, reply, [&] {
+        if (reply->bytesAvailable() > 32'000'000) {
+            flood = true;
+            reply->abort();
+        }
+    });
     QEventLoop loop;
     QTimer watch;
     QObject::connect(&watch, &QTimer::timeout, reply, [reply] {
@@ -112,6 +122,8 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
     loop.exec();
     if (changed)
         throw CertificateChanged(QStringLiteral("The security certificate of %1 has changed. If you didn't reset or replace the device, something else may be answering in its place.").arg(m_ep.host));
+    if (flood)
+        throw Error(QStringLiteral("Couldn't read the response from %1. Try again").arg(m_ep.host));
     if (reply->error() == QNetworkReply::SslHandshakeFailedError || reply->error() == QNetworkReply::UnknownNetworkError) {
         // Firmware from years ago uses keys or versions that today's systems turn down, and for good reason.
         const QString why = reply->errorString();

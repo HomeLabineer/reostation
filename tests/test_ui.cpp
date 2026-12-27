@@ -8,10 +8,13 @@
 #include "EventList.h"
 #include "EventStore.h"
 #include "LayoutEditor.h"
+#include "DayCalendar.h"
 #include "PinLock.h"
+#include "SettingsPage.h"
 #include <QLineEdit>
 #include <QTemporaryDir>
 #include "SaveDialog.h"
+#include "Theme.h"
 #include "Timeline.h"
 #include "Autostart.h"
 #include "Groups.h"
@@ -206,6 +209,41 @@ private slots:
         l.reset();
         type("4711");
         QCOMPARE(open.size(), 2);
+    }
+    void lockedSettingsKeepTheirPage()
+    {
+        devices::set({0, {QStringLiteral("127.0.0.1"), 9, QStringLiteral("admin"), QStringLiteral("x"), 9}, {}, QStringLiteral("Recorder")});
+        const auto undo = qScopeGuard([] { devices::remove(0); });
+        QPointer<QWidget> program = new QWidget;
+        SettingsPage page(program);
+        page.setPin(pin::seal("4711"));
+        Camera c;
+        c.channel = 0;
+        c.name = QStringLiteral("Porch");
+        c.online = true;
+        page.setCameras({c});
+        page.lock();
+        page.open(0); // from the camera's menu
+        QCOMPARE(page.opened(), 0);
+        QVERIFY(page.leave()); // without the PIN
+        QVERIFY(program);
+        page.open(SettingsPage::Program);
+        QVERIFY(page.leave() && program);
+    }
+    void calendarsReachToday()
+    {
+        DayCalendar c;
+        QCOMPARE(c.maximumDate(), QDate::currentDate());
+        QSignalSpy asked(&c, &QCalendarWidget::currentPageChanged);
+        c.setMaximumDate(QDate::currentDate().addDays(-1)); // as if left open since yesterday
+        c.show();
+        QCOMPARE(c.maximumDate(), QDate::currentDate());
+        QVERIFY(!asked.isEmpty());
+    }
+    void tooltipsAreNoHtml()
+    {
+        QCOMPARE(theme::tip("Porch & yard"), QString("Porch & yard"));
+        QVERIFY(!theme::tip("<img src=\"/x.png\">").contains("<img"));
     }
     void lanesFoldAndDrag()
     {

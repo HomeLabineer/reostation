@@ -160,7 +160,10 @@ void SaveDialog::begin()
             throw bc::Error(QStringLiteral("Couldn't create the folder %1. Check your free disk space and folder permissions.").arg(dir));
         QStringList files, shortOnes;
         for (int i = 0; i < cams.size(); ++i) {
-            const QString path = dir + u'/' + fileName(cams[i], from, to);
+            QString name = fileName(cams[i], from, to);
+            for (int n = 2; files.contains(name); ++n) // two recorders can both have a "Front door"
+                name = fileName(cams[i], from, to).chopped(4) + QStringLiteral(" (%1).mp4").arg(n);
+            const QString path = dir + u'/' + name;
             int last = -1;
             const auto clip = recordings::save(devices::of(cams[i].channel).ep, cams[i], from, to, true, path, [&](double p) {
                 const int v = int((i + p) / double(cams.size()) * 1000);

@@ -1221,6 +1221,10 @@ void MainWindow::quit()
 
 void MainWindow::closeEvent(QCloseEvent *e)
 {
+    if (!m_quitting && isVisible() && !leaveSettings()) { // there are changes to save first
+        e->ignore();
+        return;
+    }
     if (m_quitting || !m_settings.tray || !connected() || !QSystemTrayIcon::isSystemTrayAvailable()) {
         QMainWindow::closeEvent(e);
         if (e->isAccepted() && !m_quitting) {
@@ -1230,8 +1234,6 @@ void MainWindow::closeEvent(QCloseEvent *e)
         return;
     }
     e->ignore();
-    if (!leaveSettings())
-        return;
     rest();
     hide();
     if (!m_settings.trayTold) {
@@ -2437,7 +2439,7 @@ void MainWindow::fillRecorders()
         row->addWidget(text(!r.name.isEmpty() ? r.name : l.model.isEmpty() ? tr("Recorder") : l.model, "name"));
         row->addWidget(text(QStringLiteral("%1  ·  %2").arg(r.host, l.ready ? l.single ? tr("Standalone camera") : tr("%1 cameras").arg(online) : l.waiting ? tr("Connecting…") : tr("Not reachable")), "muted"), 1);
         if (!l.ready && !l.error.isEmpty())
-            w->setToolTip(l.error);
+            w->setToolTip(theme::tip(l.error));
         auto *edit = new QPushButton(tr("Change…")), *gone = new QPushButton(tr("Remove…"));
         edit->setProperty("recorder", r.number);
         gone->setProperty("removeRecorder", r.number);

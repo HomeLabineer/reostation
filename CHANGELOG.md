@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.33.0 (2026-12-27)
+
+- Leaving locked settings without entering the PIN no longer crashes ReoStation
+- After midnight, the calendars in Recordings and Events offer the new day without a restart, and the Events page moves on to it when you come back
+- Switching days quickly no longer shows a day's detections on another day
+- Turning on detection boxes in live view no longer starts a hidden recording
+- If a new cut finds no recordings, your last one is available again right away
+- Closing the window asks about unsaved device settings, also without the tray
+- Clips from two cameras with the same name no longer replace each other
+- ReoStation always connects to your devices directly, never through a proxy
+- Quitting while a device is slow to answer can no longer crash
+
 ## 0.32.0 (2026-12-27)
 
 - A .deb package for Ubuntu 26.04 and newer, and for Debian 13
