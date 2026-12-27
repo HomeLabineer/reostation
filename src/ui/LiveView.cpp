@@ -129,6 +129,13 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     m_layouts->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     connect(m_layouts, &QComboBox::activated, this, [this] { setLayoutKey(m_layouts->currentData().toString()); });
     bar->addWidget(m_layouts);
+    m_groupButton = button(tr("All cameras"), tr("Show all cameras or only a group"));
+    m_groupButton->setObjectName(QStringLiteral("liveGroup"));
+    m_groupButton->setIcon(theme::icon(QStringLiteral("camera")));
+    m_groupButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_groupButton->setPopupMode(QToolButton::InstantPopup);
+    m_groupButton->setMenu(new QMenu(m_groupButton));
+    bar->addWidget(m_groupButton);
     m_edit = button(tr("Customize…"), tr("Choose the size and position of each camera"));
     connect(m_edit, &QToolButton::clicked, this, &LiveView::edit);
     bar->addWidget(m_edit);
@@ -689,6 +696,7 @@ void LiveView::setCameras(const QList<Camera> &cams)
     updateLabels();
     m_editor->setShapes(m_state.shapes);
     fillLayouts();
+    fillGroups();
     if (Tile *t = tile(m_single)) { // alone
         rouse(*t);
         sync();
@@ -769,7 +777,7 @@ QList<QList<Placement>> LiveView::pages() const
             return l->pages();
     QList<int> channels;
     for (int c : m_state.order)
-        if (tile(c))
+        if (tile(c) && inGroup(c))
             channels << c;
     if (const int n = layouts::perPage(m_state.current)) {
         QList<QList<Placement>> out;
@@ -777,7 +785,7 @@ QList<QList<Placement>> LiveView::pages() const
             out << layouts::arrange(Preset::Fitted, some, m_state.shapes, m_canvas->size());
         return out.isEmpty() ? QList<QList<Placement>>{{}} : out;
     }
-    if (focus) // only the two of them change places
+    if (focus && channels.contains(m_focus)) // only the two of them change places
         channels.swapItemsAt(0, channels.indexOf(m_focus));
     for (Preset p : {Preset::Grid, Preset::OneLarge, Preset::TwoLarge})
         if (m_state.current == layouts::key(p))
@@ -945,6 +953,14 @@ void LiveView::updateBar()
     m_keep->setEnabled(kept || zoomed);
     m_keep->setToolTip(kept && (m_atHome || !zoomed) ? tr("Clear this camera's saved zoom") : zoomed ? tr("Save this zoom as the camera's default view") : tr("Zoom in with the mouse wheel first, then save that view here"));
     m_layouts->setVisible(!single);
+    const CameraGroup *g = groupNow();
+    const QString all = g ? fontMetrics().elidedText(g->name, Qt::ElideRight, 150).replace(u'&', QStringLiteral("&&")) : tr("All cameras");
+    m_groupButton->setVisible(!single && !m_groups.isEmpty() && !m_state.current.startsWith(kCustom));
+    m_groupButton->setEnabled(m_editor->isHidden());
+    m_groupButton->setText(all + QStringLiteral("  ▾"));
+    m_groupButton->setToolTip(g ? tr("Showing the group “%1”").arg(g->name) : tr("Show all cameras or only a group"));
+    m_back->setText(all);
+    m_back->setToolTip(g ? tr("Back to %1 (Esc)").arg(g->name) : tr("Back to all cameras (Esc)"));
     m_edit->setVisible(!single);
     m_followButton->setVisible(!single);
     m_followButton->setChecked(m_state.follow);
@@ -1225,7 +1241,7 @@ QString LiveView::describe() const
         if (t->view->hasPicture() && decoder.isEmpty())
             decoder = t->view->hwdec();
     }
-    const QString layout = m_state.current.startsWith(kCustom) ? QStringLiteral("their own") : m_state.current;
+    const QString layout = m_state.current.startsWith(kCustom) ? QStringLiteral("their own") : groupNow() ? m_state.current + QStringLiteral(" with a group") : m_state.current;
     return QStringLiteral("Live: layout %1, %2 page(s), follow %3, %4 of %5 playing, decoder %6%7")
         .arg(layout).arg(pageCount()).arg(m_state.follow ? QStringLiteral("on") : QStringLiteral("off")).arg(shown).arg(m_tiles.size())
         .arg(decoder.isEmpty() ? QStringLiteral("unknown") : decoder, noRtsp ? QStringLiteral(", %1 without RTSP").arg(noRtsp) : QString());
@@ -1691,7 +1707,7 @@ void LiveView::setFollow(bool on)
 
 void LiveView::see(const alerts::Seen &what)
 {
-    if (const Tile *t = tile(what.channel); !t || !t->cam.online)
+    if (const Tile *t = tile(what.channel); !t || !t->cam.online || !inGroup(what.channel))
         return;
     m_follow.see(what, clock());
     if (m_followTimer->isActive())
@@ -1711,6 +1727,8 @@ void LiveView::lookAgain()
         m_followTimer->start();
     const int was = m_focus;
     m_focus = m_follow.at(clock());
+    if (!inGroup(m_focus)) // seen before the group was picked
+        m_focus = -1;
     // While someone looks at one camera or changes the layout, it only keeps count.
     if (m_focus != was && m_single < 0 && m_editor->isHidden())
         sync();
@@ -1751,6 +1769,66 @@ void LiveView::fillLayouts()
     m_layouts->setCurrentIndex(at);
 }
 
+const CameraGroup *LiveView::groupNow() const
+{
+    if (m_state.current.startsWith(kCustom))
+        return nullptr;
+    const CameraGroup *g = groups::find(m_groups, m_state.group);
+    return g && std::any_of(m_tiles.begin(), m_tiles.end(), [g](const Tile *t) { return g->cameras.contains(devices::firstLens(t->cam.channel)); }) ? g : nullptr;
+}
+
+bool LiveView::inGroup(int channel) const
+{
+    const CameraGroup *g = groupNow();
+    return !g || g->cameras.contains(devices::firstLens(channel));
+}
+
+void LiveView::setGroups(const QList<CameraGroup> &all)
+{
+    m_groups = all;
+    if (m_state.group && !groups::find(all, m_state.group)) {
+        m_state.group = 0;
+        save();
+    }
+    fillGroups();
+    lookAgain();
+    sync();
+}
+
+void LiveView::setGroup(int id)
+{
+    m_state.group = id;
+    m_page = 0;
+    fillGroups();
+    save();
+    lookAgain();
+    sync();
+}
+
+void LiveView::fillGroups()
+{
+    QMenu *menu = m_groupButton->menu();
+    menu->clear();
+    const CameraGroup *now = groupNow();
+    QList<Camera> cams;
+    for (const Tile *t : std::as_const(m_tiles))
+        cams << t->cam;
+    const auto add = [&](const QString &text, int id) {
+        QAction *a = menu->addAction(QString(text).replace(u'&', QStringLiteral("&&")));
+        a->setData(id);
+        a->setCheckable(true);
+        a->setChecked(id == (now ? now->id : 0));
+        connect(a, &QAction::triggered, this, [this, id] { setGroup(id); });
+        return a;
+    };
+    add(tr("All cameras"), 0);
+    menu->addSeparator();
+    for (const CameraGroup &g : std::as_const(m_groups))
+        add(g.name, g.id)->setEnabled(!groups::there(g, cams).isEmpty());
+    menu->addSeparator();
+    connect(menu->addAction(tr("Edit groups…")), &QAction::triggered, this, &LiveView::groupsWanted);
+}
+
 void LiveView::setLayoutKey(const QString &k)
 {
     cancelEdit();
@@ -1764,6 +1842,7 @@ void LiveView::setLayoutKey(const QString &k)
         emit followChanged(false);
     }
     fillLayouts();
+    fillGroups(); // a layout of one's own has none
     save();
     sync();
 }

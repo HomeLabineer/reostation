@@ -103,6 +103,9 @@ private:
     void apply();
     void gather(); // all cameras in reach, into m_cams
     void removeDevice(int number);
+    void saveGroup(const QSet<int> &cameras, const QString &name);
+    void editGroups();
+    void setGroups(const QList<CameraGroup> &all);
     void fillRecorders();
     void retry();
     bool isCurrent(int number, int attempt) const;

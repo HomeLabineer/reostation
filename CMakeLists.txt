@@ -73,7 +73,7 @@ target_link_libraries(test_core PRIVATE reostation_core Qt6::Test PkgConfig::AV)
 add_test(NAME core COMMAND test_core)
 
 add_executable(test_ui tests/test_ui.cpp src/ui/Layouts.cpp src/ui/PinLock.cpp src/ui/PinLock.h src/ui/LayoutEditor.cpp src/ui/LayoutEditor.h src/ui/Timeline.cpp src/ui/Timeline.h src/ui/SaveDialog.cpp src/ui/SaveDialog.h
-  src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h src/ui/EventList.cpp src/ui/EventList.h src/ui/EventStore.cpp src/ui/EventStore.h src/ui/AlertSettings.cpp src/ui/AlertSettings.h src/ui/OnlyOne.cpp src/ui/OnlyOne.h src/ui/ZoneEditor.cpp src/ui/ZoneEditor.h src/ui/WeekEditor.cpp src/ui/WeekEditor.h src/ui/Autostart.cpp src/ui/Autostart.h)
+  src/ui/CutLanes.cpp src/ui/CutLanes.h src/ui/Theme.cpp src/ui/Theme.h src/ui/EventList.cpp src/ui/EventList.h src/ui/EventStore.cpp src/ui/EventStore.h src/ui/AlertSettings.cpp src/ui/AlertSettings.h src/ui/OnlyOne.cpp src/ui/OnlyOne.h src/ui/ZoneEditor.cpp src/ui/ZoneEditor.h src/ui/WeekEditor.cpp src/ui/WeekEditor.h src/ui/Autostart.cpp src/ui/Autostart.h src/ui/Groups.cpp src/ui/Groups.h src/ui/Settings.cpp src/ui/Settings.h)
 target_include_directories(test_ui PRIVATE src/ui)
 target_link_libraries(test_ui PRIVATE reostation_core Qt6::Widgets Qt6::DBus Qt6::Test)
 add_test(NAME ui COMMAND test_ui)

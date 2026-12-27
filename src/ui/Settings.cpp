@@ -82,6 +82,13 @@ Settings Settings::load()
     s.eventCameras = numbers(QStringLiteral("events/cameras"));
     s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
     for (const QString &k : f.childGroups())
+        if (bool ok = false; k.startsWith(u"group")) {
+            const CameraGroup g{k.mid(5).toInt(&ok), f.value(k + QStringLiteral("/name")).toString().simplified(), numbers(k + QStringLiteral("/cameras"))};
+            if (ok && g.id > 0 && !g.name.isEmpty() && !g.cameras.isEmpty())
+                s.groups << g;
+        }
+    std::sort(s.groups.begin(), s.groups.end(), [](const CameraGroup &a, const CameraGroup &b) { return a.id < b.id; });
+    for (const QString &k : f.childGroups())
         if (bool ok = false; k.startsWith(u"camera"))
             if (const int ch = k.mid(6).toInt(&ok); ok && ch >= 0)
                 s.direct[ch] = {f.value(k + QStringLiteral("/host")).toString(), f.value(k + QStringLiteral("/user")).toString()};
@@ -143,6 +150,13 @@ void Settings::save() const
     for (auto i = direct.cbegin(); i != direct.cend(); ++i) {
         f.setValue(QStringLiteral("camera%1/host").arg(i.key()), i->host);
         f.setValue(QStringLiteral("camera%1/user").arg(i.key()), i->user);
+    }
+    for (const QString &k : f.childGroups())
+        if (k.startsWith(u"group") && !groups::find(groups, k.mid(5).toInt()))
+            f.remove(k);
+    for (const CameraGroup &g : groups) {
+        f.setValue(QStringLiteral("group%1/name").arg(g.id), g.name);
+        f.setValue(QStringLiteral("group%1/cameras").arg(g.id), text(g.cameras));
     }
     pin.isEmpty() ? f.remove(QStringLiteral("view/pin")) : f.setValue(QStringLiteral("view/pin"), pin);
     for (const QString &g : f.childGroups())

@@ -165,6 +165,9 @@ MainWindow::MainWindow()
         m_settings.eventCameras = some;
         m_settings.save();
     });
+    connect(m_events, &EventsPage::groupWanted, this, &MainWindow::saveGroup);
+    connect(m_events, &EventsPage::groupsWanted, this, &MainWindow::editGroups);
+    connect(m_live, &LiveView::groupsWanted, this, &MainWindow::editGroups);
     connect(m_events, &EventsPage::openRequested, this, [this](int ch, const QDateTime &at, const QDateTime &from, const QDateTime &to) {
         showPlayback(ch);
         m_playback->goTo(at);
@@ -524,6 +527,7 @@ MainWindow::MainWindow()
     m_live->setBoxes(m_settings.boxes);
     m_playback->setBoxes(m_settings.boxes);
     m_events->setBoxes(m_settings.boxes);
+    setGroups(m_settings.groups);
     m_events->choose(m_settings.eventCameras);
     updateList();
 }
@@ -2275,9 +2279,41 @@ void MainWindow::apply()
         m_toast->hide();
 }
 
+void MainWindow::setGroups(const QList<CameraGroup> &all)
+{
+    m_settings.groups = all;
+    m_live->setGroups(all);
+    m_events->setGroups(all);
+}
+
+void MainWindow::saveGroup(const QSet<int> &cameras, const QString &name)
+{
+    QStringList names;
+    for (const Camera &c : std::as_const(m_cams))
+        if (cameras.contains(c.channel))
+            names << c.name;
+    groups::ask(this, m_settings.groups, name, names, [this, cameras](const QString &name) {
+        auto all = m_settings.groups;
+        groups::put(all, name, cameras);
+        setGroups(all);
+        m_settings.save();
+        note(tr("Saved the group “%1”. You can pick it on the Live page, too").arg(name));
+    });
+}
+
+void MainWindow::editGroups()
+{
+    groups::edit(this, m_settings.groups, firstLenses(m_cams), [this](const QList<CameraGroup> &all) {
+        setGroups(all);
+        m_settings.save();
+    });
+}
+
 void MainWindow::removeDevice(int number)
 {
     m_settings.remove(number);
+    groups::forget(m_settings.groups, number);
+    setGroups(m_settings.groups);
     m_settings.alerts.kinds.removeIf([number](const auto &i) { return devices::numberOf(i.key()) == number; });
     m_alertSettings->setRules(m_settings.alerts);
     m_settings.save();

@@ -13,6 +13,9 @@
 #include "SaveDialog.h"
 #include "Timeline.h"
 #include "Autostart.h"
+#include "Groups.h"
+#include "Settings.h"
+#include "Devices.h"
 #include "WeekEditor.h"
 #include "ZoneEditor.h"
 #include <QSignalSpy>
@@ -26,6 +29,49 @@ class TestUi : public QObject
     Q_OBJECT
     const QDate day{2025, 3, 12};
 private slots:
+    void groupsOfCameras()
+    {
+        QList<CameraGroup> all;
+        const int front = groups::put(all, "  Front of   house ", {0, 1, 1002}), back = groups::put(all, "Back & yard", {3});
+        QVERIFY(front != back && all.size() == 2 && all[0].name == "Front of house");
+        QCOMPARE(groups::put(all, "FRONT of house", {0, 1}), front); // the same one, with other cameras
+        QVERIFY(all.size() == 2 && all[0].name == "FRONT of house" && all[0].cameras == (QSet<int>{0, 1}));
+        groups::put(all, "front of house", {0, 1, 1002, 1003});
+        QVERIFY(groups::named(all, " front of house ") && !groups::named(all, "front"));
+
+        // Only what is there now counts, and a second lens goes with its camera.
+        Camera a, b, lens;
+        a.channel = 0;
+        b.channel = 3;
+        lens.channel = devices::Lens;
+        QCOMPARE(groups::there(all[0], {a, b, lens}), QSet<int>{0});
+        QVERIFY(groups::there(all[0], {b}).isEmpty());
+
+        // Kept in the settings, whatever the names have in them.
+        QTemporaryDir dir;
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        Settings s = Settings::load();
+        QVERIFY(s.groups.isEmpty());
+        all[1].name = "Back, yard; \"100%\" / 2 = é";
+        s.groups = all;
+        s.save();
+        QCOMPARE(Settings::load().groups, all);
+        s.groups.removeFirst();
+        s.save();
+        QVERIFY(Settings::load().groups.size() == 1 && Settings::load().groups[0].id == back);
+
+        // A recorder is removed.
+        groups::forget(all, 1);
+        QVERIFY(all.size() == 2 && all[0].cameras == (QSet<int>{0, 1}));
+        groups::forget(all, 0);
+        QVERIFY(all.isEmpty());
+
+        layouts::State l;
+        l.group = 7;
+        QVERIFY(l.save(dir.filePath("layouts.json")));
+        QCOMPARE(layouts::State::load(dir.filePath("layouts.json")).group, 7);
+    }
+
     void labelsStayInTheirCorner()
     {
         const QSize label(100, 20);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Camera groups: save the cameras you picked on the Events page as a group, such as "Front of house", and show only those cameras there or in live view with one click
+
 ## 0.28.0 (2026-12-27)
 
 - Errors are now kept in a log file, `~/.local/state/reostation/reostation.log`, so they survive a crash. It holds no passwords and stays under 2 MB. View it from the About page

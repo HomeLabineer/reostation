@@ -1353,6 +1353,117 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(failures ? 1 : 0);
             return;
         }
+        if (part == u"groups") {
+            EventsPage *ev = w->events();
+            auto *button = live->findChild<QToolButton *>(QStringLiteral("liveGroup"));
+            auto *cameras = ev->findChild<QMenu *>(QStringLiteral("eventCameras"));
+            auto *chosen = ev->findChild<QToolButton *>(QStringLiteral("eventCamerasButton"));
+            const auto entry = [](QMenu *m, const QString &text) -> QAction * {
+                for (QAction *x : m->actions())
+                    if (x->text() == text)
+                        return x;
+                return nullptr;
+            };
+            const auto dialog = [&](const QString &name) {
+                QDialog *d = nullptr;
+                waitFor([&] {
+                    for (auto *x : w->findChildren<QDialog *>(name))
+                        if (x->isVisible())
+                            d = x;
+                    return d != nullptr;
+                }, 2000);
+                return d;
+            };
+            const auto press = [](QDialog *d, QDialogButtonBox::StandardButton b) { d->findChild<QDialogButtonBox *>()->button(b)->click(); };
+            const QString everyone = QStringLiteral("All cameras"), save = QStringLiteral("Save as group…"), change = QStringLiteral("Edit groups…"), front = QStringLiteral("Front of house");
+            check("without groups the live view has nothing new", button->isHidden() && live->group() == 0);
+            w->showEvents();
+            ev->setDay(when.date());
+            waitFor([&] { return ev->loaded(); }, 15000);
+            check("and the events only a way to make one", entry(cameras, save) && !entry(cameras, save)->isEnabled() && !entry(cameras, change));
+            w->cameraList()->toggle(0);
+            w->cameraList()->toggle(1);
+            check("some cameras can be saved", entry(cameras, save)->isEnabled());
+            entry(cameras, save)->trigger();
+            if (QDialog *d = dialog(QStringLiteral("groupDialog"))) {
+                auto *ok = d->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+                check("a group needs a name", !ok->isEnabled());
+                d->findChild<QLineEdit *>()->setText(front);
+                d->grab().save(dir + QStringLiteral("/groups-save.png"));
+                press(d, QDialogButtonBox::Save);
+            }
+            check("the group is there and shown", waitFor([&] { return chosen->text().startsWith(front); }, 1000) && entry(cameras, front) && entry(cameras, front)->isChecked());
+            cameras->grab().save(dir + QStringLiteral("/groups-menu.png"));
+            entry(cameras, everyone)->trigger();
+            check("all come back", ev->chosen().isEmpty() && !entry(cameras, front)->isChecked());
+            entry(cameras, front)->trigger();
+            check("one click shows only the group", ev->chosen() == QSet<int>{0, 1} && std::all_of(ev->list()->items().begin(), ev->list()->items().end(), [](const auto &i) { return i.channel < 2; }));
+            waitFor([] { return false; }, 400);
+            shot(QStringLiteral("groups-events"));
+            // The same group with other cameras.
+            w->cameraList()->toggle(2);
+            entry(cameras, save)->trigger();
+            if (QDialog *d = dialog(QStringLiteral("groupDialog"))) {
+                check("its name is suggested", d->findChild<QLineEdit *>()->text() == front);
+                press(d, QDialogButtonBox::Save);
+            }
+            check("and it has three cameras now", waitFor([&] { return chosen->text().startsWith(front); }, 1000) && ev->chosen() == QSet<int>{0, 1, 2});
+
+            w->showLive();
+            waitFor([&] { return live->playing() == online; }, 12000);
+            check("the live view offers it", !button->isHidden() && button->text().startsWith(everyone) && live->shown() == online);
+            entry(button->menu(), front)->trigger();
+            check("and shows only its cameras", waitFor([&] { return live->playing() == 3 && live->shown() == 3; }, 8000) && !live->showsNow(3) && button->text().startsWith(front));
+            waitFor([] { return false; }, 400);
+            shot(QStringLiteral("groups-live"));
+            live->setLayoutKey(QStringLiteral("pages-2"));
+            check("in pages, too", live->pageCount() == 2);
+            live->setLayoutKey(QStringLiteral("one-large"));
+            live->setFollow(true);
+            live->see({3, Detection::Visitor});
+            waitFor([] { return false; }, 700);
+            check("nobody follows a camera outside of it", live->followed() == -1 && !live->showsNow(3));
+            live->see({2, Detection::Person});
+            check("but one of its own", waitFor([&] { return live->largest() == 2; }, 3000));
+            live->setFollow(false);
+            live->maximise(3);
+            check("any camera still opens alone", waitFor([&] { return live->playing() == 1; }, 8000));
+            live->maximise(-1);
+            check("and goes back to the group", live->group() > 0 && waitFor([&] { return live->playing() == 3; }, 8000));
+            // A layout of one's own says itself which cameras it has.
+            live->setLayoutKey(QStringLiteral("fitted"));
+            live->edit();
+            live->editor()->setTiles({{0, QRectF(0, 0, 0.5, 1)}, {3, QRectF(0.5, 0, 0.5, 1)}});
+            check("an own layout keeps its cameras", live->saveEdit(QStringLiteral("Mine")) && button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == 2 && live->showsNow(3); }, 8000));
+            live->setLayoutKey(QStringLiteral("fitted"));
+            check("a ready-made one has the group again", !button->isHidden() && waitFor([&] { return live->playing() == 3 && !live->showsNow(3); }, 8000));
+            // A group whose recorder is away.
+            const int id = live->group();
+            const CameraGroup far{id + 1, QStringLiteral("Cabin"), {devices::base(5)}}, near{id, front, {0, 1, 2}};
+            live->setGroups({near, far});
+            check("a group nobody of is there can't be picked", !entry(button->menu(), far.name)->isEnabled());
+            live->setGroup(far.id);
+            check("and hides nobody", live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000));
+            live->setGroups({near});
+            live->setGroup(id);
+
+            entry(button->menu(), change)->trigger();
+            if (QDialog *d = dialog(QStringLiteral("groupsDialog"))) {
+                d->findChild<QLineEdit *>()->setText(QStringLiteral("Street & yard"));
+                waitFor([] { return false; }, 200);
+                d->grab().save(dir + QStringLiteral("/groups-edit.png"));
+                press(d, QDialogButtonBox::Save);
+            }
+            check("a new name changes nothing else", live->group() == id && button->text().startsWith(QStringLiteral("Street && yard")) && live->shown() == 3 && chosen->text().startsWith(QStringLiteral("Street && yard")));
+            entry(button->menu(), change)->trigger();
+            if (QDialog *d = dialog(QStringLiteral("groupsDialog"))) {
+                for (auto *b : d->findChildren<QToolButton *>())
+                    if (b->property("group").isValid())
+                        b->click();
+                press(d, QDialogButtonBox::Save);
+            }
+            check("without the group all are back", button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000) && !entry(cameras, change));
+        }
         if (part == u"extras") { // BATTERY=2 tools/pretend-recorder/try.sh
             check("this is the pretend recorder", !NvrHttp::readOnly);
             if (NvrHttp::readOnly) {
