@@ -48,9 +48,6 @@ The long list. It will move to the docs website later.
 
 ## Known limits
 
-- No connection by Reolink ID (UID). Away from home, use a VPN.
+- No connection by Reolink ID (UID). Away from home, connect to your own network in a secure way first, such as a VPN, a tailnet (Tailscale and the like) or a proxy or tunnel that passes on ports 9000, 443 and 554. Don't open the recorder's ports to the internet.
 - Battery cameras only work through a recorder or a hub.
 - Passwords can't be changed here. Use the Reolink app.
-- No blurring in cuts.
-- Reolink recorders don't report memory or uptime.
-- English only.
