@@ -27,10 +27,95 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QToolButton>
+#include "DoorWatch.h"
+#include "RecorderPage.h"
+#include "RecordingFeed.h"
+#include "Talker.h"
+#include <QTcpServer>
+#include <QThreadPool>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <QLocalSocket>
 #include <QWheelEvent>
 #include <QtTest>
 #include <thread>
+
+// An address where connecting never gets an answer, like that of a device that is switched off: a full
+// queue on this computer, from which nobody is ever taken.
+struct Unreachable {
+    QList<int> fds;
+    bc::Endpoint ep;
+    Unreachable()
+    {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t n = sizeof a;
+        fds << ::socket(AF_INET, SOCK_STREAM, 0);
+        ::bind(fds[0], reinterpret_cast<sockaddr *>(&a), n);
+        ::listen(fds[0], 0);
+        ::getsockname(fds[0], reinterpret_cast<sockaddr *>(&a), &n);
+        for (int i = 0; i < 4; ++i) {
+            fds << ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+            ::connect(fds.last(), reinterpret_cast<sockaddr *>(&a), n);
+        }
+        ep.host = QStringLiteral("127.0.0.1");
+        ep.port = ntohs(a.sin_port);
+        ep.password = QStringLiteral("demo");
+    }
+    ~Unreachable() { for (int fd : fds) ::close(fd); }
+};
+
+// Takes every connection and never says a word. Counts how many were open at the same time.
+class Silent : public QTcpServer
+{
+public:
+    QList<int> open;
+    int most = 0, all = 0;
+    bc::Endpoint ep;
+    Silent()
+    {
+        listen(QHostAddress::LocalHost);
+        ep.host = QStringLiteral("127.0.0.1");
+        ep.port = serverPort();
+        ep.password = QStringLiteral("demo");
+    }
+    ~Silent() override { for (int fd : open) ::close(fd); }
+    int count()
+    {
+        open.removeIf([](int fd) {
+            char b[256];
+            ssize_t n;
+            while ((n = ::recv(fd, b, sizeof b, MSG_DONTWAIT)) > 0) { }
+            const bool gone = n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK);
+            if (gone)
+                ::close(fd);
+            return gone;
+        });
+        return int(open.size());
+    }
+
+protected:
+    void incomingConnection(qintptr fd) override
+    {
+        count();
+        open << int(fd);
+        ++all;
+        most = qMax(most, int(open.size()));
+    }
+};
+
+// Each of these has a connection of its own, and is stopped on the window's thread.
+static QList<std::pair<const char *, std::function<std::shared_ptr<void>(const bc::Endpoint &)>>> connected()
+{
+    return {
+        {"load", [](const auto &ep) { auto m = std::make_shared<RecorderMonitor>(); m->start(ep); return m; }},
+        {"events", [](const auto &ep) { auto d = std::make_shared<DoorWatch>(); d->start(ep); return d; }},
+        {"talk", [](const auto &ep) { auto t = std::make_shared<Talker>(); t->start(ep, 0); return t; }},
+        {"video", [](const auto &ep) { auto f = std::make_shared<RecordingFeed>(); f->startLive(ep, Camera{0, "Door", {}, true}, false); return f; }},
+    };
+}
 
 class TestUi : public QObject
 {
@@ -856,6 +941,59 @@ private slots:
         QCOMPARE(ZoneEditor::summary(f, QString(4800, '1')), QString("The whole picture"));
         QCOMPARE(ZoneEditor::summary(f, quarter), QString("75% of the picture"));
         QCOMPARE(ZoneEditor::summary(f, QString(4799, '1') + '0'), QString("99% of the picture"));
+    }
+    void stoppingNeverWaits()
+    {
+        const Unreachable off;
+        Silent mute;
+        for (const bc::Endpoint &ep : {off.ep, mute.ep})
+            for (const auto &[name, start] : connected()) {
+                auto one = start(ep);
+                QTest::qWait(300);
+                QElapsedTimer t;
+                t.start();
+                one.reset();
+                const double ms = double(t.nsecsElapsed()) / 1e6;
+                // What is left behind ends soon, too, so the program can.
+                const bool ended = QThreadPool::globalInstance()->waitForDone(4000);
+                std::printf("      %s, %s: stopped in %.2f ms, gone after %.0f ms\n", name, ep.port == off.ep.port ? "no connection" : "no answer", ms, double(t.nsecsElapsed()) / 1e6);
+                QVERIFY2(ms < 50, name);
+                QVERIFY2(ended, name);
+            }
+        QCOMPARE(mute.count(), 0);
+    }
+    void neverMoreConnectionsThanBefore()
+    {
+        for (const auto &[name, start] : connected()) {
+            Silent mute;
+            for (int i = 0; i < 6; ++i) { // also from one that takes the place of another
+                const auto one = start(mute.ep);
+                QTest::qWait(i % 2 ? 120 : 20);
+            }
+            const auto last = start(mute.ep);
+            QTRY_COMPARE_WITH_TIMEOUT(mute.count(), 1, 5000);
+            std::printf("      %s: %d connections, at most %d at once\n", name, mute.all, mute.most);
+            QVERIFY2(mute.most == 1, name);
+        }
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(4000));
+    }
+    void nothingComesAfterStopping()
+    {
+        int heard = 0;
+        std::atomic<bool> told{false};
+        LongJob job;
+        job.start("test", [&](LongJob::Run &run) {
+            run.tell([&] { ++heard; });
+            told = true;
+            while (run.rest(1000)) { }
+        });
+        while (!told)
+            QThread::msleep(1);
+        job.stop(); // it has said something that hasn't arrived yet
+        QTest::qWait(50);
+        QCOMPARE(heard, 0);
+        job.start("test", [&](LongJob::Run &run) { run.tell([&] { ++heard; }); });
+        QTRY_COMPARE(heard, 1);
     }
     void namesStayInsideTheFolder()
     {

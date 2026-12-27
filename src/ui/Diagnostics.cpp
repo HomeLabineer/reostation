@@ -167,7 +167,7 @@ QString devices(const State &s)
             for (const Disk &k : i.disks)
                 disks << (k.ok ? QStringLiteral("%1 GB").arg(qRound(k.totalGb)) : QStringLiteral("not in use"));
             out += line(QStringLiteral("  Disks"), disks.isEmpty() ? QStringLiteral("none") : disks.join(QStringLiteral(", ")));
-            if (const qint64 off = qAbs(QDateTime::currentDateTime().secsTo(i.clock)); off > 5)
+            if (const qint64 off = qAbs(i.ahead); off > 5)
                 out += line(QStringLiteral("  Clock"), QStringLiteral("%1 s off").arg(off));
             for (const Camera &c : s.cameras) {
                 if (::devices::numberOf(c.channel) != r.number)

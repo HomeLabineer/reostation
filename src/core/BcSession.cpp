@@ -10,7 +10,9 @@
 #include <QHash>
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
+#include <QEventLoop>
 #include <QNetworkProxy>
+#include <QTimer>
 
 namespace bc {
 
@@ -182,16 +184,37 @@ static std::shared_ptr<QMutex> doorstep(const Endpoint &ep)
     return one;
 }
 
+// waitForConnected() can't be cancelled: Qt drops the attempt when a wait runs out, so it has to be one long one.
+void Session::connect()
+{
+    QEventLoop loop;
+    QTimer watch;
+    const QDeadlineTimer deadline(5000);
+    QObject::connect(&watch, &QTimer::timeout, &loop, [&] {
+        if (m_cancelled || deadline.hasExpired())
+            loop.quit();
+    });
+    QObject::connect(&m_socket, &QTcpSocket::connected, &loop, &QEventLoop::quit);
+    QObject::connect(&m_socket, &QTcpSocket::errorOccurred, &loop, &QEventLoop::quit);
+    m_socket.connectToHost(m_ep.host, m_ep.port);
+    if (m_socket.state() != QAbstractSocket::ConnectedState && m_socket.state() != QAbstractSocket::UnconnectedState) {
+        watch.start(50);
+        loop.exec();
+    }
+    if (m_cancelled)
+        throw Cancelled();
+    if (m_socket.state() == QAbstractSocket::ConnectedState)
+        return;
+    const QString why = m_socket.state() == QAbstractSocket::UnconnectedState ? m_socket.errorString() : QStringLiteral("Connection timed out");
+    m_socket.abort();
+    throw Error(QStringLiteral("Couldn't connect to %1 on port %2. Check the address. %3").arg(m_ep.host).arg(m_ep.port).arg(why));
+}
+
 void Session::login()
 {
     if (rejected(m_ep))
         throw rejection(m_ep);
-    m_socket.connectToHost(m_ep.host, m_ep.port);
-    // Not in small steps: Qt drops the attempt when the wait runs out.
-    if (!m_socket.waitForConnected(5000))
-        throw Error(QStringLiteral("Couldn't connect to %1 on port %2. Check the address. %3").arg(m_ep.host).arg(m_ep.port).arg(m_socket.errorString()));
-    if (m_cancelled)
-        throw Cancelled();
+    connect();
     write(legacyHello(nextId(-1)));
     Message hello;
     do

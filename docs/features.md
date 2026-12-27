@@ -7,6 +7,7 @@ The long list. It will move to the docs website later.
 - Layouts: fit to video proportions, an even grid, one or two large views, pages, or your own with every camera's size and position. Labels can be moved, too.
 - **Follow** puts the camera with activity into the largest view. The doorbell comes first, then people, vehicles, animals and motion.
 - One camera can play in Clear (full quality) or Fluent (uses less bandwidth). Several cameras together always play in Fluent.
+- Clear comes over Reolink's own protocol. Fluent comes over RTSP, or over Reolink's own protocol when RTSP is off or fails.
 - Zoom in with the mouse wheel, and save that zoom as a camera's default view.
 - Open cameras in separate windows, as many as you like.
 - **Recent alerts** beside the video: the latest alerts of the cameras on screen with their best picture, filtered by people, vehicles, animals and motion. Click one to play it on the Events page. Off until you turn it on.
@@ -53,6 +54,7 @@ The long list. It will move to the docs website later.
 ## Devices
 
 - Several recorders together, and cameras without one, with the recordings on their memory card.
+- ReoStation tells you once if a device's clock is more than 30 seconds off from your computer's, since recordings and events carry the device's time. It never sets the clock itself.
 - If a device's certificate changes, ReoStation refuses to sign in until you say it's fine. It also refuses devices that only offer outdated encryption.
 - That check covers ReoStation's web connection to the device. Video arrives over Reolink's other connections, which have no certificate, so only use ReoStation on a network you trust.
 

@@ -43,7 +43,7 @@ int main(int argc, char **argv)
         icon.addFile(QStringLiteral(":/packaging/icon-%1.png").arg(size));
     QApplication::setWindowIcon(icon);
     std::setlocale(LC_NUMERIC, "C"); // libmpv refuses to start otherwise
-    QThreadPool::globalInstance()->setMaxThreadCount(48); // these threads mostly wait on the network
+    QThreadPool::globalInstance()->setMaxThreadCount(256); // these threads mostly wait on the network, some of them for as long as the program runs
 
     QCommandLineParser args;
     args.addHelpOption();

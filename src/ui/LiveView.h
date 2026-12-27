@@ -81,6 +81,10 @@ public:
     void setBoxes(bool on); // what the camera recognised, on a single camera
     MpvWidget *view(int channel) const;
     void answer(int channel); // that camera alone, with its sound on
+    // Which way Fluent is tried first; the other one takes over by itself. RTSP needs no sign-in on Reolink's own
+    // protocol, and that one takes one for every camera shown, while recorders only let so many in at a time.
+    static inline bool nativeFirst = false;
+    bool native(int channel) const; // how that camera's Fluent comes now
     void setTalking(bool on); // to the camera that is open alone
     Talker *talker() const { return m_talker; }
     PtzPad *pad() const { return m_pad; }

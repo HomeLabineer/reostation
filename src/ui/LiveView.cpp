@@ -86,7 +86,10 @@ struct LiveView::Tile {
     QTimer *doze = nullptr; // running: a battery camera that may stay awake
     bool dozed = false; // and it was
     int failures = 0;
-    bool noRtsp = false; // it is switched off there, so Fluent comes the other way
+    bool native = false; // Fluent comes over Reolink's own protocol, not RTSP
+    QElapsedTimer since; // the picture has been there
+    // Only RTSP is known to have the second lens live.
+    bool nativeFirst() const { return LiveView::nativeFirst && !devices::secondLens(cam.channel); }
     Stream stream = Stream::None;
 };
 
@@ -590,6 +593,12 @@ MpvWidget *LiveView::view(int channel) const
     return t ? t->view : nullptr;
 }
 
+bool LiveView::native(int channel) const
+{
+    const Tile *t = tile(channel);
+    return t && t->native;
+}
+
 void LiveView::setCameras(const QList<Camera> &cams)
 {
     cancelEdit();
@@ -608,6 +617,7 @@ void LiveView::setCameras(const QList<Camera> &cams)
             m_state.order << c.channel;
         auto *t = new Tile;
         t->cam = c;
+        t->native = t->nativeFirst();
         t->view = new MpvWidget(MpvWidget::Mode::Live, m_canvas);
         t->view->setMinimumSize(0, 0);
         t->view->setTitle(c.name, c.channel);
@@ -666,6 +676,7 @@ void LiveView::setCameras(const QList<Camera> &cams)
         });
         connect(t->view, &MpvWidget::started, this, [this, t] {
             t->failures = 0;
+            t->since.start();
             updateTileBar(*t);
         });
         connect(t->view, &MpvWidget::positionChanged, this, [this, t](double s) {
@@ -674,13 +685,20 @@ void LiveView::setCameras(const QList<Camera> &cams)
         connect(t->view, &MpvWidget::ended, this, [this, t](const QString &why) {
             if (t->stream == Stream::None)
                 return;
-            logbook::add(QStringLiteral("live"), QStringLiteral("channel %1, %2%3: %4").arg(t->cam.channel + 1).arg(t->stream == Stream::Clear ? QStringLiteral("Clear") : QStringLiteral("Fluent"), t->noRtsp ? QStringLiteral(" without RTSP") : QString(), why.isEmpty() ? QStringLiteral("ended") : why));
-            if (t->stream == Stream::Fluent && t->failures % 2 == 0) { // the other way at once, then take turns
-                t->noRtsp = !t->noRtsp;
+            logbook::add(QStringLiteral("live"), QStringLiteral("channel %1, %2%3: %4").arg(t->cam.channel + 1).arg(t->stream == Stream::Clear ? QStringLiteral("Clear") : QStringLiteral("Fluent"), t->stream == Stream::Fluent && !t->native ? QStringLiteral(" over RTSP") : QString(), why.isEmpty() ? QStringLiteral("ended") : why));
+            // What has worked for a while was only cut off, so it goes on the same way.
+            const bool worked = t->since.isValid() && t->since.hasExpired(10000);
+            if (t->stream == Stream::Fluent && worked) {
+                play(*t);
+                return;
+            }
+            if (t->stream == Stream::Fluent && t->failures % 2 == 0) { // the other way at once
+                t->native = !t->native;
                 ++t->failures;
                 play(*t);
                 return;
             }
+            t->native = t->nativeFirst(); // and both again after a while
             t->view->setMessage(tr("No video. Reconnecting…"));
             t->retry->start(qMin(30, 2 << qMin(t->failures++, 4)) * 1000);
         });
@@ -715,6 +733,7 @@ void LiveView::setCameras(const QList<Camera> &cams)
 void LiveView::play(Tile &t)
 {
     t.retry->stop();
+    t.since.invalidate();
     t.feed->stop();
     t.view->setBoxes({});
     const bc::Endpoint ep = devices::of(t.cam.channel).ep;
@@ -729,7 +748,7 @@ void LiveView::play(Tile &t)
         t.view->playQueue(t.feed->startLive(ep, t.cam, true));
         return;
     }
-    if (t.noRtsp) {
+    if (t.native) {
         t.view->setMessage(tr("Connecting…"));
         t.view->setAudioTrack(t.cam.channel == m_sound);
         t.view->playQueue(t.feed->startLive(ep, t.cam, false));
@@ -1267,18 +1286,18 @@ void LiveView::fillStrip()
 
 QString LiveView::describe() const
 {
-    int shown = 0, noRtsp = 0;
+    int shown = 0, rtsp = 0;
     QString decoder;
     for (const Tile *t : m_tiles) {
         shown += t->view->hasPicture();
-        noRtsp += t->noRtsp;
+        rtsp += t->stream == Stream::Fluent && !t->native;
         if (t->view->hasPicture() && decoder.isEmpty())
             decoder = t->view->hwdec();
     }
     const QString layout = m_state.current.startsWith(kCustom) ? QStringLiteral("their own") : groupNow() ? m_state.current + QStringLiteral(" with a group") : m_state.current;
     return QStringLiteral("Live: layout %1, %2 page(s), follow %3, %4 of %5 playing, decoder %6%7")
         .arg(layout).arg(pageCount()).arg(m_state.follow ? QStringLiteral("on") : QStringLiteral("off")).arg(shown).arg(m_tiles.size())
-        .arg(decoder.isEmpty() ? QStringLiteral("unknown") : decoder, noRtsp ? QStringLiteral(", %1 without RTSP").arg(noRtsp) : QString());
+        .arg(decoder.isEmpty() ? QStringLiteral("unknown") : decoder, rtsp ? QStringLiteral(", %1 over RTSP").arg(rtsp) : QString());
 }
 
 bool LiveView::showsNow(int channel) const

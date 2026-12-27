@@ -29,6 +29,7 @@
 #include "PtzPad.h"
 #include "AlertList.h"
 #include "RecentAlerts.h"
+#include "Talker.h"
 #include "Theme.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
@@ -42,6 +43,7 @@
 #include <QListWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QProcess>
@@ -70,6 +72,7 @@
 #include <QWheelEvent>
 #include <QtTest>
 #include <cstdio>
+#include <sys/resource.h>
 #include <ctime>
 #include <functional>
 
@@ -2037,6 +2040,94 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(failures ? 1 : 0);
             return;
         }
+        if (part == u"fluent") { // Fluent over RTSP and over Reolink's own protocol; ways fail and come back
+            const auto now = [] {
+                rusage u;
+                getrusage(RUSAGE_SELF, &u);
+                return double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6;
+            };
+            const auto way = [&] { // how all of them come; -1: not all the same, or not all there
+                int n = 0;
+                for (const Camera &c : w->cameras())
+                    n += !devices::secondLens(c.channel) && live->native(c.channel);
+                return live->playing() < w->cameras().size() ? -1 : n == 4 ? 1 : n == 0 ? 0 : -1;
+            };
+            const auto moving = [&] { // not a picture that stands still
+                QHash<int, double> at;
+                for (const Camera &c : w->cameras())
+                    at[c.channel] = live->view(c.channel)->position();
+                waitFor([] { return false; }, 1500);
+                return std::ranges::all_of(w->cameras(), [&](const Camera &c) { return live->view(c.channel)->position() > at[c.channel] + 0.5; });
+            };
+            const auto restart = [&](bool native) {
+                LiveView::nativeFirst = native;
+                live->setCameras({});
+                waitFor([] { return false; }, 2500);
+                order(QStringLiteral("recount"));
+                live->setCameras(w->cameras());
+            };
+            for (const bool native : {false, true}) {
+                restart(native);
+                QElapsedTimer t;
+                t.start();
+                qint64 one = 0;
+                while (live->playing() < w->cameras().size() && t.elapsed() < 15000) {
+                    QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 5);
+                    if (!one && live->playing())
+                        one = t.elapsed();
+                }
+                const qint64 all = t.elapsed();
+                check(native ? "plays natively" : "plays over RTSP", way() == int(native));
+                waitFor([] { return false; }, 2000);
+                const double before = now();
+                t.restart();
+                waitFor([] { return false; }, 5000);
+                const double cpu = (now() - before) * 100000 / double(t.elapsed());
+                const QJsonObject n = order(QStringLiteral("count"));
+                std::printf("      %s: first picture %lld ms, all four %lld ms, %.1f%% of a core, native connections %d (%d opened, at most %d), RTSP %d (%d opened, at most %d)\n",
+                            native ? "native" : "RTSP  ", one, all, cpu, n["native"].toInt(), n["nativeAll"].toInt(), n["nativeMost"].toInt(), n["rtsp"].toInt(), n["rtspAll"].toInt(), n["rtspMost"].toInt());
+                for (const Camera &c : w->cameras())
+                    if (devices::secondLens(c.channel))
+                        check("a second lens keeps to RTSP", !live->native(c.channel));
+                shot(native ? QStringLiteral("fluent-native") : QStringLiteral("fluent-rtsp"));
+            }
+            for (const bool native : {true, false}) {
+                const QString first = native ? QStringLiteral("native") : QStringLiteral("rtsp");
+                restart(native);
+                check("starts the usual way", waitFor([&] { return way() == int(native); }, 15000));
+                order(QStringLiteral("break ") + first);
+                check("the other way takes over", waitFor([&] { return way() == int(!native); }, 20000));
+                check("and goes on moving", moving());
+                if (!native)
+                    break;
+                order(QStringLiteral("mend"));
+                order(QStringLiteral("break ") + (native ? QStringLiteral("rtsp") : QStringLiteral("native")));
+                check("and back when that one fails", waitFor([&] { return way() == int(native); }, 20000) && moving());
+                order(QStringLiteral("mend"));
+            }
+            LiveView::nativeFirst = false;
+        }
+        if (part == u"clock") { // AHEAD=300, alone and with RECORDERS=2: recorders that don't know what time it is
+            const bool two = devices::all().size() == 2;
+            const auto told = [&] { return w->toastShown() && w->toastText().contains(two ? QStringLiteral("clocks of") : QStringLiteral("about 5 minutes ahead")); };
+            check("a wrong clock is told", waitFor(told, 20000));
+            std::printf("      %s\n", qPrintable(w->toastText()));
+            check("with whose it is", w->toastText().contains(devices::all().first().name) && (!two || w->toastText().contains(QStringLiteral("Cabin"))));
+            shot(QStringLiteral("clock-told"));
+            int asked = 0;
+            for (const Device &d : devices::all())
+                asked = qMax(asked, NvrHttp(d.ep, d.cert).read(QStringLiteral("DemoOrder"), {{"line", "count"}}).value["clocks"].toInt());
+            check("after a single question each", asked == 1);
+            for (auto *b : w->findChildren<QPushButton *>())
+                if (b->isVisible() && b->text() == u"Open settings")
+                    b->click();
+            check("its button opens the settings of that recorder", waitFor([&] { return w->settingsPage()->isVisible() && w->settingsPage()->opened() == SettingsPage::Recorder && w->settingsPage()->ready(); }, 15000));
+            shot(QStringLiteral("clock-settings"));
+            w->showRecorder(0);
+            check("the recorder's page says it, too", waitFor([&] { return std::ranges::any_of(w->recorder()->findChildren<QLabel *>(), [](QLabel *l) { return l->text() == u"About 5 minutes ahead of this computer"; }); }, 10000));
+            check("but it isn't told twice", !waitFor([&] { return w->toastShown() && w->toastText().contains(QStringLiteral("clock")); }, 5000));
+            shot(QStringLiteral("clock-page"));
+        }
         if (part == u"guard") { // what goes wrong sooner or later
             check("this is the pretend recorder", !NvrHttp::readOnly);
             if (NvrHttp::readOnly) {
@@ -2131,6 +2222,29 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             w->showSettings();
             locks->open(SettingsPage::Program);
             check("and open again", !locks->locked() && std::ranges::any_of(w->findChildren<QPushButton *>(), [&](QPushButton *b) { return b->property("recorder").isValid() && b->isVisibleTo(w); }));
+            // Talking to one camera and right after to another; the window waits for neither.
+            w->showLive();
+            const auto microphone = std::exchange(Talker::microphone, [](int rate, int bytes) -> Talker::Read {
+                return [ms = bytes * 500 / rate](QByteArray &to) {
+                    QThread::msleep(ulong(ms));
+                    to.fill('\7');
+                };
+            });
+            Talker::dry = false; // the pretend recorder has nobody to disturb
+            const auto talks = [&] { return waitFor([&] { return live->talker()->state() == Talker::State::Talking; }, 8000); };
+            live->maximise(0);
+            live->setTalking(true);
+            check("talking through a camera", talks());
+            QElapsedTimer took;
+            took.start();
+            live->talker()->close();
+            check("ends at once", took.elapsed() < 50);
+            live->maximise(1);
+            live->setTalking(true);
+            check("and goes on with the next", talks());
+            live->maximise(-1);
+            Talker::dry = true;
+            Talker::microphone = microphone;
             // A changed password: one try, not dozens.
             w->showLive();
             waitFor([&] { return live->playing() == 4; }, 15000);
