@@ -74,7 +74,6 @@ signals:
     void choiceChanged(bool onScreen, const QSet<int> &channels); // by hand
     void groupWanted(const QSet<int> &cameras, const QString &name);
     void groupsWanted();
-    void closed();
 
 private:
     struct Rest {

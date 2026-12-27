@@ -52,6 +52,7 @@ class TestCore : public QObject
         QJsonObject replies;
         QList<std::pair<QString, QJsonObject>> sent;
         bool deaf = false; // says yes and changes nothing
+        bool spreads = false; // a new motion zone goes over the others, too, as real recorders do
         QStringList bare;  // commands that came without a camera
         static QString id(const QString &c, const QJsonObject &p)
         {
@@ -89,6 +90,15 @@ class TestCore : public QObject
                 sent << std::pair(c, p);
                 if (deaf)
                     return ok;
+                if (const QString all = p["MdAlarm"].toObject()["scope"].toObject()["table"].toString(); spreads && !all.isEmpty())
+                    for (const QString &k : replies.keys())
+                        if (k.startsWith(QStringLiteral("GetAiAlarm-%1").arg(p["MdAlarm"].toObject()["channel"].toInt()))) {
+                            auto r = replies[k].toObject();
+                            auto v = r["value"].toObject();
+                            merge(v, {{"AiAlarm", QJsonObject{{"scope", QJsonObject{{"area", all}}}}}});
+                            r["value"] = v;
+                            replies[k] = r;
+                        }
                 const QString key = p.size() == 1 ? p.begin().key() : QString();
                 const auto body = p.value(key).toObject();
                 int ch = body.contains("channel") ? body["channel"].toInt() : body["schedule"].toObject().contains("channel") ? body["schedule"].toObject()["channel"].toInt() : -1;
@@ -756,6 +766,16 @@ private slots:
         QCOMPARE(device::save(http, *g, {{"scope.table", v}}), QStringList());
         QCOMPARE(nvr.sent.last().first, "SetMdAlarm");
         QCOMPARE(nvr.sent.last().second, (QJsonObject{{"MdAlarm", QJsonObject{{"channel", 7}, {"scope", QJsonObject{{"cols", 80}, {"rows", 60}, {"table", v}}}}}}));
+        // A recorder that lays the motion zone over the others as well: those come back.
+        nvr.spreads = true;
+        const auto area = [&](const char *type) { return device::at(http.read(QStringLiteral("GetAiAlarm"), {{"channel", 7}, {"ai_type", type}}).value, QStringLiteral("AiAlarm.scope.area")).toString(); };
+        const QString people = area("people"), vehicles = area("vehicle"), none(4800, '0');
+        QVERIFY(!people.isEmpty() && people != none);
+        QCOMPARE(device::save(http, *g, {{"scope.table", none}}), QStringList());
+        QVERIFY(area("people") == people && area("vehicle") == vehicles);
+        QCOMPARE(device::at(http.read(QStringLiteral("GetMdAlarm"), {{"channel", 7}}).value, QStringLiteral("MdAlarm.scope.table")).toString(), none);
+        QCOMPARE(device::save(http, *g, {{"scope.table", v}}), QStringList());
+        nvr.spreads = false;
         f = find(page, "scope.area", &g, "vehicle");
         QVERIFY(f);
         QCOMPARE(device::save(http, *g, {{"scope.area", v}}), QStringList());

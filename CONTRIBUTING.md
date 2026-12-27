@@ -107,7 +107,10 @@ The files in `docs/help` are shown in the app and on GitHub. Everything before `
 
 ## Send a change
 
-- ReoStation is under the GPL 3.0 or later. By sending a change, you agree that it's shared under the same license, and that it's yours to share. You keep the copyright to your part.
+Bug reports and ideas are welcome, and usually the biggest help. If you'd like to send code, open an issue first, so we can agree on it before you put work into it.
+
+**Code is only merged after its author has signed a contributor agreement.** You keep the copyright to your part, ReoStation stays available under the GPL 3.0 or later, and HomeLabineer may also offer it under other licenses. There's no agreement to sign yet: it will be written when the first change needs one. Until then, pull requests are read but not merged.
+
 - Start new source files with the two `SPDX` lines the others have.
 - Keep `src/core` free of widgets, and add a test for what you fix.
 - On-screen text is plain American English: short, for home users, and buttons say what happens.

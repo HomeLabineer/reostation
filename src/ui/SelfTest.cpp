@@ -848,6 +848,16 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 const QString kept = http.read(QStringLiteral("GetAiAlarm"), {{"channel", first}, {"ai_type", "people"}}).value.value(u"AiAlarm").toObject().value(u"scope").toObject().value(u"area").toString();
                 check("the recorder has it", kept.startsWith(u'0') && kept.endsWith(u'1') && kept.contains(QStringLiteral("0000011111")));
             }
+            z = draw(QStringLiteral("scope.table"));
+            if (z) {
+                z->canvas()->fill(false);
+                z->accept();
+                waitFor([] { return false; }, 300);
+                check("no motion zone at all is one change", w->settingsPage()->changes() == 1 && save());
+                NvrHttp http(w->endpoint(), {});
+                const auto zone = [&](const char *type) { return http.read(QStringLiteral("GetAiAlarm"), {{"channel", first}, {"ai_type", type}}).value.value(u"AiAlarm").toObject().value(u"scope").toObject().value(u"area").toString(); };
+                check("people and animals keep theirs", zone("people").contains(u'1') && zone("dog_cat").contains(u'1'));
+            }
             z = draw(QStringLiteral("area"));
             check("masks open too", z);
             if (z) {
@@ -1623,7 +1633,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
 
             // Or of cameras chosen here.
             const QSet<int> page{0, 1, 2, 3};
-            check("it follows the screen at first", pick->text().startsWith(QStringLiteral("On screen")) && entry(-4)->isChecked() && !entry(-1)->isChecked() && !entry(3)->isChecked());
+            check("it follows the screen at first", pick->text().startsWith(QStringLiteral("Cameras on")) && entry(-4)->isChecked() && !entry(-1)->isChecked() && !entry(3)->isChecked());
             entry(3)->trigger();
             check("one camera can be chosen", from() == QSet<int>{3} && pick->text().startsWith(w->cameras()[3].name) && !entry(-4)->isChecked());
             entry(0)->trigger();
