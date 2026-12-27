@@ -217,6 +217,8 @@ QString settings(const State &s)
 
 QString log(const State &s) { return scrubber(s).clean(logbook::last(200).join(u'\n')); }
 
+QString before(const State &s) { return s_crashed ? scrubber(s).clean(logbook::before().join(u'\n')) : QString(); }
+
 } // namespace diagnostics
 
 ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDialog(parent), m_state(s)
@@ -295,6 +297,8 @@ void ReportDialog::fill()
     if (m_log->isChecked()) {
         const QString l = diagnostics::log(m_state);
         t += QStringLiteral("\nLog\n") + (l.isEmpty() ? QStringLiteral("nothing went wrong since it was started") : l) + u'\n';
+        if (const QString b = diagnostics::before(m_state); !b.isEmpty())
+            t += QStringLiteral("\nBefore it ended unexpectedly\n") + b + u'\n';
     }
     m_text->setPlainText(t);
 }

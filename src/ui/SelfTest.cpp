@@ -50,6 +50,7 @@
 #include <QImage>
 #include <QLineEdit>
 #include <QPainter>
+#include <QStandardPaths>
 #include <QPlainTextEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -1283,6 +1284,35 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("the license can be read", licence && licence->toPlainText().contains(QStringLiteral("GNU GENERAL PUBLIC LICENSE")) && licence->toPlainText().size() > 30000);
             if (licence)
                 static_cast<QDialog *>(licence->window())->reject();
+            {   // the log, and settings that can't be saved
+                check("there is a log", logbook::path().endsWith(u"/reostation.log"));
+                w->about()->findChild<QPushButton *>(QStringLiteral("viewLog"))->click();
+                QPlainTextEdit *log = nullptr;
+                waitFor([&] {
+                    log = nullptr; // the one with the license may still be going
+                    for (auto *t : w->about()->findChildren<QPlainTextEdit *>())
+                        if (t->isVisible())
+                            log = t;
+                    return log != nullptr;
+                }, 2000);
+                check("it can be read", log && log->toPlainText().contains(QStringLiteral("started: ReoStation")));
+                if (log) {
+                    log->window()->grab().save(dir + QStringLiteral("/updates-log.png"));
+                    static_cast<QDialog *>(log->window())->reject();
+                }
+                const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/reostation");
+                if (!NvrHttp::readOnly) { // only with settings of its own
+                    const auto was = QFile::permissions(folder);
+                    QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner);
+                    Settings::readOnly = false;
+                    Settings::load().save();
+                    Settings::load().save();
+                    Settings::readOnly = true;
+                    QFile::setPermissions(folder, was);
+                    check("unsaved settings are told", waitFor([&] { return w->toastText().startsWith(QStringLiteral("Couldn't save your settings")); }, 2000));
+                    check("and logged, once", logbook::last(20).filter(QStringLiteral("settings: couldn't be saved")).size() == 1 && !logbook::last(20).join(u' ').contains(QStringLiteral("(2 times)")));
+                }
+            }
             check("nobody is asked unasked", asked == 0 && !daily->isChecked());
             w->showAbout();
             const auto ask = [&] {

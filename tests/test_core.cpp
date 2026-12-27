@@ -502,6 +502,40 @@ private slots:
         QCOMPARE(logbook::last(10000).size(), 500);
         logbook::clear();
     }
+
+    void logFile()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("deep/down/reostation.log");
+        const auto text = [](const QString &p) { QFile f(p); return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString(); };
+        logbook::clear();
+        logbook::secret("hunter2");
+        QVERIFY(logbook::open(path, "one") && logbook::path() == path && logbook::before().isEmpty());
+        QCOMPARE(QFile::permissions(path) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther), QFile::Permissions());
+        logbook::add("test", "sign-in with hunter2 failed: https://u:p@h/x?token=abc123&y");
+        QVERIFY(text(path).contains("sign-in with <hidden> failed") && !text(path).contains("hunter2") && !text(path).contains("abc123") && !text(path).contains("u:p@"));
+        for (int i = 0; i < 100; ++i)
+            logbook::add("test", "again");
+        QCOMPARE(text(path).count("again"), 3); // the first, the tenth, the hundredth
+        logbook::add("web", "GetX: refused");
+        logbook::addNew("background", "refused");
+        QCOMPARE(text(path).count("refused"), 1);
+        logbook::close("quit");
+        QVERIFY(text(path).trimmed().endsWith("quit") && logbook::path().isEmpty());
+        logbook::add("test", "after closing"); // goes nowhere
+        QVERIFY(!text(path).contains("after closing"));
+
+        QVERIFY(logbook::open(path, "two", 20'000));
+        QVERIFY(logbook::before().first().endsWith("started: one") && logbook::before().last().endsWith("quit"));
+        for (int i = 0; i < 1000; ++i)
+            logbook::add("test", QString("line %1 ").arg(i) + QString(60, 'x'));
+        QVERIFY(QFileInfo(path).size() <= 20'000 && QFileInfo(path + ".1").size() <= 20'000);
+        QVERIFY(text(path).contains("line 999 ") && !QFile::exists(path + ".2"));
+        logbook::close({});
+        QVERIFY(!logbook::open("/proc/nowhere/reostation.log", "three") && logbook::path().isEmpty());
+        logbook::add("test", "still fine without a file");
+        logbook::clear();
+    }
     void wrongPasswordsAreTriedOnce()
     {
         int tries = 0;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.0 (2026-12-27)
+
+- Errors are now kept in a log file, `~/.local/state/reostation/reostation.log`, so they survive a crash. It holds no passwords and stays under 2 MB. View it from the About page
+- After a crash, the problem report also says what happened before it
+- ReoStation tells you when it can't save your settings
+
 ## 0.27.0 (2026-12-27)
 
 - ReoViewer is now called ReoStation, with a new icon. It does a lot more than view

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Settings.h"
+#include "Report.h"
 
 #include <QRegularExpression>
 #include <QSettings>
@@ -157,6 +158,15 @@ void Settings::save() const
     }
     f.setValue(QStringLiteral("devices/next"), next);
     f.setValue(QStringLiteral("clips/folder"), clipFolder);
+    f.sync();
+    static bool told = false;
+    const bool failed = f.status() != QSettings::NoError;
+    if (failed && !told) {
+        logbook::add(QStringLiteral("settings"), QStringLiteral("couldn't be saved"));
+        if (unsaved)
+            unsaved(f.fileName());
+    }
+    told = failed;
 }
 
 secrets::Attributes Settings::Recorder::keyringEntry() const

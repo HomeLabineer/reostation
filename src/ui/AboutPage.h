@@ -24,7 +24,7 @@ signals:
     void checked();
 
 private:
-    void showText(const QString &title, const QString &file);
+    void showText(const QString &title, const QString &file, bool newest = false);
     QLabel *m_update, *m_daily;
     QPushButton *m_check, *m_get, *m_copy;
     updates::Release m_found;

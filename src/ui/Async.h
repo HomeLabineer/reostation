@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs blocking work off the interface thread and brings the result back.
 #pragma once
+#include "BcSession.h"
+#include "Report.h"
 #include <QCoreApplication>
 #include <QMetaObject>
 #include <QPointer>
@@ -24,6 +26,8 @@ void runAsync(QObject *context, Work work, Done done, Failed failed)
             result->emplace(work());
         } catch (const std::exception &e) {
             error = QString::fromUtf8(e.what());
+            if (!dynamic_cast<const bc::Cancelled *>(&e)) // so no failure goes by without a trace
+                logbook::addNew(QStringLiteral("background"), error);
         }
         // Delivered through the application so a closed window is noticed on its own thread.
         QMetaObject::invokeMethod(app, [=]() mutable {

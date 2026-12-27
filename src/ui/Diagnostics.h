@@ -28,6 +28,7 @@ QString system();                  // this computer; quick
 QString devices(const State &s);   // asks them; blocking, use a worker thread
 QString settings(const State &s);
 QString log(const State &s);       // cleaned
+QString before(const State &s);    // how the last run ended, if it crashed; cleaned
 Scrubber scrubber(const State &s);
 
 // Notes that the program runs, and tells whether it ended by itself the last time.

@@ -52,6 +52,11 @@ The long list. It will move to the docs website later.
 - Check for a new version by hand on the About page, or once a day. The daily check is off until you turn it on in the settings.
 - ReoStation only tells you, with the command that fits how you installed it. It never downloads or installs anything.
 
+## When something goes wrong
+
+- *Report a problem* on the About page writes a report you can read and then paste into an issue. It leaves out names, addresses and passwords.
+- Errors go into `~/.local/state/reostation/reostation.log`, or inside `~/.var/app/io.github.homelabineer.ReoStation` with the Flatpak. The log never holds passwords, but may name cameras and addresses. It stays on your computer and under 2 MB.
+
 ## Known limits
 
 - No connection by Reolink ID (UID). Away from home, connect to your own network in a secure way first, such as a VPN, a tailnet (Tailscale and the like) or a proxy or tunnel that passes on ports 9000, 443 and 554. Don't open the recorder's ports to the internet.
