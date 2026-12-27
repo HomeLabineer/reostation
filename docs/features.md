@@ -52,6 +52,11 @@ The long list. It will move to the docs website later.
 - Check for a new version by hand on the About page, or once a day. The daily check is off until you turn it on in the settings.
 - ReoStation only tells you, with the command that fits how you installed it. It never downloads or installs anything.
 
+## Help
+
+- Press `F1` or click *?* for a panel about the screen you're on. It stays open while you work and follows you to other pages.
+- The Help page has every topic and a search. The same text is in [docs/help](help/README.md).
+
 ## When something goes wrong
 
 - *Report a problem* on the About page writes a report you can read and then paste into an issue. It leaves out names, addresses and passwords.
