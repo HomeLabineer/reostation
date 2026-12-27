@@ -106,6 +106,25 @@ struct EventsPage::Job {
     }
 };
 
+// A menu of check boxes that stays open while they are clicked.
+class Checklist : public QMenu
+{
+public:
+    using QMenu::QMenu;
+
+protected:
+    void mouseReleaseEvent(QMouseEvent *e) override
+    {
+        QAction *a = actionAt(e->position().toPoint());
+        a && a->isCheckable() && a->isEnabled() ? a->trigger() : QMenu::mouseReleaseEvent(e);
+    }
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        QAction *a = activeAction();
+        a && a->isCheckable() && (e->key() == Qt::Key_Space || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) ? a->trigger() : QMenu::keyPressEvent(e);
+    }
+};
+
 EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus);
@@ -144,10 +163,17 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     bar->addWidget(m_dayButton);
     m_later = button(QStringLiteral("next"), tr("Next day"), [this] { setDay(m_day.addDays(1)); });
     bar->addWidget(m_later);
-    m_cameraBox = new QComboBox;
-    m_cameraBox->setAccessibleName(tr("Camera"));
-    connect(m_cameraBox, &QComboBox::activated, this, [this] { setCamera(m_cameraBox->currentData().toInt()); });
-    bar->addWidget(m_cameraBox);
+    m_cameraMenu = new Checklist(this);
+    m_cameraMenu->setObjectName(QStringLiteral("eventCameras"));
+    m_cameraButton = new QToolButton;
+    m_cameraButton->setObjectName(QStringLiteral("eventCamerasButton"));
+    m_cameraButton->setIcon(theme::icon(QStringLiteral("camera")));
+    m_cameraButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_cameraButton->setPopupMode(QToolButton::InstantPopup);
+    m_cameraButton->setMenu(m_cameraMenu);
+    m_cameraButton->setFocusPolicy(Qt::TabFocus);
+    m_cameraButton->setProperty("chip", true);
+    bar->addWidget(m_cameraButton);
     const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")},
                                              {Detection::Visitor, tr("Doorbell")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, lines and zones")}};
     for (const auto &[kind, name] : kinds) {
@@ -330,13 +356,7 @@ void EventsPage::setCameras(const QList<Camera> &cams)
     const QString base = root.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/events") : root;
     m_store.open(base + u'/' + name);
     QThreadPool::globalInstance()->start([base] { EventStore::prune(base, 500'000'000); });
-    m_cameraBox->clear();
-    m_cameraBox->addItem(tr("All cameras"), -1);
-    for (const Camera &c : cams)
-        if (c.online)
-            m_cameraBox->addItem(c.name, c.channel);
-    m_cameraBox->setCurrentIndex(qMax(0, m_cameraBox->findData(m_camera)));
-    m_camera = m_cameraBox->currentData().toInt();
+    fillCameras();
     m_list->setItems({});
     setDay(m_day);
 }
@@ -346,9 +366,8 @@ void EventsPage::setOnline(int channel, bool on)
     for (Camera &c : m_cams)
         if (c.channel == channel) {
             c.online = on;
-            if (on && m_cameraBox->findData(channel) < 0)
-                m_cameraBox->addItem(c.name, channel);
         }
+    fillCameras();
     fill();
     if (on && m_active)
         next();
@@ -392,14 +411,88 @@ void EventsPage::setDay(const QDate &day)
     next();
 }
 
-void EventsPage::setCamera(int channel)
+QSet<int> EventsPage::chosen() const
 {
-    const int at = m_cameraBox->findData(channel);
-    m_cameraBox->setCurrentIndex(qMax(0, at));
-    m_camera = m_cameraBox->currentData().toInt();
+    QSet<int> out;
+    for (const Camera &c : m_cams)
+        if (m_chosen.contains(c.channel))
+            out << c.channel;
+    return out.size() == m_cams.size() ? QSet<int>() : out;
+}
+
+bool EventsPage::shows(int channel) const
+{
+    const auto some = chosen();
+    return some.isEmpty() || some.contains(channel);
+}
+
+void EventsPage::choose(const QSet<int> &channels)
+{
+    m_chosen = channels;
+    fillCameras();
     fill();
-    next(); // its events first, if they are not there yet
+    next(); // their events first, if they are not there yet
     emit cameraChanged();
+}
+
+void EventsPage::toggleCamera(int channel)
+{
+    auto some = chosen().isEmpty() ? QSet<int>() : m_chosen; // with those of a recorder that is off just now
+    if (!some.remove(channel))
+        some << channel;
+    choose(some);
+    emit chosenByHand(chosen().isEmpty() ? QSet<int>() : m_chosen);
+}
+
+void EventsPage::fillCameras()
+{
+    const auto some = chosen();
+    QStringList names;
+    for (const Camera &c : std::as_const(m_cams))
+        if (some.contains(c.channel))
+            names << c.name;
+    const QString what = names.isEmpty() ? tr("All cameras") : names.size() == 1 ? names.first() : tr("%1 cameras").arg(names.size());
+    m_cameraButton->setText(QString(what).replace(u'&', QStringLiteral("&&")) + QStringLiteral("  ▾"));
+    const QString tip = names.size() > 1 ? tr("Events from: %1").arg(names.join(QStringLiteral(", "))) : tr("Choose which cameras to show events from");
+    m_cameraButton->setToolTip(tip);
+    m_cameraButton->setAccessibleName(QStringLiteral("%1. %2").arg(what, tip));
+    // The menu can be open while this runs, so its entries stay unless the cameras are others now.
+    QList<int> now{-1};
+    for (const Camera &c : std::as_const(m_cams))
+        now << c.channel;
+    QList<int> before;
+    for (const QAction *a : m_cameraMenu->actions())
+        if (!a->isSeparator())
+            before << a->data().toInt();
+    if (now != before) {
+        m_cameraMenu->clear();
+        for (int ch : std::as_const(now)) {
+            auto *a = m_cameraMenu->addAction(QString());
+            a->setCheckable(true);
+            a->setData(ch);
+            connect(a, &QAction::triggered, this, [this, ch] {
+                if (ch >= 0) {
+                    toggleCamera(ch);
+                    return;
+                }
+                choose({});
+                emit chosenByHand({});
+            });
+            if (ch < 0)
+                m_cameraMenu->addSeparator();
+        }
+    }
+    for (QAction *a : m_cameraMenu->actions()) {
+        if (a->isSeparator())
+            continue;
+        const int ch = a->data().toInt();
+        a->setChecked(ch < 0 ? some.isEmpty() : some.contains(ch));
+        if (ch < 0)
+            a->setText(tr("All cameras"));
+        for (const Camera &c : std::as_const(m_cams))
+            if (c.channel == ch)
+                a->setText(QString(c.online ? c.name : tr("%1 (offline)").arg(c.name)).replace(u'&', QStringLiteral("&&")));
+    }
 }
 
 int EventsPage::kindMask() const
@@ -414,7 +507,7 @@ int EventsPage::kindMask() const
 bool EventsPage::loaded() const
 {
     for (const Camera &c : m_cams)
-        if (c.online && (m_camera < 0 || m_camera == c.channel) && !m_found.contains(c.channel))
+        if (c.online && shows(c.channel) && !m_found.contains(c.channel))
             return false;
     return true;
 }
@@ -433,7 +526,7 @@ void EventsPage::fill()
     bool special = false;
     int unrecognised = 0, filtered = 0, filteredKinds = 0; // left out by the buttons: plain motion, and all else
     for (const Camera &c : std::as_const(m_cams)) {
-        if (m_camera >= 0 && c.channel != m_camera)
+        if (!shows(c.channel))
             continue;
         for (const Detection &d : m_found.value(c.channel)) {
             special |= (d.kinds & Detection::Special) != 0;
@@ -463,8 +556,10 @@ void EventsPage::fill()
         if (!b->isChecked() && (b->property("kind").toInt() & filteredKinds))
             off << b->text();
     m_count->setText(text.join(QStringLiteral("  ·  ")));
-    const bool blind = m_camera >= 0 && m_able.value(m_camera, 1) == 0;
-    m_list->setEmptyText(!all ? QString() : filtered ? (filtered == 1 ? tr("1 event is hidden by your filters. To see it, turn on: %1") : tr("%n events are hidden by your filters. To see them, turn on: %1", nullptr, filtered)).arg(off.join(QStringLiteral(", "))) : unrecognised && blind ? tr("This camera detects motion but can't identify people, vehicles or animals. Turn on Motion to see these events.") : unrecognised ? tr("The cameras detected motion but couldn't identify what moved. Turn on Motion to see these events.") : tr("No events found for this day."));
+    bool blind = !chosen().isEmpty();
+    for (int ch : chosen())
+        blind &= m_able.value(ch, 1) == 0;
+    m_list->setEmptyText(!all ? QString() : filtered ? (filtered == 1 ? tr("1 event is hidden by your filters. To see it, turn on: %1") : tr("%n events are hidden by your filters. To see them, turn on: %1", nullptr, filtered)).arg(off.join(QStringLiteral(", "))) : unrecognised && blind ? (chosen().size() == 1 ? tr("This camera detects motion but can't identify people, vehicles or animals. Turn on Motion to see these events.") : tr("These cameras detect motion but can't identify people, vehicles or animals. Turn on Motion to see these events.")) : unrecognised ? tr("The cameras detected motion but couldn't identify what moved. Turn on Motion to see these events.") : tr("No events found for this day."));
 }
 
 // Fetching
@@ -490,9 +585,9 @@ void EventsPage::next()
     }
     const qint64 clock = QDateTime::currentMSecsSinceEpoch();
     const auto missing = [&](const Camera &c) { return c.online && !m_found.contains(c.channel); };
-    for (const bool mine : {true, false}) // the camera on screen before the others
+    for (const bool mine : {true, false}) // those on screen before the others
         for (const Camera &c : std::as_const(m_cams))
-            if (missing(c) && (mine ? m_camera < 0 || c.channel == m_camera : true)) {
+            if (missing(c) && (!mine || shows(c.channel))) {
                 findEvents(c);
                 return;
             }

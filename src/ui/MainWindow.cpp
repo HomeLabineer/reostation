@@ -155,6 +155,10 @@ MainWindow::MainWindow()
     connect(m_events, &EventsPage::message, this, [this](const QString &t) { note(t); });
     connect(m_events, &EventsPage::saveRequested, this, &MainWindow::openSave);
     connect(m_events, &EventsPage::cameraChanged, this, &MainWindow::updateList);
+    connect(m_events, &EventsPage::chosenByHand, this, [this](const QSet<int> &some) {
+        m_settings.eventCameras = some;
+        m_settings.save();
+    });
     connect(m_events, &EventsPage::openRequested, this, [this](int ch, const QDateTime &at, const QDateTime &from, const QDateTime &to) {
         showPlayback(ch);
         m_playback->goTo(at);
@@ -167,7 +171,10 @@ MainWindow::MainWindow()
         if (m_pages->currentWidget() == m_playback) {
             m_playback->showCameras({ch});
         } else if (m_pages->currentWidget() == m_events) {
-            m_events->setCamera(m_events->camera() == devices::firstLens(ch) ? -1 : devices::firstLens(ch));
+            const int first = devices::firstLens(ch);
+            m_events->setCamera(m_events->chosen() == QSet<int>{first} ? -1 : first);
+            m_settings.eventCameras = m_events->chosen();
+            m_settings.save();
         } else {
             if (m_pages->currentWidget() != m_live)
                 showLive();
@@ -176,6 +183,10 @@ MainWindow::MainWindow()
         updateList();
     });
     connect(m_list, &CameraList::toggled, this, [this](int ch) {
+        if (m_pages->currentWidget() == m_events) {
+            m_events->toggleCamera(devices::firstLens(ch));
+            return;
+        }
         QList<int> all = m_playback->channels();
         if (!all.contains(ch))
             all << ch;
@@ -496,6 +507,7 @@ MainWindow::MainWindow()
     m_live->setBoxes(m_settings.boxes);
     m_playback->setBoxes(m_settings.boxes);
     m_events->setBoxes(m_settings.boxes);
+    m_events->choose(m_settings.eventCameras);
     updateList();
 }
 
@@ -878,8 +890,8 @@ void MainWindow::updateList()
     m_setupButton->setChecked(page == m_setup);
     m_aboutButton->setChecked(page == m_about);
     m_cutButton->setVisible(m_cut->isOpen() || CutPage::hasSaved()); // new cuts start in Recordings
-    m_list->setPicking(page == m_playback);
-    m_list->setSelected(page == m_events ? (m_events->camera() >= 0 ? QList<int>{m_events->camera()} : QList<int>()) : page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
+    m_list->setPicking(page == m_playback ? CameraList::Pick::Split : page == m_events ? CameraList::Pick::Events : CameraList::Pick::None);
+    m_list->setSelected(page == m_events ? m_events->chosen().values() : page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
 }
 
 QString MainWindow::cameraName(int channel) const

@@ -615,6 +615,36 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             for (const auto &i : list->items())
                 only &= i.channel == one;
             check("one camera only", only);
+            // Several cameras at once, from the menu and from the sidebar.
+            ev->setCamera(-1);
+            const auto from = [&] {
+                QSet<int> out;
+                for (const auto &i : list->items())
+                    out << i.channel;
+                return out;
+            };
+            auto *menu = ev->findChild<QMenu *>(QStringLiteral("eventCameras"));
+            auto *button = ev->findChild<QToolButton *>(QStringLiteral("eventCamerasButton"));
+            QTimer::singleShot(0, button, [button] { button->showMenu(); });
+            const bool opens = waitFor([&] { return menu->isVisible(); }, 2000); // a hidden desktop may not allow it
+            for (int ch : {0, 1})
+                for (QAction *a : menu->actions())
+                    if (!a->isSeparator() && a->data().toInt() == ch)
+                        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(a).center());
+            std::printf("      the menu %s\n", opens ? "is open" : "can't be opened on this desktop");
+            check("a checklist stays open for more than one", menu->isVisible() == opens && ev->chosen() == QSet<int>{0, 1});
+            menu->grab().save(dir + QStringLiteral("/events-cameras.png"));
+            menu->close();
+            check("and shows only their events", from() == QSet<int>{0, 1} && button->text().startsWith(u'2'));
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("events-two-cameras"));
+            w->cameraList()->toggle(1);
+            check("the sidebar takes one out", ev->chosen() == QSet<int>{0} && from() == QSet<int>{0});
+            w->cameraList()->toggle(0);
+            check("without any it is all of them", ev->chosen().isEmpty() && from().size() == 4);
+            for (int ch : {0, 1, 2, 3})
+                w->cameraList()->toggle(ch);
+            check("and so it is with every one", ev->chosen().isEmpty() && button->text().startsWith(EventsPage::tr("All cameras")));
             // An empty list has to say that the buttons are why.
             ev->setCamera(3); // only an animal there
             QList<QToolButton *> kinds;

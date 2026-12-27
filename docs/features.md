@@ -22,6 +22,7 @@ The long list. It will move to the docs website later.
 - A timeline for each day with the recorder's own detections, at 0.25x to 16x speed.
 - Several cameras side by side, in sync, with sound from all of them or only some.
 - Boxes around people, vehicles and animals, for a single camera in Clear.
+- Events from all cameras or only the ones you pick; the choice is remembered.
 - Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reoviewer/events`, 500 MB at most.
 - Clips are always saved in Clear, exactly as recorded, with optional notes.
 - Cuts of up to 30 minutes: split, remove parts, zoom, switch cameras or show them side by side. Save each camera's original parts, or one finished video. Your last cut is kept.

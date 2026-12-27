@@ -73,6 +73,7 @@ Settings Settings::load()
         return out;
     };
     s.noLight = numbers(QStringLiteral("buttons/noLight"));
+    s.eventCameras = numbers(QStringLiteral("events/cameras"));
     s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
     for (const QString &k : f.childGroups())
         if (bool ok = false; k.startsWith(u"camera"))
@@ -128,6 +129,7 @@ void Settings::save() const
         return out.join(u' ');
     };
     f.setValue(QStringLiteral("buttons/noLight"), text(noLight));
+    f.setValue(QStringLiteral("events/cameras"), text(eventCameras));
     f.setValue(QStringLiteral("buttons/noSiren"), text(noSiren));
     for (auto i = direct.cbegin(); i != direct.cend(); ++i) {
         f.setValue(QStringLiteral("camera%1/host").arg(i.key()), i->host);

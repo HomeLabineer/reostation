@@ -1,5 +1,5 @@
-// The cameras in the side bar. While looking at recordings each one also has a button
-// that adds it to the split screen or takes it out again.
+// The cameras in the side bar. While looking at recordings or events each one also has a button
+// that adds it to those on screen or takes it out again.
 #pragma once
 #include "NvrHttp.h"
 #include <QWidget>
@@ -14,7 +14,8 @@ class CameraList : public QWidget
 public:
     explicit CameraList(QWidget *parent = nullptr);
     void setCameras(const QList<Camera> &cams); // with the recorders' names between them, if there are several
-    void setPicking(bool on);
+    enum class Pick { None, Split, Events }; // what a camera's button adds it to
+    void setPicking(Pick what);
     void setSelected(const QList<int> &channels);
     void toggle(int channel) { emit toggled(channel); }
 
@@ -35,5 +36,5 @@ private:
     QList<Row> m_rows;
     QList<QWidget *> m_heads;
     QList<int> m_selected;
-    bool m_picking = false;
+    Pick m_picking = Pick::None;
 };

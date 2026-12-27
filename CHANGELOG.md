@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.0 (2026-12-27)
+
+- Events: choose any number of cameras from a checklist, or with the buttons in the sidebar. ReoViewer remembers your choice
+
 ## 0.23.1 (2026-12-27)
 
 - Events: an empty list now says which filters are hiding events

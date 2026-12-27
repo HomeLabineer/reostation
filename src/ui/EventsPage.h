@@ -3,6 +3,7 @@
 #include "EventList.h"
 #include "EventStore.h"
 #include <QDate>
+#include <QSet>
 #include <QWidget>
 #include <memory>
 
@@ -11,6 +12,7 @@ class MpvWidget;
 class QCalendarWidget;
 class QComboBox;
 class QLabel;
+class QMenu;
 class QPushButton;
 class QTimer;
 class QToolButton;
@@ -30,8 +32,10 @@ public:
     void leave(); // and hidden: nothing is fetched or played
     void setDay(const QDate &day);
     QDate day() const { return m_day; }
-    void setCamera(int channel); // -1 for all
-    int camera() const { return m_camera; }
+    void choose(const QSet<int> &channels); // whose events to show; empty for all
+    void setCamera(int channel) { choose(channel < 0 ? QSet<int>() : QSet<int>{channel}); }
+    void toggleCamera(int channel); // one more, or one less
+    QSet<int> chosen() const; // of those that are there; empty for all
     void setRecognises(const QHash<int, int> &able); // what each camera can, as far as that is known
     void setBoxes(bool on) { m_boxes = on; }
     void play(int index, int offset); // tenths of a second from the start of the event
@@ -47,6 +51,7 @@ signals:
     void openRequested(int channel, const QDateTime &at, const QDateTime &from, const QDateTime &to);
     void saveRequested(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void cameraChanged();
+    void chosenByHand(const QSet<int> &channels); // to remember
     void message(const QString &text);
 
 protected:
@@ -61,13 +66,15 @@ private:
     void cancel();
     void fill();
     int kindMask() const;
+    bool shows(int channel) const;
+    void fillCameras();
     void shape();
     void showPlayer();
     void stopPlayer();
 
     QList<Camera> m_cams;
     QDate m_day;
-    int m_camera = -1;
+    QSet<int> m_chosen; // may name cameras that aren't there right now
     QHash<int, QList<Detection>> m_found; // of the day, by camera
     QHash<int, qint64> m_foundAt;
     QHash<int, int> m_able;
@@ -85,7 +92,9 @@ private:
     EventBar *m_bar;
     QCalendarWidget *m_calendar;
     QToolButton *m_dayButton, *m_later, *m_play, *m_sound;
-    QComboBox *m_cameraBox, *m_step;
+    QToolButton *m_cameraButton;
+    QMenu *m_cameraMenu;
+    QComboBox *m_step;
     QList<QToolButton *> m_kinds;
     QLabel *m_count, *m_clock, *m_title, *m_about;
     QWidget *m_side, *m_controls;

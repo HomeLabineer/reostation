@@ -42,6 +42,7 @@ struct Settings {
         QString host, user;
     };
     QHash<int, Way> direct; // cameras on a recorder that were asked something by their own address; see MainWindow::restartCamera
+    QSet<int> eventCameras; // shown on the events page; empty for all
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
     static Settings load();
