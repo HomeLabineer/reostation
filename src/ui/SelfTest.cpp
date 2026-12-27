@@ -665,6 +665,21 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             w->playback()->goTo(t);
             check("jumps to another time", waitFor([&] { const auto d = t.msecsTo(w->playback()->now()); return d > 300 && d < 9000; }, 10000));
         }
+        {   // Which cameras, from the button below the picture.
+            auto *button = pb->findChild<QToolButton *>(QStringLiteral("recordingCamerasButton"));
+            auto *menu = pb->findChild<QMenu *>(QStringLiteral("recordingCameras"));
+            check("the button names the camera", button->isVisible() && button->text().startsWith(w->cameras()[3].name.left(8)));
+            const auto pick = [&](int what) {
+                for (QAction *a : menu->actions())
+                    if (!a->isSeparator() && a->data().toInt() == what)
+                        a->trigger();
+            };
+            const QDateTime moment = pb->now();
+            pick(first);
+            check("another camera joins at the same moment", waitFor([&] { return pb->playing() == 2 && qAbs(moment.secsTo(pb->now())) < 15; }, 12000) && button->text().startsWith(u'2'));
+            pick(first);
+            check("and leaves again", waitFor([&] { return pb->playing() == 1 && qAbs(moment.secsTo(pb->now())) < 30; }, 12000) && pb->channels() == QList<int>{ch});
+        }
 
         }
         if (wants("events")) {
@@ -2086,6 +2101,122 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             }
             check("and it has three cameras now", waitFor([&] { return chosen->text().startsWith(front); }, 1000) && ev->chosen() == QSet<int>{0, 1, 2});
 
+            {   // The Recordings page has them, too, in step with the sidebar.
+                auto *list = pb->findChild<QMenu *>(QStringLiteral("recordingCameras"));
+                auto *which = pb->findChild<QToolButton *>(QStringLiteral("recordingCamerasButton"));
+                const auto on = [&] { // in the sidebar
+                    int n = 0;
+                    for (auto *b : w->cameraList()->findChildren<QPushButton *>())
+                        n += b->isChecked();
+                    return n;
+                };
+                const auto name = [&](int i) { return w->cameras()[i].name; };
+                w->showPlayback(3);
+                pb->setBoxes(false);
+                pb->goTo(when);
+                waitFor([&] { return pb->playing() == 1 && pb->now(3).isValid(); }, 10000);
+                check("recordings start with one camera", which->text().startsWith(name(3)) && entry(list, name(3))->isChecked() && !entry(list, front)->isChecked());
+                entry(list, name(3))->trigger();
+                check("the last one stays", pb->channels() == QList<int>{3} && entry(list, name(3))->isChecked() && pb->now(3).isValid());
+                const auto together = [&](int n) { return waitFor([&] { return pb->playing() == n && qAbs(when.secsTo(pb->now())) < 45; }, 15000); };
+                entry(list, front)->trigger();
+                check("a group plays at the same moment", pb->channels() == QList<int>{0, 1, 2} && together(3));
+                check("the button and the sidebar say so", which->text().startsWith(front) && entry(list, front)->isChecked() && on() == 3);
+                waitFor([] { return false; }, 1000);
+                shot(QStringLiteral("groups-recordings"));
+                entry(list, front)->trigger();
+                check("picked again it just plays on", pb->playing() == 3 && pb->now(0).isValid() && entry(list, front)->isChecked());
+                pb->enlarge(1);
+                entry(list, front)->trigger();
+                check("and comes back from a large camera", pb->enlarged() == -1 && together(3));
+                w->cameraList()->toggle(3);
+                check("the sidebar's button adds one", pb->channels().size() == 4 && which->text().startsWith(everyone) && entry(list, everyone)->isChecked() && entry(list, name(0))->isChecked() && !entry(list, save)->isEnabled());
+                entry(list, name(0))->trigger();
+                check("the menu takes one out", pb->channels() == QList<int>{1, 2, 3} && which->text().startsWith(u'3') && on() == 3);
+                QTest::keyClick(pb, Qt::Key_Space);
+                entry(list, name(1))->trigger();
+                check("a paused page stays paused", waitFor([&] { return pb->playing() == 2; }, 15000) && pb->video()->isPaused() && on() == 2);
+                QTest::keyClick(pb, Qt::Key_Space);
+                entry(list, save)->trigger();
+                if (QDialog *d = dialog(QStringLiteral("groupDialog"))) {
+                    check("the name of the last group is suggested", d->findChild<QLineEdit *>()->text() == front);
+                    d->findChild<QLineEdit *>()->setText(QStringLiteral("Back"));
+                    press(d, QDialogButtonBox::Save);
+                }
+                check("the cameras on screen become a group everywhere", waitFor([&] { return which->text().startsWith(QStringLiteral("Back")); }, 1000) && entry(cameras, QStringLiteral("Back")) && entry(button->menu(), QStringLiteral("Back")));
+                pb->goTo(when); // there isn't much left of the recording
+                entry(list, everyone)->trigger();
+                check("all cameras at once", pb->channels().size() == 4 && on() == 4 && together(4));
+                // A recorder that has no place left for one of them.
+                order(QStringLiteral("full 3"));
+                pb->setCameras(w->cameras()); // it doesn't know yet what was recorded
+                pb->showCameras({0});
+                pb->goTo(when);
+                entry(list, front)->trigger();
+                const auto full = [&] { const auto all = pb->channels(); return std::count_if(all.begin(), all.end(), [&](int ch) { return pb->video(ch)->message().startsWith(QStringLiteral("Too many")); }); };
+                check("what doesn't fit says so", waitFor([&] { return pb->playing() == 2 && full() == 1; }, 20000));
+                std::printf("      message: %s\n", qPrintable(w->toastText()));
+                check("on its picture only", !w->toastText().contains(QStringLiteral("refused")));
+                waitFor([] { return false; }, 500);
+                shot(QStringLiteral("groups-recordings-full"));
+                for (int ch : pb->channels())
+                    if (pb->video(ch)->message().startsWith(QStringLiteral("Too many"))) {
+                        w->cameraList()->toggle(ch);
+                        break;
+                    }
+                check("with fewer all play", waitFor([&] { return pb->playing() == 2 && full() == 0 && pb->channels().size() == 2; }, 15000));
+                order(QStringLiteral("full"));
+                // A group with a camera of a recorder that is away keeps it.
+                const auto known = pb->findChild<CameraPick *>(QStringLiteral("recordingCamerasButton"));
+                const QList<CameraGroup> some{{1, front, {0, 1, 2}}, {2, QStringLiteral("Both"), {0, devices::base(5)}}, {3, QStringLiteral("Cabin"), {devices::base(5)}}};
+                pb->setGroups(some);
+                entry(list, QStringLiteral("Both"))->trigger();
+                check("of a group what is there", pb->channels() == QList<int>{0} && which->text().startsWith(QStringLiteral("Both")) && !entry(list, QStringLiteral("Cabin"))->isEnabled());
+                w->cameraList()->toggle(1);
+                QSet<int> kept;
+                const auto listen = QObject::connect(known, &CameraPick::groupWanted, w, [&](const QSet<int> &c) { kept = c; });
+                entry(list, save)->trigger();
+                QObject::disconnect(listen);
+                if (QDialog *d = dialog(QStringLiteral("groupDialog")))
+                    press(d, QDialogButtonBox::Cancel);
+                check("and the rest isn't lost", kept == QSet<int>{0, 1, devices::base(5)});
+                emit w->cameraList()->clicked(2);
+                check("a click on a name begins anew", pb->channels() == QList<int>{2} && which->text().startsWith(name(2)));
+                w->showLive();
+                w->showPlayback(-1);
+                check("and is still there on coming back", pb->channels() == QList<int>{2} && which->text().startsWith(name(2)));
+                // Taking the second group away leaves the page as it is.
+                pb->setGroups({some[0]});
+                entry(list, front)->trigger();
+                for (const auto &[t, mode] : {std::pair("dark", theme::Mode::Dark), {"light", theme::Mode::Light}}) {
+                    theme::setMode(mode);
+                    pb->goTo(when);
+                    together(3);
+                    for (const QSize size : {QSize(1010, 700), QSize(1440, 880)}) {
+                        w->resize(size);
+                        waitFor([] { return false; }, 900);
+                        shot(QStringLiteral("groups-recordings-%1-%2").arg(QLatin1StringView(t)).arg(size.width()));
+                        QTimer::singleShot(0, which, [which] { which->showMenu(); });
+                        waitFor([&] { return list->isVisible(); }, 1000);
+                        list->grab().save(dir + QStringLiteral("/groups-recordings-menu-%1.png").arg(QLatin1StringView(t)));
+                        list->close();
+                    }
+                }
+                theme::setMode(theme::Mode::Dark);
+                // The rest of this test knows one group only.
+                entry(list, change)->trigger();
+                if (QDialog *d = dialog(QStringLiteral("groupsDialog"))) {
+                    d->grab().save(dir + QStringLiteral("/groups-edit-two.png"));
+                    QToolButton *last = nullptr;
+                    for (auto *b : d->findChildren<QToolButton *>())
+                        if (b->property("group").isValid())
+                            last = b;
+                    last->click();
+                    press(d, QDialogButtonBox::Save);
+                }
+                check("groups are edited from here, too", !entry(list, QStringLiteral("Back")) && !entry(cameras, QStringLiteral("Back")) && which->text().startsWith(front));
+            }
+
             w->showLive();
             waitFor([&] { return live->playing() == online; }, 12000);
             check("the live view offers it", !button->isHidden() && button->text().startsWith(everyone) && live->shown() == online);
@@ -2640,6 +2771,11 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             w->showPlayback(lens);
             pb->goTo(when);
             check("recordings of the second lens play", waitFor([&] { return pb->hasPicture(); }, 12000));
+            pb->setGroups({{1, QStringLiteral("Yard"), {cam}}});
+            for (QAction *a : pb->findChild<QMenu *>(QStringLiteral("recordingCameras"))->actions())
+                if (a->text() == u"Yard")
+                    a->trigger();
+            check("in a group a camera brings its second lens", pb->channels() == QList<int>{cam, lens} && waitFor([&] { return pb->playing() == 2; }, 12000));
             w->showLive();
         }
         if (part == u"look") { // the layout list and the sidebar handle, light and dark

@@ -183,6 +183,8 @@ MainWindow::MainWindow()
     });
     connect(m_events, &EventsPage::groupWanted, this, &MainWindow::saveGroup);
     connect(m_events, &EventsPage::groupsWanted, this, &MainWindow::editGroups);
+    connect(m_playback, &PlaybackView::groupWanted, this, &MainWindow::saveGroup);
+    connect(m_playback, &PlaybackView::groupsWanted, this, &MainWindow::editGroups);
     connect(m_live, &LiveView::groupsWanted, this, &MainWindow::editGroups);
     connect(m_events, &EventsPage::openRequested, this, [this](int ch, const QDateTime &at, const QDateTime &from, const QDateTime &to) {
         showPlayback(ch);
@@ -212,15 +214,7 @@ MainWindow::MainWindow()
             m_events->toggleCamera(devices::firstLens(ch));
             return;
         }
-        QList<int> all = m_playback->channels();
-        if (!all.contains(ch))
-            all << ch;
-        else if (all.size() > 1)
-            all.removeAll(ch);
-        else
-            return;
-        m_playback->showCameras(all);
-        updateList();
+        m_playback->toggleCamera(ch);
     });
     connect(m_live, &LiveView::maximisedChanged, this, &MainWindow::updateList);
     auto *scroll = new QScrollArea;
@@ -2589,6 +2583,7 @@ void MainWindow::setGroups(const QList<CameraGroup> &all)
 {
     m_settings.groups = all;
     m_live->setGroups(all);
+    m_playback->setGroups(all);
     m_events->setGroups(all);
     m_recent->setGroups(all);
 }
@@ -2604,7 +2599,7 @@ void MainWindow::saveGroup(const QSet<int> &cameras, const QString &name)
         groups::put(all, name, cameras);
         setGroups(all);
         m_settings.save();
-        note(tr("Saved the group “%1”. You can pick it on the Live page, too").arg(name));
+        note(tr("Saved the group “%1”. You can pick it on the other pages, too").arg(name));
     });
 }
 

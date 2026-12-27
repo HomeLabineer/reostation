@@ -2,6 +2,16 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.38.0 (2026-12-27)
+
+### Added
+
+- Camera groups on the Recordings page: pick cameras or a group below the picture, or save what's on screen as a group
+
+### Fixed
+
+- If the recorder can't play that many recordings at once, the cameras that don't fit say so. Before, they could wrongly say that there's no recording
+
 ## 0.37.0 (2026-12-27)
 
 ### Added

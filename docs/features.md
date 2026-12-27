@@ -22,10 +22,10 @@ The long list. It will move to the docs website later.
 ## Recordings, events and clips
 
 - A timeline for each day with the recorder's own detections, at 0.25x to 16x speed.
-- Several cameras side by side, in sync, with sound from all of them or only some.
+- Several cameras side by side, in sync, with sound from all of them or only some. How many play at once depends on the recorder; those that don't fit say so.
 - Boxes around people, vehicles and animals, for a single camera in Clear.
 - Events from all cameras or only the ones you pick; the choice is remembered.
-- Camera groups, such as "Front of house": save the cameras you picked on the Events page, then show only them there or in live view with one click. A group can have cameras of several recorders.
+- Camera groups, such as "Front of house": save the cameras you picked on the Events or Recordings page, then show only them there or in live view with one click. A group can have cameras of several recorders.
 - Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reostation/events`, 500 MB at most.
 - Clips are always saved in Clear, exactly as recorded, with optional notes.
 - Cuts of up to 30 minutes: split, remove parts, zoom, switch cameras or show them side by side. Save each camera's original parts, or one finished video. Your last cut is kept.

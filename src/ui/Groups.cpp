@@ -159,7 +159,7 @@ void edit(QWidget *parent, const QList<CameraGroup> &all, const QList<Camera> &c
             look();
         });
     }
-    box->addWidget(muted(QObject::tr("To change a group's cameras, select it on the Events page, check others, and save it under the same name.")));
+    box->addWidget(muted(QObject::tr("To change a group's cameras, select it on the Events or Recordings page, check others, and save it under the same name.")));
     box->addStretch();
     box->addWidget(b);
     QObject::connect(b, &QDialogButtonBox::rejected, d, &QDialog::reject);

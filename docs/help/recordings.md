@@ -7,7 +7,7 @@ Look back at any day, with one camera or several side by side.
 1. Pick a day in the calendar. Days with recordings have a dot.
 2. Click a time on the timeline, or a detection in the list, to play from there.
 3. Scroll on the timeline to zoom in, and drag it to move.
-4. Click the **+** next to another camera in the sidebar to watch both in sync.
+4. Click the **+** next to another camera in the sidebar to watch both in sync. Or choose cameras and groups with the button below the picture.
 5. Hold `Shift` and drag on the timeline to select a part, then click **Save clip** or **Cut**.
 
 ## Good to know
@@ -29,6 +29,13 @@ Look back at any day, with one camera or several side by side.
 <!-- more -->
 
 ![Three cameras playing side by side, with the timeline below](../images/light-theme.webp)
+
+## Which cameras
+
+The button below the picture says which cameras are on screen. Click it to add or remove cameras, or to show one of your groups or all cameras. The day and time stay the same, and the sidebar shows the same choice.
+
+- **Always the same cameras?** Show them, then choose **Save as group…** in that menu. Groups work on the Live and Events pages, too. **Edit groups…** renames or deletes them.
+- **Too many at once for the recorder?** Recorders can only play a limited number of recordings at a time, and other apps count, too. Cameras that don't fit say so, while the others keep playing. Show fewer, or double-click one to see it alone.
 
 ## Colors on the timeline
 

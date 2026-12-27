@@ -63,7 +63,7 @@ You can turn these buttons off, or have them ask for your PIN, in [ReoStation se
 
 ## Show only some cameras
 
-Once you've saved a group on the [Events](events.md) page, such as "Front of house", a button next to the layout list shows only its cameras. **Edit groups…** in the same menu renames or deletes them.
+Once you've saved a group on the [Events](events.md) or [Recordings](recordings.md) page, such as "Front of house", a button next to the layout list shows only its cameras. **Edit groups…** in the same menu renames or deletes them.
 
 ## Go back by itself
 

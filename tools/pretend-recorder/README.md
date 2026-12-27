@@ -34,4 +34,4 @@ only accepts for `127.0.0.1`. A real password belongs in the keyring.
 
 Live video carries the camera's name and the current date and time, written into the picture as real cameras do it (`Stamp`). Name and labels in the camera's settings turns them off or moves them; recordings keep what they were made with.
 
-It can also have trouble. Type `offline 2` and `online 2` for the second camera, `zone 2` for someone crossing a line there, `password WORD` to change the password and throw everyone out, and `count` for searches left open and wrong sign-ins.
+It can also have trouble. Type `offline 2` and `online 2` for the second camera, `zone 2` for someone crossing a line there, `password WORD` to change the password and throw everyone out, `full 2` when it plays too much already for a recording of the second camera (`full` ends that), and `count` for searches left open and wrong sign-ins.

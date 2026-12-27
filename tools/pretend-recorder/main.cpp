@@ -78,6 +78,7 @@ public:
     } viewers, rtsp; // connections
     QSet<QString> broken; // ways that show no live video: native, rtsp
     QSet<int> offline;
+    QSet<int> full; // no place left to play recordings of these cameras
     QString password = QStringLiteral("demo");
     std::function<bool(const QString &line)> order; // what can be typed, also as a web command
     std::function<void()> openWeb;
@@ -365,6 +366,8 @@ private:
             while (p->part < all.size() && all[p->part].start.addMSecs(qint64(all[p->part].take.frames) * 1000 / m.fps) <= from)
                 ++p->part;
             if (p->part == all.size() || all[p->part].start > p->end)
+                return reply(cmd, id, 400, {});
+            if (m_stage.full.contains(ch))
                 return reply(cmd, id, 400, {});
             p->frame = int(qMax<qint64>(0, all[p->part].start.secsTo(from)) * m.fps) / Footage::kGroup * Footage::kGroup;
         }
@@ -1136,6 +1139,8 @@ int main(int argc, char **argv)
                 stage.ring();
             else if (what == u"offline") // a camera, counted from 1
                 stage.offline << rest.toInt() - 1;
+            else if (what == u"full") // as if others took up its places; without a number it has some again
+                rest.isEmpty() ? stage.full.clear() : void(stage.full << rest.toInt() - 1);
             else if (what == u"hub")
                 stage.hub = rest != u"off";
             else if (what == u"online")
