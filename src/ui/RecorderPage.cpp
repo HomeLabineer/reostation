@@ -6,86 +6,36 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QLocale>
-#include <QMutex>
 #include <QProgressBar>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QVBoxLayout>
-#include <QWaitCondition>
-#include <thread>
-
-struct RecorderMonitor::Job {
-    QMutex mutex;
-    QWaitCondition wake;
-    bool stopped = false;
-    bc::Session *session = nullptr;
-    std::thread thread;
-};
 
 void RecorderMonitor::start(const bc::Endpoint &ep)
 {
-    stop();
-    auto job = std::make_shared<Job>();
-    m_job = job;
-    QPointer<RecorderMonitor> self(this);
-    job->thread = std::thread([job = job.get(), ep, self] {
-        const auto rest = [job](int ms) { // false once stopped
-            QMutexLocker lock(&job->mutex);
-            if (!job->stopped)
-                job->wake.wait(&job->mutex, QDeadlineTimer(ms));
-            return !job->stopped;
-        };
+    m_job.start(QStringLiteral("load %1:%2").arg(ep.host).arg(ep.port), [this, ep](LongJob::Run &run) {
         static const QRegularExpression cpu(QStringLiteral("<cpuUseRate>(\\d+)<")), net(QStringLiteral("<netDataRate>(\\d+)<"));
         do {
             try {
-                bc::Session s(ep);
-                struct Register {
-                    Job *job;
-                    Register(Job *j, bc::Session *s) : job(j)
-                    {
-                        QMutexLocker lock(&j->mutex);
-                        if (j->stopped)
-                            throw bc::Cancelled();
-                        j->session = s;
-                    }
-                    ~Register() { QMutexLocker lock(&job->mutex); job->session = nullptr; }
-                } reg(job, &s);
-                s.login();
-                do {
-                    const QString x = QString::fromUtf8(s.request(122, -1, {}));
-                    RecorderLoad l;
-                    if (const auto m = cpu.match(x); m.hasMatch())
-                        l.cpu = m.captured(1).toInt();
-                    if (const auto m = net.match(x); m.hasMatch())
-                        l.networkMb = m.captured(1).toDouble() / 1e6;
-                    QMetaObject::invokeMethod(QCoreApplication::instance(), [self, l] {
-                        if (self)
-                            emit self->updated(l);
-                    }, Qt::QueuedConnection);
-                } while (rest(4000));
+                run.with(ep, [&](bc::Session &s) {
+                    do {
+                        const QString x = QString::fromUtf8(s.request(122, -1, {}));
+                        RecorderLoad l;
+                        if (const auto m = cpu.match(x); m.hasMatch())
+                            l.cpu = m.captured(1).toInt();
+                        if (const auto m = net.match(x); m.hasMatch())
+                            l.networkMb = m.captured(1).toDouble() / 1e6;
+                        run.tell([this, l] { emit updated(l); });
+                    } while (run.rest(4000));
+                });
             } catch (const bc::Rejected &) {
                 return;
             } catch (const bc::Refused &) { // it doesn't share this, and won't tomorrow
                 return;
             } catch (const std::exception &) { // busy, restarting or too old to say; try again later
             }
-        } while (rest(30000));
+        } while (run.rest(30000));
     });
-}
-
-void RecorderMonitor::stop()
-{
-    if (!m_job)
-        return;
-    {
-        QMutexLocker lock(&m_job->mutex);
-        m_job->stopped = true;
-        if (m_job->session)
-            m_job->session->cancel();
-        m_job->wake.wakeAll();
-    }
-    m_job->thread.join();
-    m_job.reset();
 }
 
 RecorderCard::RecorderCard(int number, bool small, QWidget *parent) : QPushButton(parent), m_number(number)
@@ -169,6 +119,17 @@ static void clear(QLayout *l)
             clear(inner);
         delete i;
     }
+}
+
+QString clockText(qint64 ahead)
+{
+    const qint64 off = qAbs(ahead);
+    const auto round = [off](int unit) { return QString::number((off + unit / 2) / unit); };
+    const QString much = off < 120 ? RecorderPage::tr("%1 seconds").arg(off)
+        : off >= 3500 && off <= 3700 ? RecorderPage::tr("about an hour") // summer time, most likely
+        : off < 7000 ? RecorderPage::tr("about %1 minutes").arg(round(60))
+        : off < 48 * 3600 ? RecorderPage::tr("about %1 hours").arg(round(3600)) : RecorderPage::tr("about %1 days").arg(round(86400));
+    return ahead > 0 ? RecorderPage::tr("%1 ahead of this computer").arg(much) : RecorderPage::tr("%1 behind this computer").arg(much);
 }
 
 static QString sizeText(double gb)
@@ -282,13 +243,11 @@ void RecorderPage::refresh(bool all)
             emit message(e);
     };
     runAsync(this, [=] {
-        const RecorderInfo r = NvrHttp(ep, cert).recorder();
-        return std::pair(r, QDateTime::currentDateTime());
-    }, [=, this](const std::pair<RecorderInfo, QDateTime> &r) {
+        return NvrHttp(ep, cert).recorder();
+    }, [=, this](const RecorderInfo &r) {
         if (request != m_request)
             return;
-        m_info = r.first;
-        m_clockOff = r.second.secsTo(m_info.clock);
+        m_info = r;
         m_loaded = true;
         fill();
         emit infoChanged();
@@ -379,8 +338,9 @@ void RecorderPage::fill()
     add(tr("Firmware"), m_info.firmware);
     add(tr("Hardware"), m_info.hardware);
     add(tr("Address"), m_ep.host); // or a name
-    const qint64 off = qAbs(m_clockOff);
-    add(tr("Clock"), off <= 2 ? tr("Correct") : m_clockOff > 0 ? tr("%1 s ahead of this computer").arg(off) : tr("%1 s behind this computer").arg(off));
+    QString clock = qAbs(m_info.ahead) <= 2 ? tr("Correct") : clockText(m_info.ahead);
+    clock[0] = clock[0].toUpper();
+    add(tr("Clock"), clock);
     int online = 0;
     for (const Camera &c : m_cams)
         online += c.online;

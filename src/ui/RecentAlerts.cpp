@@ -1,0 +1,513 @@
+// SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "RecentAlerts.h"
+#include "AlertList.h"
+#include "Async.h"
+#include "Devices.h"
+#include "EventWork.h"
+#include "Theme.h"
+#include "Timeline.h"
+
+#include <QGridLayout>
+#include <QLabel>
+#include <QTimer>
+#include <QToolButton>
+#include <atomic>
+
+namespace recent {
+
+static constexpr int kAhead = 300; // seconds that a recorder's clock may be ahead of ours
+
+bool shown(int kinds, int buttons)
+{
+    int what = kinds & (Detection::Person | Detection::Vehicle | Detection::Animal);
+    if (kinds & Detection::Visitor)
+        what |= Detection::Person;
+    if (!what && (kinds & Detection::Special))
+        return buttons != 0;
+    return (what ? what : int(Detection::Motion)) & buttons;
+}
+
+QString when(const QDateTime &at, const QDateTime &now)
+{
+    const qint64 s = at.secsTo(now);
+    if (s < 60) // also if the recorder's clock is a little ahead
+        return RecentAlerts::tr("Just now");
+    if (s < 3600)
+        return RecentAlerts::tr("%1 min ago").arg(s / 60);
+    const QString time = at.toString(QStringLiteral("HH:mm"));
+    if (at.date() == now.date())
+        return time;
+    return at.date() == now.date().addDays(-1) ? RecentAlerts::tr("Yesterday %1").arg(time) : at.toString(QStringLiteral("ddd HH:mm"));
+}
+
+QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams, int buttons, const QDateTime &now, int most)
+{
+    QList<EventList::Item> out;
+    // Day by day, so a busy week needn't be sorted. One that went on past midnight is in both days.
+    for (int back = 0; back < Days && out.size() < most; ++back) {
+        const QDate day = now.date().addDays(-back);
+        QList<EventList::Item> some;
+        for (const Camera &c : cams) {
+            const auto *f = store.found(c.channel, day);
+            if (!f)
+                continue;
+            for (const Detection &d : f->all) {
+                if (d.start.date() != day || d.start > now.addSecs(kAhead) || !shown(d.kinds, buttons))
+                    continue;
+                const auto same = std::find_if(some.begin(), some.end(), [&](const auto &x) { return x.channel == c.channel && x.what.start == d.start; });
+                if (same == some.end())
+                    some << EventList::Item{d, c.channel, c.name};
+                else if (d.end > same->what.end)
+                    same->what = d;
+            }
+        }
+        std::stable_sort(some.begin(), some.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; });
+        out += some.mid(0, most - out.size());
+    }
+    return out;
+}
+
+bool stale(const EventStore::Found *known, const QDate &day, const QDateTime &now)
+{
+    if (!known)
+        return true;
+    const qint64 age = known->until.secsTo(now);
+    if (age < 0) // the clock was set back
+        return true;
+    return day == now.date() ? age >= 120 : !known->whole(day) && age >= 60;
+}
+
+int pause(int failures) { return std::min(600, 15 << std::clamp(failures - 1, 0, 6)); }
+
+} // namespace recent
+
+RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QFrame(parent), m_store(store)
+{
+    setObjectName(QStringLiteral("recentAlerts"));
+    setAttribute(Qt::WA_StyledBackground);
+    setFixedWidth(Width);
+    m_time.start();
+    m_since.start();
+    auto *all = new QVBoxLayout(this);
+    all->setContentsMargins(10, 8, 1, 6); // the scroll bar has the room on the right
+    all->setSpacing(8);
+    auto *head = new QHBoxLayout;
+    head->setContentsMargins(2, 0, 8, 0);
+    auto *title = new QLabel(tr("Recent alerts"));
+    title->setObjectName(QStringLiteral("title"));
+    head->addWidget(title, 1);
+    auto *close = new QToolButton;
+    close->setObjectName(QStringLiteral("closeRecent"));
+    close->setIcon(theme::icon(QStringLiteral("close")));
+    close->setIconSize({16, 16});
+    close->setToolTip(tr("Hide recent alerts (E)"));
+    close->setAccessibleName(close->toolTip());
+    close->setFocusPolicy(Qt::TabFocus);
+    close->setProperty("tight", true);
+    connect(close, &QToolButton::clicked, this, &RecentAlerts::closed);
+    head->addWidget(close);
+    all->addLayout(head);
+
+    auto *chips = new QGridLayout;
+    chips->setContentsMargins(0, 0, 10, 0);
+    chips->setSpacing(6);
+    const std::pair<int, QString> kinds[] = {{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}};
+    for (const auto &[kind, name] : kinds) {
+        auto *b = new QToolButton;
+        b->setIcon(Timeline::dot(Timeline::colour(kind)));
+        b->setText(name);
+        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        b->setProperty("chip", true);
+        b->setProperty("kind", kind);
+        b->setCheckable(true);
+        b->setChecked(m_buttons & kind);
+        b->setFocusPolicy(Qt::TabFocus);
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        b->setToolTip(kind == Detection::Person ? tr("People, and anyone who rings the doorbell") : kind == Detection::Motion ? tr("Motion the camera couldn't identify. There can be a lot of it.") : QString());
+        connect(b, &QToolButton::clicked, this, [this, kind](bool on) {
+            m_buttons = on ? m_buttons | kind : m_buttons & ~kind;
+            emit buttonsChanged(m_buttons);
+            fill();
+            next();
+        });
+        chips->addWidget(b, int(m_kinds.size()) / 2, int(m_kinds.size()) % 2);
+        m_kinds << b;
+    }
+    all->addLayout(chips);
+    m_state = new QLabel;
+    m_state->setObjectName(QStringLiteral("muted"));
+    m_state->setTextFormat(Qt::PlainText);
+    m_state->setWordWrap(true);
+    m_state->setContentsMargins(2, 2, 10, 2);
+    all->addWidget(m_state);
+    m_list = new AlertList(store);
+    connect(m_list, &AlertList::picked, this, [this](int row) {
+        if (row >= 0 && row < m_items.size())
+            emit picked(EventList::Item(m_items[row])); // the list may change meanwhile
+    });
+    all->addWidget(m_list, 1);
+    all->addStretch(); // while there is no list
+
+    m_soon = new QTimer(this);
+    m_soon->setSingleShot(true);
+    connect(m_soon, &QTimer::timeout, this, &RecentAlerts::next);
+    connect(m_list, &AlertList::viewChanged, this, [this] {
+        if (m_active && !m_job)
+            m_soon->start(250); // once it rests
+    });
+    m_tick = new QTimer(this);
+    m_tick->setInterval(5000);
+    connect(m_tick, &QTimer::timeout, this, [this] {
+        if (++m_ticks % 4 == 0) // it is later now, or even another day
+            fill();
+        next();
+    });
+    m_list->hide();
+    tell();
+}
+
+RecentAlerts::~RecentAlerts() { cancel(); }
+
+QString RecentAlerts::stateText() const { return m_state->isHidden() ? QString() : m_state->text(); }
+
+bool RecentAlerts::hasPicture(int row) const { return row >= 0 && row < m_items.size() && m_store->entry(EventStore::key(m_items[row].channel, m_items[row].what)).main.contains(eventpictures::Shot::Best); }
+
+void RecentAlerts::setCameras(const QList<Camera> &cams)
+{
+    cancel();
+    m_cams = cams;
+    m_days.clear();
+    m_hints.clear();
+    m_busy.clear();
+    m_seen.clear();
+    m_recorders.clear();
+    m_cameras.clear();
+    m_pictures.clear();
+    follow(QSet<int>(m_channels));
+}
+
+void RecentAlerts::setOnline(int channel, bool on)
+{
+    for (QList<Camera> *list : {&m_cams, &m_on})
+        for (Camera &c : *list)
+            if (c.channel == channel)
+                c.online = on;
+    if (on) { // no need to wait any longer
+        m_cameras.remove(channel);
+        m_recorders.remove(devices::numberOf(channel));
+    }
+    fill();
+    next();
+}
+
+void RecentAlerts::follow(const QSet<int> &channels)
+{
+    m_channels = channels;
+    m_on.clear();
+    for (const Camera &c : std::as_const(m_cams))
+        if (channels.contains(c.channel))
+            m_on << c;
+    m_since.restart();
+    fill();
+    next();
+}
+
+void RecentAlerts::setActive(bool on)
+{
+    if (on == m_active)
+        return;
+    m_active = on;
+    if (!on) {
+        cancel();
+        m_tick->stop();
+        m_soon->stop();
+        m_hints.clear();
+        return;
+    }
+    m_since.restart();
+    m_tick->start();
+    for (const Camera &c : std::as_const(m_on)) // it may be a while since
+        if (const auto *f = m_store->found(c.channel, now().date()); f && f->until.secsTo(now()) > 20)
+            hint(c.channel, 0, 1);
+    fill();
+    m_soon->start(300); // live video asks first
+}
+
+void RecentAlerts::setButtons(int kinds)
+{
+    m_buttons = kinds;
+    for (auto *b : std::as_const(m_kinds))
+        b->setChecked(kinds & b->property("kind").toInt());
+    fill();
+    next();
+}
+
+void RecentAlerts::notice(const alerts::Seen &what)
+{
+    const int ch = devices::firstLens(what.channel);
+    if (what.kinds || m_busy.contains(ch))
+        m_seen[ch] = m_time.elapsed();
+    const bool on = what.kinds && recent::shown(what.kinds, m_buttons), was = m_busy.contains(ch);
+    if (on == was) // it goes on saying so
+        return;
+    on ? void(m_busy.insert(ch)) : void(m_busy.remove(ch));
+    if (m_active && m_channels.contains(ch))
+        hint(ch, 5000, 2);
+}
+
+void RecentAlerts::hint(int channel, int ms, int looks)
+{
+    Hint &h = m_hints[channel];
+    h = {h.looks ? qMin(h.due, m_time.elapsed() + ms) : m_time.elapsed() + ms, qMax(h.looks, looks)};
+}
+
+// Fetching
+
+void RecentAlerts::cancel()
+{
+    if (const auto job = std::exchange(m_job, nullptr))
+        job->cancel();
+}
+
+void RecentAlerts::fail(Rest &r, int factor)
+{
+    r.until = m_time.elapsed() + 1000ll * factor * recent::pause(++r.failures);
+}
+
+bool RecentAlerts::mayAsk(const Camera &c) const
+{
+    const Device d = devices::of(c.channel);
+    if (!c.online || !d.valid() || bc::rejected(d.ep) || rests(m_recorders.value(d.number)) || rests(m_cameras.value(c.channel)))
+        return false;
+    // Only while it is awake by itself: a question could wake it up.
+    return !c.battery || (awake && awake(c.channel)) || (m_seen.contains(c.channel) && m_time.elapsed() - m_seen[c.channel] < 60000);
+}
+
+void RecentAlerts::next()
+{
+    if (!m_active || m_job || m_soon->isActive() || window()->isMinimized() || (talking && talking()))
+        return;
+    if (loading && loading() && m_since.elapsed() < 10000) {
+        m_soon->start(700);
+        return;
+    }
+    if (const auto a = news())
+        search(*a);
+    else if (const auto i = pictureless())
+        getPicture(*i);
+    else if (const auto a = older())
+        search(*a);
+    else if (const auto a = changes())
+        search(*a);
+}
+
+// Cameras nobody asked about today, and those that have just seen something.
+std::optional<RecentAlerts::Ask> RecentAlerts::news() const
+{
+    Ask a{{}, now().date()};
+    for (const Camera &c : m_on) {
+        const auto h = m_hints.constFind(c.channel);
+        const bool due = h != m_hints.constEnd() && h->due <= m_time.elapsed();
+        if ((due || !m_store->found(c.channel, a.day)) && mayAsk(c) && (a.cams.isEmpty() || devices::numberOf(c.channel) == devices::numberOf(a.cams.first().channel)))
+            a.cams << c;
+    }
+    return a.cams.isEmpty() ? std::nullopt : std::optional(a);
+}
+
+// The days before, until there is enough to fill the list as far as it is in view.
+std::optional<RecentAlerts::Ask> RecentAlerts::older() const
+{
+    const QDateTime t = now();
+    const int enough = qMin(m_list->rowsInView().second + 4, recent::Most);
+    for (int back = 1; back < recent::Days; ++back) {
+        const QDate day = t.date().addDays(-back);
+        if (std::count_if(m_items.begin(), m_items.end(), [&](const auto &i) { return i.what.start.date() > day; }) >= enough)
+            break;
+        Ask a{{}, day};
+        for (const Camera &c : m_on)
+            if (!c.battery && recent::stale(m_store->found(c.channel, day), day, t) && mayAsk(c) && (a.cams.isEmpty() || devices::numberOf(c.channel) == devices::numberOf(a.cams.first().channel)))
+                a.cams << c;
+        if (!a.cams.isEmpty())
+            return a;
+    }
+    return {};
+}
+
+// Today keeps growing, and the recorder doesn't tell about everything.
+std::optional<RecentAlerts::Ask> RecentAlerts::changes() const
+{
+    const QDateTime t = now();
+    Ask a{{}, t.date()};
+    for (const Camera &c : m_on)
+        if (recent::stale(m_store->found(c.channel, a.day), a.day, t) && mayAsk(c) && (a.cams.isEmpty() || devices::numberOf(c.channel) == devices::numberOf(a.cams.first().channel)))
+            a.cams << c;
+    return a.cams.isEmpty() ? std::nullopt : std::optional(a);
+}
+
+std::optional<EventList::Item> RecentAlerts::pictureless() const
+{
+    const auto [first, last] = m_list->rowsInView();
+    for (int i = qMax(0, first); i <= qMin(last + 1, int(m_items.size()) - 1); ++i) { // and the one below, for scrolling
+        const EventList::Item &x = m_items[i];
+        const Rest r = m_pictures.value(EventStore::key(x.channel, x.what));
+        if (hasPicture(i) || r.failures >= 4 || rests(r) || x.what.end.secsTo(now()) < 10) // it may still go on
+            continue;
+        const auto c = std::find_if(m_on.begin(), m_on.end(), [&](const Camera &c) { return c.channel == x.channel; });
+        if (c != m_on.end() && mayAsk(*c))
+            return x;
+    }
+    return {};
+}
+
+void RecentAlerts::search(const Ask &a)
+{
+    const auto job = m_job = std::make_shared<EventJob>();
+    ++m_asked;
+    struct Part {
+        Camera cam;
+        QDateTime from;
+    };
+    const QDateTime t = now(), dawn = a.day.startOfDay(), night(a.day, QTime(23, 59, 59));
+    const QDateTime to = a.day == t.date() ? qMin(night, t.addSecs(recent::kAhead)) : night;
+    QList<Part> parts;
+    for (const Camera &c : a.cams) {
+        const auto *f = m_store->found(c.channel, a.day);
+        parts << Part{c, f && f->until <= t ? qMax(dawn, f->until.addSecs(-600)) : dawn}; // what was going on then may be over now
+    }
+    const int number = devices::numberOf(a.cams.first().channel);
+    const auto at = std::make_shared<std::atomic<int>>(-1); // the camera asked about
+    const auto found = [=, this, day = a.day](int channel, const QDateTime &from, const QList<Detection> &all) { // on the main thread, and only while this is there
+        const auto *f = m_store->found(channel, day);
+        const auto end = [](const EventStore::Found *f) { QDateTime last; if (f) for (const Detection &d : f->all) last = last.isValid() ? qMax(last, d.end) : d.end; return last; };
+        const QDateTime before = end(f);
+        m_store->learn(channel, day, from, t, all);
+        m_cameras.remove(channel);
+        if (day == t.date() && m_hints.contains(channel)) {
+            const Hint h = m_hints.take(channel);
+            if (h.looks > 1 && end(m_store->found(channel, day)) == before) // not there yet
+                hint(channel, 20000, h.looks - 1);
+        }
+        fill();
+    };
+    runAsync(this, [=, ep = devices::get(number).ep] {
+        job->run(ep, [&](bc::Session &s) {
+            for (const Part &p : parts) {
+                *at = p.cam.channel;
+                const auto all = recordings::detections(s, p.cam, p.from, to);
+                QMetaObject::invokeMethod(QCoreApplication::instance(), [=, ch = p.cam.channel, from = p.from] {
+                    if (!job->cancelled())
+                        found(ch, from, all);
+                }, Qt::QueuedConnection);
+                if (job->cancelled())
+                    throw bc::Cancelled();
+            }
+        }, 1);
+        return true;
+    }, [=, this](bool) {
+        if (job != m_job)
+            return;
+        m_job.reset();
+        m_recorders.remove(number);
+        fill();
+        m_soon->start(300);
+    }, [=, this](const QString &) {
+        if (job != m_job)
+            return;
+        m_job.reset();
+        fail(job->signedIn() && *at >= 0 ? m_cameras[*at] : m_recorders[number]);
+        fill();
+        m_soon->start(300);
+    });
+    tell();
+}
+
+void RecentAlerts::getPicture(const EventList::Item &i)
+{
+    const auto job = m_job = std::make_shared<EventJob>();
+    ++m_asked;
+    const auto cam = *std::find_if(m_on.begin(), m_on.end(), [&](const Camera &c) { return c.channel == i.channel; });
+    const QString key = EventStore::key(i.channel, i.what);
+    const int number = devices::numberOf(i.channel);
+    const auto busy = std::make_shared<std::atomic<bool>>(false);
+    // All three of a row on the events page: they come out of the same video, so that page needn't load it again.
+    const auto got = [=, this](EventStore::Role role, int offset, const QImage &image) {
+        m_store->add(key, role, offset, image);
+        m_list->refresh();
+    };
+    runAsync(this, [=, what = i.what, folder = m_store->folder()] {
+        try {
+            EventJob::pictures(job, cam, what, false, folder, 1, got);
+        } catch (const bc::Busy &) {
+            *busy = true;
+            throw;
+        }
+        return true;
+    }, [=, this](bool) {
+        if (job != m_job)
+            return;
+        m_job.reset();
+        m_pictures.remove(key);
+        m_recorders.remove(number);
+        m_soon->start(800); // live video has the recorder to itself for a while
+    }, [=, this](const QString &) {
+        if (job != m_job)
+            return;
+        m_job.reset();
+        job->signedIn() && !*busy ? fail(m_pictures[key], 4) : fail(m_recorders[number]);
+        tell();
+        m_soon->start(800);
+    });
+}
+
+// Showing
+
+void RecentAlerts::fill()
+{
+    if (!m_active) // nobody sees it
+        return;
+    const QDateTime t = now();
+    m_items = recent::latest(*m_store, m_on, m_buttons, t);
+    for (const auto &i : std::as_const(m_items))
+        if (const QDate day = i.what.start.date(); !m_days.contains(day)) {
+            m_days << day;
+            m_store->loadDay(day); // made before
+        }
+    m_list->setItems(m_items, t);
+    m_list->setVisible(!m_items.isEmpty());
+    tell();
+}
+
+void RecentAlerts::tell()
+{
+    bool failing = false, asking = false, online = false, sleeping = !m_on.isEmpty();
+    for (const Camera &c : std::as_const(m_on)) {
+        const int failures = qMax(m_recorders.value(devices::numberOf(c.channel)).failures, m_cameras.value(c.channel).failures);
+        failing |= c.online && failures > (m_items.isEmpty() ? 0 : 1);
+        online |= c.online;
+        sleeping &= c.battery;
+        asking |= !m_store->found(c.channel, now().date()) && c.online && (!c.battery || mayAsk(c));
+    }
+    asking |= m_active && m_items.isEmpty() && older().has_value();
+    QString text;
+    if (!m_items.isEmpty())
+        text = failing ? tr("Can't check for new alerts right now. Trying again soon.") : QString();
+    else if (m_on.isEmpty())
+        text = {};
+    else if (!m_buttons)
+        text = tr("Turn on a filter to see alerts.");
+    else if (failing)
+        text = tr("Can't get alerts from the recorder right now. Trying again soon.");
+    else if (!online && !m_on.isEmpty())
+        text = tr("No alerts to show while the cameras are offline.");
+    else if (asking)
+        text = tr("Looking for alerts…");
+    else if (sleeping)
+        text = tr("Battery cameras sleep to save power. Their alerts appear here once they notice something.");
+    else if (!(m_buttons & Detection::Motion) && !recent::latest(*m_store, m_on, Detection::Motion, now(), 1).isEmpty())
+        text = tr("The cameras detected motion but couldn't identify what moved. Turn on Motion to see it.");
+    else
+        text = tr("No alerts in the last %1 days.").arg(recent::Days);
+    m_state->setText(text);
+    m_state->setVisible(!text.isEmpty());
+}

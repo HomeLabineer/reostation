@@ -41,6 +41,21 @@ void EventList::setItems(const QList<Item> &items)
     m_keys.clear();
     for (const Item &i : items)
         m_keys << EventStore::key(i.channel, i.what);
+    // One that was still going on may be longer now, which gives it another key.
+    const auto now = [this](const QString &key) {
+        const QString same = key.left(key.lastIndexOf(u'-') + 1);
+        for (const QString &k : std::as_const(m_keys))
+            if (!same.isEmpty() && k.startsWith(same))
+                return k;
+        return key;
+    };
+    if (!m_selected.isEmpty() && !m_keys.contains(m_selected))
+        m_selected = now(m_selected);
+    for (const QString &k : QSet<QString>(m_open))
+        if (!m_keys.contains(k)) {
+            m_open.remove(k);
+            m_open << now(k);
+        }
     m_hover = {};
     setVerticalScrollBarPolicy(items.isEmpty() ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAlwaysOn);
     measure();

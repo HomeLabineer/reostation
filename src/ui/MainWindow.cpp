@@ -23,9 +23,11 @@
 #include "MpvWidget.h"
 #include "PinLock.h"
 #include "PlaybackView.h"
+#include "RecentAlerts.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
 #include "SettingsPage.h"
+#include "Talker.h"
 #include "Theme.h"
 #include "Timeline.h"
 
@@ -226,6 +228,7 @@ MainWindow::MainWindow()
         for (const Disk &d : m_recorder->info().disks)
             if (!d.ok)
                 note(tr("The recorder isn't using disk %1").arg(d.number));
+        clockSeen(m_recorder->number(), m_recorder->info().ahead);
     });
 
     m_setupButton = new QToolButton;
@@ -413,7 +416,7 @@ MainWindow::MainWindow()
             m_mouse = at;
             m_still = 0;
             setIdle(false);
-        } else if (++m_still == 17 && !m_leaveFull->underMouse() && !m_sideHandle->underMouse() && !m_side->underMouse() && inFront()) {
+        } else if (++m_still == 17 && !m_leaveFull->underMouse() && !m_sideHandle->underMouse() && !m_side->underMouse() && !m_recent->underMouse() && inFront()) {
             setIdle(true);
         }
     });
@@ -504,6 +507,32 @@ MainWindow::MainWindow()
         m_live->addTool(a);
         m_playback->addTool(a);
     }
+    m_recentOn = new QAction(theme::icon(QStringLiteral("recent")), tr("Recent alerts"), this);
+    m_recentOn->setObjectName(QStringLiteral("recentOn"));
+    m_recentOn->setToolTip(tr("Show recent alerts (E)"));
+    m_recentOn->setShortcut(Qt::Key_E);
+    m_recentOn->setCheckable(true);
+    connect(m_recentOn, &QAction::triggered, this, &MainWindow::setRecent);
+    m_live->addAction(m_recentOn); // there also in full screen, without its button
+    m_live->addTool(m_recentOn);
+    m_recent = new RecentAlerts(m_events->shared());
+    m_recent->setButtons(m_settings.recentKinds);
+    m_live->setBeside(m_recent);
+    m_recent->loading = [this] { return m_live->playing() < m_live->shown(); };
+    m_recent->talking = [this] { return m_live->talker()->state() != Talker::State::Quiet; };
+    m_recent->awake = [this](int channel) { return m_live->showsNow(channel) && !m_live->asleep(channel); };
+    connect(m_live, &LiveView::aroundChanged, this, &MainWindow::feedRecent);
+    connect(m_recent, &RecentAlerts::closed, this, [this] { setRecent(false); });
+    connect(m_recent, &RecentAlerts::buttonsChanged, this, [this](int kinds) {
+        m_settings.recentKinds = kinds;
+        m_settings.save();
+    });
+    connect(m_recent, &RecentAlerts::picked, this, [this](const EventList::Item &event) {
+        m_events->openEvent(event); // before the page asks for anything else
+        showEvents();
+    });
+    m_recent->setVisible(m_settings.recent);
+    m_recentOn->setChecked(m_settings.recent);
     m_setup = new SettingsPage(programSettings());
     m_pages->addWidget(m_setup);
     m_setup->setPin(m_settings.pin);
@@ -521,6 +550,7 @@ MainWindow::MainWindow()
         m_live->setCameras(m_cams);
         m_playback->setCameras(m_cams);
         m_events->setCameras(firstLenses(m_cams));
+        m_recent->setCameras(firstLenses(m_cams));
         m_setup->setCameras(firstLenses(m_cams));
         updateList();
     });
@@ -1003,6 +1033,7 @@ void MainWindow::doorbell(int channel)
 void MainWindow::noticed(const alerts::Seen &what)
 {
     m_live->see(what);
+    m_recent->notice(what);
     const int kinds = m_judge.due(what, m_settings.alerts, QDateTime::currentDateTime());
     if (kinds && !((what.kinds & Detection::Visitor) && m_settings.doorbell)) // ringing says it all
         tell(what.channel, kinds);
@@ -1172,7 +1203,7 @@ QString MainWindow::toastText() const { return m_toastText->text(); }
 
 void MainWindow::updateWatch()
 {
-    const bool wanted = m_settings.doorbell || m_settings.alerts.on || (m_live->following() && !m_resting);
+    const bool wanted = m_settings.doorbell || m_settings.alerts.on || ((m_live->following() || m_settings.recent) && !m_resting);
     for (auto i = m_links.cbegin(); i != m_links.cend(); ++i) {
         DoorWatch *&door = m_doors[i.key()];
         if (!door) {
@@ -1267,6 +1298,7 @@ void MainWindow::wake()
     for (RecorderCard *c : std::as_const(m_cards))
         c->run(true);
     updateWatch();
+    tellClocks();
     if (std::none_of(m_links.cbegin(), m_links.cend(), [](const Link &l) { return l.ready; })) {
         m_settings.recorders.isEmpty() ? askForDevice({}, {}) : settle(false);
         return;
@@ -1457,6 +1489,7 @@ void MainWindow::heard(int number, const QHash<int, bool> &online)
         if (CameraWindow *w = m_windows.value(channel))
             w->live()->setOnline(channel, on);
         m_events->setOnline(channel, on);
+        m_recent->setOnline(channel, on);
         m_setup->setOnline(channel, on);
     }
     updateList();
@@ -1509,7 +1542,8 @@ void MainWindow::placeToast()
     m_toast->move((centralWidget()->width() - m_toast->width()) / 2, centralWidget()->height() - m_toast->height() - (talk ? 96 : 26));
     m_toast->raise();
     m_leaveFull->adjustSize();
-    m_leaveFull->move(centralWidget()->width() - m_leaveFull->width() - 16, 16);
+    const int beside = m_pages->currentWidget() == m_live && m_settings.recent ? RecentAlerts::Width + 10 : 0; // its own buttons stay free
+    m_leaveFull->move(centralWidget()->width() - m_leaveFull->width() - 16 - beside, 16);
     m_leaveFull->raise();
     const int wide = m_full ? 20 : 13; // the edge of the window is free; in full screen it lies on the picture
     m_sideHandle->setGeometry(0, (centralWidget()->height() - 64) / 2, wide, 64);
@@ -1539,6 +1573,26 @@ void MainWindow::applySidebar()
 {
     m_side->setVisible(sidebar());
     m_sideHandle->setVisible(!sidebar() && !m_idle);
+}
+
+void MainWindow::setRecent(bool on)
+{
+    m_settings.recent = on;
+    m_settings.save();
+    m_recentOn->setChecked(on);
+    m_recent->setVisible(on);
+    feedRecent();
+    updateWatch();
+    placeToast();
+}
+
+void MainWindow::feedRecent()
+{
+    const bool on = m_settings.recent && m_live->active();
+    if (!on)
+        m_recent->setActive(false); // before it asks for anything else
+    m_recent->follow(m_live->around());
+    m_recent->setActive(on);
 }
 
 void MainWindow::applyFull()
@@ -2270,6 +2324,8 @@ void MainWindow::gather()
             c.name += QStringLiteral(" (%1)").arg(d.single ? d.ep.host : d.name);
 }
 
+static QString addressOf(const Device &d) { return QStringLiteral("%1:%2").arg(d.ep.host).arg(d.ep.port); }
+
 // Shows what the recorders in reach have.
 void MainWindow::apply()
 {
@@ -2294,9 +2350,12 @@ void MainWindow::apply()
             m_applied << i.key();
     m_presence->start(presenceMs);
     const auto all = devices::all();
+    const int shown = all.isEmpty() || devices::get(m_recorder->number()).valid() ? m_recorder->number() : all.first().number;
     m_section->setVisible(all.size() < 2); // their names are headings enough
-    for (RecorderCard *c : std::as_const(m_cards))
+    for (RecorderCard *c : std::as_const(m_cards)) {
+        c->run(false); // before the new ones ask
         c->deleteLater();
+    }
     m_cards.clear();
     for (const Device &d : all) {
         auto *c = new RecorderCard(d.number, all.size() > 2);
@@ -2323,6 +2382,25 @@ void MainWindow::apply()
     m_able.clear();
     m_alertSettings->setCameras(firstLenses(m_cams), {});
     tellLabels(0, 0, -1);
+    QList<Device> clocks; // the page about the recorder asks for that of the first one anyway
+    for (const Device &d : all)
+        if (const QString at = addressOf(d); d.number != shown && !m_clocksAsked.contains(at)) {
+            m_clocksAsked << at;
+            clocks << d;
+        }
+    if (!clocks.isEmpty())
+        runAsync(this, [clocks] {
+            QHash<int, qint64> ahead;
+            for (const Device &d : clocks)
+                try {
+                    ahead[d.number] = NvrHttp(d.ep, d.cert).ahead();
+                } catch (const bc::Error &) { // then its page says so, once opened
+                }
+            return ahead;
+        }, [this](const QHash<int, qint64> &ahead) {
+            for (auto i = ahead.begin(); i != ahead.end(); ++i)
+                clockSeen(i.key(), *i);
+        }, [](const QString &) {});
     runAsync(this, [all] {
         QHash<int, int> able;
         for (const Device &d : all)
@@ -2342,10 +2420,11 @@ void MainWindow::apply()
         readLabels();
     }, [](const QString &) {});
     if (!all.isEmpty())
-        m_recorder->setDevice(devices::get(m_recorder->number()).valid() ? devices::get(m_recorder->number()) : all.first(), firstLenses(m_cams));
+        m_recorder->setDevice(devices::get(shown), firstLenses(m_cams));
     m_live->setCameras(m_cams);
     m_playback->setCameras(m_cams);
     m_events->setCameras(firstLenses(m_cams));
+    m_recent->setCameras(firstLenses(m_cams));
     for (auto i = m_windows.cbegin(); i != m_windows.cend(); ++i) {
         const auto c = std::find_if(m_cams.cbegin(), m_cams.cend(), [&](const Camera &x) { return x.channel == i.key(); });
         if (*i)
@@ -2361,6 +2440,40 @@ void MainWindow::apply()
     m_shown = true;
     if (!m_toastRun)
         m_toast->hide();
+}
+
+// Its times are shown as they come, so what happened "now" would be found at another time.
+void MainWindow::clockSeen(int number, qint64 ahead)
+{
+    const Device d = devices::get(number);
+    if (qAbs(ahead) <= 30 || !d.valid() || m_clocksTold.contains(addressOf(d)))
+        return;
+    m_clocksTold << addressOf(d);
+    m_clocks[number] = ahead;
+    tellClocks();
+}
+
+void MainWindow::tellClocks()
+{
+    m_clocks.removeIf([](const auto &i) { return !devices::get(i.key()).valid(); });
+    if (m_clocks.isEmpty() || m_resting)
+        return;
+    if (m_toast->isVisible()) { // after what is there to read now
+        QTimer::singleShot(1000, this, &MainWindow::tellClocks);
+        return;
+    }
+    const auto off = std::exchange(m_clocks, {});
+    QStringList names;
+    for (auto i = off.begin(); i != off.end(); ++i)
+        names << devices::get(i.key()).name;
+    names.sort();
+    note(names.size() == 1 ? tr("The clock of %1 is %2, so times may not match. Check it in Settings, under Clock.").arg(names.first(), clockText(*off.begin()))
+                           : tr("The clocks of %1 don't match this computer, so times may be off. Check them in Settings, under Clock.").arg(names.join(QStringLiteral(", "))),
+         tr("Open settings"), [this, number = off.begin().key()] {
+             showSettings();
+             if (m_pages->currentWidget() == m_setup)
+                 m_setup->open(SettingsPage::recorder(number));
+         });
 }
 
 void MainWindow::setGroups(const QList<CameraGroup> &all)

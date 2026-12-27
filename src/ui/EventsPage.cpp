@@ -4,6 +4,7 @@
 #include "DayCalendar.h"
 #include "Async.h"
 #include "Devices.h"
+#include "EventWork.h"
 #include "MpvWidget.h"
 #include "RecordingFeed.h"
 #include "Theme.h"
@@ -15,11 +16,9 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
-#include <QMutex>
 #include <QPainter>
 #include <QPushButton>
 #include <QStandardPaths>
-#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <QWidgetAction>
@@ -68,44 +67,6 @@ protected:
 
 private:
     double m_at = 0, m_from = 0, m_to = 1;
-};
-
-struct EventsPage::Job {
-    QMutex mutex;
-    bc::Session *session = nullptr;
-    std::atomic<bool> cancelled{false};
-
-    // Signs in and does the work. A recorder that is busy is asked again.
-    void run(const bc::Endpoint &ep, const std::function<void(bc::Session &)> &work)
-    {
-        for (int attempt = 1;; ++attempt) {
-            try {
-                bc::Session s(ep);
-                struct Register {
-                    Job *job;
-                    Register(Job *j, bc::Session *s) : job(j)
-                    {
-                        QMutexLocker lock(&j->mutex);
-                        if (j->cancelled)
-                            throw bc::Cancelled();
-                        j->session = s;
-                    }
-                    ~Register() { QMutexLocker lock(&job->mutex); job->session = nullptr; }
-                } reg(this, &s);
-                s.login();
-                work(s);
-                return;
-            } catch (const bc::Busy &) {
-                if (attempt == 3)
-                    throw;
-            }
-            for (int i = 0; i < 7 * attempt; ++i) {
-                if (cancelled)
-                    throw bc::Cancelled();
-                QThread::msleep(100);
-            }
-        }
-    }
 };
 
 // A menu of check boxes that stays open while they are clicked.
@@ -197,7 +158,10 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
         b->setFocusPolicy(Qt::TabFocus);
         if (kind == Detection::Motion)
             b->setToolTip(tr("Motion the camera couldn't identify. There can be a lot of it."));
-        connect(b, &QToolButton::toggled, this, &EventsPage::fill);
+        connect(b, &QToolButton::toggled, this, [this] {
+            m_asked.reset(); // from here on the buttons decide
+            fill();
+        });
         bar->addWidget(b);
         m_kinds << b;
     }
@@ -213,6 +177,7 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     m_count = new QLabel;
     m_count->setObjectName(QStringLiteral("muted"));
     m_count->setTextFormat(Qt::PlainText);
+    m_count->setWordWrap(true); // it can say a lot, and must not make the window wider
     m_count->setAccessibleName(tr("Number of events"));
     m_list = new EventList(&m_store);
     connect(m_list, &EventList::picked, this, &EventsPage::play);
@@ -395,6 +360,9 @@ void EventsPage::enter()
     m_again->start();
     if (const QDate today = QDate::currentDate(); m_today != today) // open since yesterday
         m_day == m_today ? setDay(today) : nameDay();
+    if (takeKnown())
+        fill();
+    playAsked();
     next();
 }
 
@@ -406,6 +374,55 @@ void EventsPage::leave()
     m_again->stop();
     cancel();
     stopPlayer();
+    if (std::exchange(m_asked, std::nullopt))
+        fill();
+}
+
+void EventsPage::openEvent(const EventList::Item &event)
+{
+    if (event.what.start.date() != m_day)
+        setDay(event.what.start.date());
+    m_asked = event;
+    m_toPlay = m_inView = true;
+    fill();
+    if (m_active)
+        playAsked();
+}
+
+void EventsPage::playAsked()
+{
+    if (!m_asked || !std::exchange(m_toPlay, false))
+        return;
+    m_list->select(askedAt(), true);
+    // The list only gets its size once the page has been shown.
+    QTimer::singleShot(0, this, [this] {
+        if (m_asked && m_list->selected() == askedAt())
+            m_list->select(m_list->selected(), false);
+    });
+}
+
+int EventsPage::askedAt() const
+{
+    int at = -1;
+    for (int i = 0; m_asked && i < m_list->items().size(); ++i)
+        if (const auto &x = m_list->items()[i]; x.channel == m_asked->channel && x.what.start == m_asked->what.start && (at < 0 || x.what.end == m_asked->what.end))
+            at = i;
+    return at;
+}
+
+// What the alerts beside live video have found since.
+bool EventsPage::takeKnown()
+{
+    bool any = false;
+    for (const Camera &c : std::as_const(m_cams)) {
+        const auto *known = m_store.found(c.channel, m_day);
+        if (!known || (m_day != QDate::currentDate() && !known->whole(m_day)) || known->until.toMSecsSinceEpoch() <= m_foundAt.value(c.channel))
+            continue;
+        m_found[c.channel] = known->all;
+        m_foundAt[c.channel] = known->until.toMSecsSinceEpoch();
+        any = true;
+    }
+    return any;
 }
 
 void EventsPage::setDay(const QDate &day)
@@ -416,9 +433,11 @@ void EventsPage::setDay(const QDate &day)
         stopPlayer();
         m_found.clear();
         m_foundAt.clear();
+        m_asked.reset();
         m_list->setItems({});
     }
     m_day = d;
+    takeKnown();
     nameDay();
     m_calendar->setSelectedDate(d);
     m_store.loadDay(d);
@@ -452,6 +471,7 @@ bool EventsPage::shows(int channel) const
 void EventsPage::choose(const QSet<int> &channels)
 {
     m_chosen = channels;
+    m_asked.reset();
     fillCameras();
     fill();
     next(); // their events first, if they are not there yet
@@ -642,13 +662,25 @@ void EventsPage::fill()
     QList<EventList::Item> items;
     bool special = false;
     int unrecognised = 0, filtered = 0, filteredKinds = 0; // left out by the buttons: plain motion, and all else
+    std::optional<EventList::Item> asked = m_asked; // as it is known by now, since it may have gone on
+    if (asked)
+        for (const Detection &d : m_found.value(asked->channel))
+            if (d.start == m_asked->what.start) {
+                asked->what = d;
+                if (d.end == m_asked->what.end)
+                    break;
+            }
+    const auto isAsked = [&](const Detection &d, int channel) { return asked && channel == asked->channel && d.start == asked->what.start && d.end == asked->what.end; };
+    const auto left = [&](const Detection &d) { return d.kinds & known ? !(d.kinds & mask & known) : !(mask & Detection::Motion); };
     for (const Camera &c : std::as_const(m_cams)) {
         if (!shows(c.channel))
             continue;
         for (const Detection &d : m_found.value(c.channel)) {
             special |= (d.kinds & Detection::Special) != 0;
+            if (isAsked(d, c.channel))
+                continue; // comes below, whatever the buttons say
             const bool motion = !(d.kinds & known);
-            if (motion ? !(mask & Detection::Motion) : !(d.kinds & mask & known)) {
+            if (left(d)) {
                 unrecognised += motion;
                 filtered += !motion;
                 filteredKinds |= motion ? 0 : d.kinds & known;
@@ -657,10 +689,16 @@ void EventsPage::fill()
             items << EventList::Item{d, c.channel, c.name};
         }
     }
+    if (asked)
+        items << *asked;
     std::stable_sort(items.begin(), items.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; }); // latest first
     m_kinds.last()->setVisible(special); // few cameras know them
     m_list->setItems(items);
     const bool all = loaded();
+    if (m_asked && m_inView && m_list->selected() == askedAt()) // others may have come in above it
+        m_list->select(m_list->selected(), false);
+    if (all)
+        m_inView = false;
     QStringList text{items.size() == 1 ? tr("1 event") : tr("%1 events").arg(items.size())};
     if (!all)
         text = {items.isEmpty() ? tr("Looking for events…") : tr("%1, still looking…").arg(text.first())};
@@ -668,6 +706,8 @@ void EventsPage::fill()
         text << tr("%1 hidden by filters").arg(filtered);
     if (unrecognised)
         text << (unrecognised == 1 ? tr("1 motion-only event hidden") : tr("%1 motion-only events hidden").arg(unrecognised));
+    if (asked && (!shows(asked->channel) || left(asked->what))) // the choices stay as they are
+        text << tr("also showing the alert you clicked");
     QStringList off; // the buttons that would show them
     for (const auto *b : std::as_const(m_kinds))
         if (!b->isChecked() && (b->property("kind").toInt() & filteredKinds))
@@ -683,12 +723,8 @@ void EventsPage::fill()
 
 void EventsPage::cancel()
 {
-    if (const auto job = std::exchange(m_job, nullptr)) {
-        QMutexLocker lock(&job->mutex);
-        job->cancelled = true;
-        if (job->session)
-            job->session->cancel();
-    }
+    if (const auto job = std::exchange(m_job, nullptr))
+        job->cancel();
 }
 
 void EventsPage::next()
@@ -722,17 +758,19 @@ void EventsPage::next()
 
 void EventsPage::findEvents(const Camera &cam)
 {
-    const auto job = m_job = std::make_shared<Job>();
+    const auto job = m_job = std::make_shared<EventJob>();
+    const QDateTime asked = QDateTime::currentDateTime();
     runAsync(this, [job, ep = devices::of(cam.channel).ep, cam, day = m_day] {
         QList<Detection> found;
         job->run(ep, [&](bc::Session &s) { found = recordings::detections(s, cam, QDateTime(day, QTime(0, 0)), QDateTime(day, QTime(23, 59, 59))); });
         return found;
-    }, [=, this](const QList<Detection> &d) {
+    }, [=, this, day = m_day](const QList<Detection> &d) {
         if (job != m_job)
             return;
         m_job.reset();
         m_found[cam.channel] = d;
         m_foundAt[cam.channel] = QDateTime::currentMSecsSinceEpoch();
+        m_store.learn(cam.channel, day, day.startOfDay(), asked, d);
         fill();
         next();
     }, [=, this](const QString &e) {
@@ -751,30 +789,18 @@ void EventsPage::findEvents(const Camera &cam)
 
 void EventsPage::getPictures(const EventList::Wanted &w)
 {
-    const auto job = m_job = std::make_shared<Job>();
+    const auto job = m_job = std::make_shared<EventJob>();
     const QString key = EventStore::key(w.item.channel, w.item.what), folder = m_store.folder();
     Camera cam;
     for (const Camera &c : std::as_const(m_cams))
         if (c.channel == w.item.channel)
             cam = c;
-    QPointer<EventsPage> self(this);
-    runAsync(this, [=, ep = devices::of(cam.channel).ep, seconds = w.seconds, what = w.item.what] {
-        job->run(ep, [&](bc::Session &s) {
-            const auto sink = [&](eventpictures::Shot &&shot) {
-                const QImage image = EventStore::image(shot.picture);
-                EventStore::save(folder, key, shot.role, shot.offset, image);
-                QMetaObject::invokeMethod(QCoreApplication::instance(), [=, role = shot.role, offset = shot.offset] {
-                    if (!self || self->m_job != job)
-                        return;
-                    self->m_store.add(key, role, offset, image);
-                    self->m_list->refresh();
-                }, Qt::QueuedConnection);
-                return !job->cancelled;
-            };
-            seconds ? eventpictures::seconds(s, cam, what, EventStore::Width, sink) : eventpictures::summary(s, cam, what, EventStore::Width, sink);
-        });
-        if (seconds && !job->cancelled)
-            EventStore::saveFinished(folder, key);
+    const auto got = [=, this](EventStore::Role role, int offset, const QImage &image) { // called off before this page goes
+        m_store.add(key, role, offset, image);
+        m_list->refresh();
+    };
+    runAsync(this, [=, seconds = w.seconds, what = w.item.what] {
+        EventJob::pictures(job, cam, what, seconds, folder, 3, got);
         return true;
     }, [=, this, seconds = w.seconds](bool) {
         if (job != m_job)

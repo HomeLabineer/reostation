@@ -58,6 +58,8 @@ struct Settings {
     QString toldUpdate; // the version it told about, so it does that once
     QList<CameraGroup> groups;
     QSet<int> eventCameras; // shown on the events page; empty for all
+    bool recent = false; // the latest alerts beside live video
+    int recentKinds = Detection::Person | Detection::Vehicle | Detection::Animal; // of those with a button there
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
     static Settings load();

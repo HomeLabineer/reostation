@@ -34,6 +34,7 @@ class QToolButton;
 class QCheckBox;
 class RecorderCard;
 class QVBoxLayout;
+class RecentAlerts;
 class RecorderPage;
 class SettingsPage;
 
@@ -55,6 +56,8 @@ public:
     EventsPage *events() const { return m_events; }
     void showRecorder(int number = -1); // -1: the first
     void showSettings();
+    void setRecent(bool on); // the latest alerts beside live video
+    RecentAlerts *recent() const { return m_recent; }
     void toFront(); // from the tray, or when ReoStation is started again
     void quit();
     AlertSettings *alertSettings() const { return m_alertSettings; }
@@ -109,6 +112,8 @@ private:
     void unlock(const Settings::Recorder &r); // gets the password and connects
     void settle(bool now); // shows the cameras once every recorder has answered or had its time
     void apply();
+    void clockSeen(int number, qint64 ahead);
+    void tellClocks();
     void gather(); // all cameras in reach, into m_cams
     void removeDevice(int number);
     void saveGroup(const QSet<int> &cameras, const QString &name);
@@ -137,6 +142,7 @@ private:
     void placeToast();
     void applyFull();
     void applySidebar();
+    void feedRecent();
     void setIdle(bool on);
     void updateList();
     QWidget *programSettings();
@@ -192,6 +198,8 @@ private:
     QMap<int, Link> m_links;
     QTimer *m_settle, *m_retry;
     int m_attempts = 0;
+    QHash<int, qint64> m_clocks; // recorders whose clock is off, still to be told
+    QSet<QString> m_clocksAsked, m_clocksTold; // by address, once each
     QSet<int> m_applied; // recorders whose cameras are shown
     QStringList m_missing; // told about
     QString m_lastTold, m_lastNotice;
@@ -207,6 +215,8 @@ private:
     RecorderPage *m_recorder;
     CutPage *m_cut;
     EventsPage *m_events;
+    RecentAlerts *m_recent;
+    QAction *m_recentOn;
     SettingsPage *m_setup;
     QLabel *m_folder, *m_section;
     QVBoxLayout *m_recorderRows, *m_cardBox;

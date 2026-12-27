@@ -65,6 +65,18 @@ public:
     int said = 0;     // messages played at the door
     bool old = false; // firmware that only knows the weak encryption
     int wrong = 0;    // sign-ins with a wrong password
+    int ahead = 0;    // seconds its clock is wrong
+    int clocks = 0;   // times someone asked for it
+    struct Count {
+        int now = 0, most = 0, all = 0;
+        void add(QTcpSocket *s)
+        {
+            ++all;
+            most = qMax(most, ++now);
+            QObject::connect(s, &QTcpSocket::disconnected, s, [this] { --now; });
+        }
+    } viewers, rtsp; // connections
+    QSet<QString> broken; // ways that show no live video: native, rtsp
     QSet<int> offline;
     QString password = QStringLiteral("demo");
     std::function<bool(const QString &line)> order; // what can be typed, also as a web command
@@ -331,6 +343,8 @@ private:
     void begin(quint32 cmd, quint32 id, int ch, const QByteArray &xml)
     {
         const QByteArray kind = tag(xml, "streamType");
+        if (cmd == 3 && m_stage.broken.contains(QStringLiteral("native")))
+            return reply(cmd, id, 400, {});
         if (kind == "externStream" || kind == "mobileStream") { // the second lens
             if (!m_stage.ptz || ch != m.cams.size() - 1)
                 return reply(cmd, id, 400, {});
@@ -382,7 +396,7 @@ private:
                 take = s.take;
                 frame = s.frame;
                 daytime = s.time;
-                when = QDateTime::currentDateTime();
+                when = QDateTime::currentDateTime().addSecs(m_stage.ahead);
             } else {
                 if (p.part < c.recordings.size() && p.frame >= c.recordings[p.part].take.frames) {
                     ++p.part;
@@ -682,8 +696,9 @@ private:
         if (cmd == u"GetDevInfo")
             return yes({{"DevInfo", QJsonObject{{"model", m_single ? m.cams[0].model : QStringLiteral("Demo Recorder")}, {"name", m_single ? m.cams[0].name : QStringLiteral("Demo")}, {"type", m_single ? "IPC" : "NVR"}, {"firmVer", "v1.0.0"}, {"hardVer", "DEMO"}, {"channelNum", int(m.cams.size())}}}});
         if (cmd == u"GetTime") {
+            ++stage->clocks;
             QJsonObject r = m_replies["GetTime"].toObject(), v = r["value"].toObject(), t = v["Time"].toObject();
-            const QJsonObject now = time(QDateTime::currentDateTime());
+            const QJsonObject now = time(QDateTime::currentDateTime().addSecs(stage->ahead));
             for (auto i = now.begin(); i != now.end(); ++i)
                 t[i.key()] = *i;
             v["Time"] = t;
@@ -740,7 +755,8 @@ private:
         if (cmd == u"DemoOrder" && p["line"].toString().startsWith(u"password"))
             m_tokens.clear();
         if (cmd == u"DemoOrder")
-            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}}) : no("param error", -4);
+            return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}, {"clocks", stage->clocks},
+                {"native", stage->viewers.now}, {"nativeMost", stage->viewers.most}, {"nativeAll", stage->viewers.all}, {"rtsp", stage->rtsp.now}, {"rtspMost", stage->rtsp.most}, {"rtspAll", stage->rtsp.all}}) : no("param error", -4);
         if (cmd == u"QuickReplyPlay") {
             ++stage->said;
             say(QStringLiteral("Camera %1 plays message %2").arg(p["channel"].toInt() + 1).arg(p["id"].toInt()));
@@ -1009,6 +1025,7 @@ int main(int argc, char **argv)
     args.addOption({QStringLiteral("ptz"), QStringLiteral("The last camera turns, zooms and has a second lens. It only says what it would do; the lens shows the first camera.")});
     args.addOption({QStringLiteral("battery"), QStringLiteral("This camera, counted from 1, says it runs on a battery."), QStringLiteral("number")});
     args.addOption({QStringLiteral("clock"), QStringLiteral("The time that live pictures say it is at the start."), QStringLiteral("time")});
+    args.addOption({QStringLiteral("ahead"), QStringLiteral("Its clock is this much ahead of the computer's."), QStringLiteral("seconds")});
     args.addOption({QStringLiteral("linger"), QStringLiteral("People stay this much longer at the end of a scene."), QStringLiteral("seconds")});
     args.addOption({QStringLiteral("old"), QStringLiteral("Offer only outdated encryption, as firmware from years ago does.")});
     args.addOption({QStringLiteral("web-off"), QStringLiteral("Start with web access and RTSP off, as new cameras do.")});
@@ -1046,6 +1063,9 @@ int main(int argc, char **argv)
             stage.uid = QStringLiteral("DEMO%1").arg(args.value(QStringLiteral("single")));
         if (const auto t = QDateTime::fromString(args.value(QStringLiteral("clock")), Qt::ISODate); t.isValid())
             stage.setClock(t);
+        stage.ahead = args.value(QStringLiteral("ahead")).toInt();
+        if (stage.ahead && !args.isSet(QStringLiteral("clock")))
+            stage.setClock(QDateTime::currentDateTime().addSecs(stage.ahead));
         stage.linger = args.value(QStringLiteral("linger")).toInt();
         stage.old = args.isSet(QStringLiteral("old"));
         web.ptz = stage.ptz = args.isSet(QStringLiteral("ptz"));
@@ -1054,12 +1074,21 @@ int main(int argc, char **argv)
         QSslServer https;
         https.setSslConfiguration(ssl);
         QObject::connect(&native, &QTcpServer::newConnection, &app, [&] {
-            while (QTcpSocket *s = native.nextPendingConnection())
+            while (QTcpSocket *s = native.nextPendingConnection()) {
+                stage.viewers.add(s);
                 new Viewer(s, footage, stage, user, password, single);
+            }
         });
         QObject::connect(&rtsp, &QTcpServer::newConnection, &app, [&] {
-            while (QTcpSocket *s = rtsp.nextPendingConnection())
+            while (QTcpSocket *s = rtsp.nextPendingConnection()) {
+                if (stage.broken.contains(QStringLiteral("rtsp"))) {
+                    s->abort();
+                    s->deleteLater();
+                    continue;
+                }
+                stage.rtsp.add(s);
                 new Rtsp(s, footage, stage);
+            }
         });
         QObject::connect(&https, &QTcpServer::pendingConnectionAvailable, &app, [&] {
             while (QTcpSocket *s = https.nextPendingConnection())
@@ -1099,6 +1128,14 @@ int main(int argc, char **argv)
                 stage.hub = rest != u"off";
             else if (what == u"online")
                 stage.offline.remove(rest.toInt() - 1);
+            else if (what == u"recount")
+                stage.viewers.most = stage.viewers.now, stage.viewers.all = 0, stage.rtsp.most = stage.rtsp.now, stage.rtsp.all = 0;
+            else if (what == u"break") { // native or rtsp shows no more live video, and hangs up on whoever watches
+                stage.broken << rest;
+                for (QTcpSocket *s : (rest == u"rtsp" ? rtsp : native).findChildren<QTcpSocket *>())
+                    s->abort();
+            } else if (what == u"mend")
+                stage.broken.clear();
             else if (what == u"zone") // someone crosses a line in front of that camera
                 emit stage.event(rest.toInt() - 1, "none", "none", "crossline");
             else if (what == u"password") { // and everyone is thrown out

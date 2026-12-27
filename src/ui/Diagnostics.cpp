@@ -167,7 +167,7 @@ QString devices(const State &s)
             for (const Disk &k : i.disks)
                 disks << (k.ok ? QStringLiteral("%1 GB").arg(qRound(k.totalGb)) : QStringLiteral("not in use"));
             out += line(QStringLiteral("  Disks"), disks.isEmpty() ? QStringLiteral("none") : disks.join(QStringLiteral(", ")));
-            if (const qint64 off = qAbs(QDateTime::currentDateTime().secsTo(i.clock)); off > 5)
+            if (const qint64 off = qAbs(i.ahead); off > 5)
                 out += line(QStringLiteral("  Clock"), QStringLiteral("%1 s off").arg(off));
             for (const Camera &c : s.cameras) {
                 if (::devices::numberOf(c.channel) != r.number)
@@ -210,6 +210,7 @@ QString settings(const State &s)
     out += line(QStringLiteral("Detection boxes"), on(t.boxes));
     out += line(QStringLiteral("Labels"), QStringLiteral("names %1, time %2").arg(on(t.names), on(t.clock)));
     out += line(QStringLiteral("Alerts"), QStringLiteral("%1, doorbell %2, quiet hours %3").arg(on(t.alerts.on), on(t.doorbell), on(t.alerts.quiet)));
+    out += line(QStringLiteral("Recent alerts"), on(t.recent));
     out += line(QStringLiteral("Tray"), on(t.tray));
     out += line(QStringLiteral("PIN"), on(!t.pin.isEmpty()));
     return scrubber(s).clean(out);

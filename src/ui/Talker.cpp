@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Talker.h"
+#include "LongJob.h"
 #include "Talk.h"
 
 #include <QDeadlineTimer>
@@ -8,12 +9,12 @@
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QPointer>
+#include <QThreadPool>
 #include <QWaitCondition>
 #include <QtEndian>
 #include <pulse/error.h>
 #include <pulse/pulseaudio.h>
 #include <pulse/simple.h>
-#include <thread>
 
 static constexpr int kIdle = 30000, kLongest = 120000;
 
@@ -79,15 +80,17 @@ struct Talker::Job {
     QPointer<Talker> owner;
     QMutex mutex;
     QWaitCondition wake;
-    QWaitCondition gone;
-    bool wanted = false, closed = false, ended = false, finished = false;
-    std::thread thread;
+    bool wanted = false, closed = false, ended = false;
+    bc::Session *session = nullptr;
+    QSemaphore over;
     bool on()
     {
         QMutexLocker lock(&mutex);
         return wanted && !closed;
     }
 };
+
+static QString placeOf(const bc::Endpoint &ep) { return QStringLiteral("talk %1:%2").arg(ep.host).arg(ep.port); }
 
 Talker::Talker(QObject *parent) : QObject(parent) {}
 
@@ -120,11 +123,11 @@ void Talker::start(const bc::Endpoint &ep, int channel)
     m_job->channel = channel;
     m_job->owner = this;
     m_job->wanted = true;
-    m_job->thread = std::thread([job = m_job] {
+    // In the pool, which the program waits for before it ends, so the camera still hears that it's over.
+    QThreadPool::globalInstance()->start([job = m_job, before = closing::at(placeOf(ep))] {
+        closing::wait(before, 6000); // not longer: a sound service that hangs holds the last one up for good
         run(job);
-        QMutexLocker lock(&job->mutex);
-        job->finished = true;
-        job->gone.wakeAll();
+        job->over.release();
     });
     set(State::Connecting);
 }
@@ -142,18 +145,15 @@ void Talker::stop()
 void Talker::close()
 {
     if (const auto job = std::exchange(m_job, nullptr)) {
-        bool stuck = false;
         {
             QMutexLocker lock(&job->mutex);
             job->closed = true;
             job->wanted = false;
+            if (job->session)
+                job->session->cancel();
             job->wake.wakeAll();
-            // So the camera has heard that it's over. But a sound service that hangs must not take the window with it.
-            for (QDeadlineTimer deadline(5000); !job->finished && !deadline.hasExpired();)
-                job->gone.wait(&job->mutex, deadline);
-            stuck = !job->finished;
         }
-        stuck ? job->thread.detach() : job->thread.join();
+        closing::add(placeOf(job->ep), closing::Over(job, &job->over));
     }
     set(State::Quiet);
 }
@@ -168,6 +168,17 @@ void Talker::run(const std::shared_ptr<Job> &job)
     };
     try {
         bc::Session s(job->ep);
+        struct Register {
+            Job *job;
+            Register(Job *j, bc::Session *s) : job(j)
+            {
+                QMutexLocker lock(&j->mutex);
+                if (j->closed)
+                    throw bc::Cancelled();
+                j->session = s;
+            }
+            ~Register() { QMutexLocker lock(&job->mutex); job->session = nullptr; }
+        } reg(job.get(), &s);
         s.login();
         const talk::Ability a = talk::readAbility(s.request(10, job->channel, {}, 5000));
         for (;;) {
@@ -184,7 +195,7 @@ void Talker::run(const std::shared_ptr<Job> &job)
             const Read read = microphone(a.rate, a.samples * 2);
             if (!dry) {
                 try {
-                    s.request(201, job->channel, talk::startMessage(job->channel, a), 5000);
+                    s.requestAnyway(201, job->channel, talk::startMessage(job->channel, a), 5000);
                 } catch (const bc::Refused &) {
                     throw bc::Error(tr("You can't talk through this camera right now. Someone else may be using it. Try again in a moment."));
                 }
@@ -194,11 +205,8 @@ void Talker::run(const std::shared_ptr<Job> &job)
                 std::function<void()> run;
                 ~Over() { run(); }
             } over{[&] {
-                try {
-                    if (!dry)
-                        s.request(11, job->channel, {}, 2000);
-                } catch (const std::exception &) {
-                }
+                if (!dry)
+                    s.goodbye(11, job->channel, {});
             }};
             tell([](Talker *t) {
                 if (t->m_state == State::Connecting)

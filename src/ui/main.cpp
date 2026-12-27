@@ -43,7 +43,7 @@ int main(int argc, char **argv)
         icon.addFile(QStringLiteral(":/packaging/icon-%1.png").arg(size));
     QApplication::setWindowIcon(icon);
     std::setlocale(LC_NUMERIC, "C"); // libmpv refuses to start otherwise
-    QThreadPool::globalInstance()->setMaxThreadCount(48); // these threads mostly wait on the network
+    QThreadPool::globalInstance()->setMaxThreadCount(256); // these threads mostly wait on the network, some of them for as long as the program runs
 
     QCommandLineParser args;
     args.addHelpOption();
@@ -56,7 +56,7 @@ int main(int argc, char **argv)
     args.addOption(hidden);
     QCommandLineOption full(QStringLiteral("full-screen"), QStringLiteral("Start in full screen, whatever the settings say."));
     args.addOption(full);
-    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, pages, recordings, events, follow, alerts, full, extras, side, old, fold, split, cut, look or save."), QStringLiteral("[time [part]]"));
+    args.addPositionalArgument(QStringLiteral("time"), QStringLiteral("With --self-test: a time with footage, and optionally one part: live, pages, recordings, events, follow, alerts, full, extras, side, old, fold, split, cut, look, sidebar or save."), QStringLiteral("[time [part]]"));
     args.process(app);
 
     if (args.isSet(report)) {

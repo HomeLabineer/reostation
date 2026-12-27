@@ -12,7 +12,7 @@
 - **Live view:** ready-made or custom layouts, cameras in their own windows, sound, two-way talk, PTZ, floodlights and sirens.
 - **Recordings:** a timeline with everything your cameras detected, several cameras side by side and in sync, and an events page with pictures.
 - **Clips and cuts:** save a clip exactly as recorded, or trim, zoom and switch between cameras and save one finished video.
-- **Alerts:** desktop alerts for people, vehicles, animals, motion and the doorbell, with a picture. Click one to see it live or watch the recording.
+- **Alerts:** desktop alerts for people, vehicles, animals, motion and the doorbell, with a picture. Click one to see it live or watch the recording. The latest ones can also stay next to your live video.
 - **Settings:** change your recorder's and cameras' settings, draw detection zones and privacy masks, and lock it all with a PIN.
 - **Built-in help:** press F1 for steps and tips about the screen you're on, or search all topics. It works offline.
 
@@ -29,7 +29,7 @@ Click a picture to see it larger.
 <tr>
 <td align="center" width="33%"><a href="docs/images/cutting.webp"><img src="docs/images/cutting.webp" alt="The cutting page with a lane for each camera"></a><br>Cut several cameras together</td>
 <td align="center" width="33%"><a href="docs/images/light-theme.webp"><img src="docs/images/light-theme.webp" alt="Three cameras playing back in sync, in the light theme"></a><br>Side by side, in light</td>
-<td align="center" width="33%"><a href="docs/images/alerts.webp"><img src="docs/images/alerts.webp" alt="Alert settings for each camera"></a><br>Choose your alerts</td>
+<td align="center" width="33%"><a href="docs/images/recent-alerts.webp"><img src="docs/images/recent-alerts.webp" alt="Live video of four cameras with a list of the latest alerts and their pictures on the right"></a><br>Latest alerts beside live video</td>
 </tr>
 <tr>
 <td align="center" width="33%"><a href="docs/images/zones.webp"><img src="docs/images/zones.webp" alt="The zone editor, with part of the picture striped"></a><br>Draw detection zones</td>
@@ -52,10 +52,10 @@ ReoStation runs on Wayland and X11. When it starts, enter your recorder's addres
 |---|---|---|
 | **Recorders** | <ul><li>RLN36</li></ul> | <ul><li>Several recorders at once</li></ul> |
 | **Cameras** | <ul><li>Duo 2 PoE</li><li>Duo Floodlight PoE</li><li>RLC-520</li><li>RLC-520A</li><li>Video Doorbell PoE</li></ul> | <ul><li>PTZ cameras</li><li>Dual-lens cameras</li><li>Duo 3</li><li>Battery cameras</li><li>Cameras without a recorder</li></ul> |
-| **Desktop** | <ul><li>Fedora 45 with KDE Plasma 6.8, on Wayland</li></ul> |  |
-| **Graphics** | <ul><li>Intel Arc integrated graphics (Meteor Lake) with Mesa 26.3 and Intel's media driver</li></ul> |  |
+| **Desktop** | <ul><li>Fedora 45 with KDE Plasma 6.8, on Wayland</li><li>Ubuntu 26.04 with its GNOME desktop, on Wayland</li></ul> |  |
+| **Graphics** | <ul><li>Intel Arc integrated graphics (Meteor Lake) with Mesa 26.3 and Intel's media driver</li><li>Intel N150 with Mesa 26.0, with and without Intel's media driver</li></ul> |  |
 
-Battery cameras need a recorder or a hub. Not tried at all yet: the Home Hub, AMD and NVIDIA graphics, and other desktops such as GNOME. If you have one, or anything from the right-hand column, we'd love to hear how it goes.
+Battery cameras need a recorder or a hub. Not tried at all yet: the Home Hub, and AMD and NVIDIA graphics. If you have one, or anything from the right-hand column, we'd love to hear how it goes.
 
 ## Privacy
 
@@ -70,7 +70,7 @@ Your password stays in your desktop's keyring, and nothing on a device changes u
 
 - **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues).
 - **How do I…?** Press F1 in ReoStation, or read the [help](docs/help/README.md) here. See also [all features and known limits](docs/features.md).
-- **Support the project:** *coming soon*
+- **Support the project:** [leave a tip on Ko-fi](https://ko-fi.com/homelabineer). ReoStation is free either way.
 - **Want to help?** See [CONTRIBUTING.md](CONTRIBUTING.md). What's new is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Built with AI
@@ -79,6 +79,7 @@ AI wrote nearly all of ReoStation's code and text, directed by HomeLabineer and 
 
 - **Claude Opus 5.6** (Claude Code): design, code, tests, docs and the demo house
 - **Claude Haiku 5.5** (Claude Code): looking things up in protocol documentation
+- **Claude Fable 5.2** (Claude Code): an independent review of the code
 - **GPT-6.3-Astra** (Codex): independent reviews of the code and the wording
 
 ## License and credits

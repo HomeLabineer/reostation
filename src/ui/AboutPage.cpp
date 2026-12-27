@@ -24,10 +24,8 @@
 static const struct {
     const char *name, *what, *url;
 } kLinks[] = {
-    {QT_TRANSLATE_NOOP("AboutPage", "GitHub"), QT_TRANSLATE_NOOP("AboutPage", "Source code, releases and bug reports"), ""},
-    {QT_TRANSLATE_NOOP("AboutPage", "Website"), QT_TRANSLATE_NOOP("AboutPage", "HomeLabineer"), ""},
-    {QT_TRANSLATE_NOOP("AboutPage", "YouTube"), QT_TRANSLATE_NOOP("AboutPage", "HomeLabineer"), ""},
-    {QT_TRANSLATE_NOOP("AboutPage", "Bluesky"), QT_TRANSLATE_NOOP("AboutPage", "HomeLabineer"), ""},
+    {QT_TRANSLATE_NOOP("AboutPage", "GitHub"), QT_TRANSLATE_NOOP("AboutPage", "Source code, releases and bug reports"), "https://github.com/HomeLabineer/reostation"},
+    {QT_TRANSLATE_NOOP("AboutPage", "Support the project"), QT_TRANSLATE_NOOP("AboutPage", "Leave a tip on Ko-fi. ReoStation stays free either way."), "https://ko-fi.com/homelabineer"},
 };
 
 static QLabel *label(const QString &t, const char *kind = nullptr)

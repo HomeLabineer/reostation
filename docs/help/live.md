@@ -14,6 +14,7 @@ Watch all your cameras at once, or open one to see it large.
 
 - **What does Follow do?** It puts the camera with activity in the largest view. The doorbell comes first, then people, vehicles, animals and motion. It needs a layout with a large view, so it may change yours, and picking a grid or pages turns it off.
 - **What happened earlier?** With a camera open, turn on the timeline button to see the last four hours. Click a moment to open its recording.
+- **Want the latest alerts next to the video?** Click the button to the left of full screen, or press `E`. Click an alert to open it on the [Events](events.md) page.
 - **A battery camera isn't playing?** It pauses to save power. Click it to watch.
 
 ## Shortcuts
@@ -21,11 +22,22 @@ Watch all your cameras at once, or open one to see it large.
 | Key | Does |
 |---|---|
 | `A` | Turn Follow on or off |
+| `E` | Show or hide recent alerts |
 | `B` | Show detection boxes on an open camera |
 | `W` | Open the camera in a separate window |
 | `Ctrl+P` | Save a picture |
 
 <!-- more -->
+
+## Recent alerts
+
+The list on the right shows the latest alerts of the cameras on screen, with the best view of each. If you show a group or a page, it shows only the alerts of those cameras. It works in full screen, too, and ReoStation remembers whether it was on.
+
+- **People, Vehicles, Animals and Motion** at the top choose what is in the list. They don't change the filters on the Events page. **People** includes the doorbell. Packages, lines and zones are always shown.
+- **Click an alert** to play it on the Events page. If your filters or cameras there would hide it, it's shown anyway, and your choices stay as they are.
+- **No picture yet?** ReoStation makes it from the recording once the event is over. That can take a moment, because it asks the recorder for one thing at a time.
+- **Older alerts?** The list goes back up to seven days and holds 40 alerts. Everything else is on the Events page.
+- **Battery cameras** aren't woken up for this. Their alerts appear when they notice something, or once you've seen that day on the Events page.
 
 ## Keep a zoom
 

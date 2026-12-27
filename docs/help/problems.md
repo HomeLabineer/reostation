@@ -27,6 +27,7 @@ What to try when something doesn't work.
 ## Recordings and events
 
 - **No recording at this time?** The camera may only record when something moves. The timeline shows where there is video.
+- **The times are off?** ReoStation shows the times your recorder writes down, and tells you if its clock doesn't match this computer. Open **Settings**, choose **Recorder** or your recorder's name, and look under **Clock**: turn on **Set the clock automatically**, and check the time zone and daylight saving time. Older recordings keep their time.
 - **An event is missing?** Turn on more filters at the top of the Events page, above all **Motion**.
 - **A clip is shorter than you selected?** The recorder sent less video, probably because there's a gap in the recording.
 

@@ -11,6 +11,7 @@
 #include <memory>
 
 class EventBar;
+class EventJob;
 class MpvWidget;
 class DayCalendar;
 class QComboBox;
@@ -33,6 +34,9 @@ public:
     QString cameraShown() const { return m_event ? m_event->camera : QString(); }
     void enter(); // the page is shown
     void leave(); // and hidden: nothing is fetched or played
+    // Goes to exactly this event and plays it once the page is shown. It is in the list even if the buttons or the
+    // chosen cameras would leave it out; those stay as they are, and touching them ends the exception.
+    void openEvent(const EventList::Item &event);
     void setDay(const QDate &day);
     QDate day() const { return m_day; }
     void choose(const QSet<int> &channels); // whose events to show; empty for all
@@ -48,6 +52,7 @@ public:
     EventList *list() const { return m_list; }
     MpvWidget *video() const { return m_video; }
     const EventStore &store() const { return m_store; }
+    EventStore *shared() { return &m_store; } // with the alerts beside live video
     QDateTime now() const { return m_now; }
     bool loaded() const; // the events of every camera are known
 
@@ -65,7 +70,6 @@ protected:
     bool eventFilter(QObject *, QEvent *) override;
 
 private:
-    struct Job;
     void next(); // gets whatever is needed most, one thing at a time
     void findEvents(const Camera &cam);
     void getPictures(const EventList::Wanted &w);
@@ -81,6 +85,9 @@ private:
     void shape();
     void showPlayer();
     void stopPlayer();
+    void playAsked();
+    int askedAt() const; // in the list
+    bool takeKnown();
 
     QList<Camera> m_cams;
     QDate m_day, m_today;
@@ -94,10 +101,12 @@ private:
     QSet<QString> m_monthFailed; // not asked again until the calendar is opened again
     bool m_monthBusy = false, m_monthWanted = false; // the calendar was opened, or turned to another month
     EventStore m_store;
-    std::shared_ptr<Job> m_job;
+    std::shared_ptr<EventJob> m_job;
     bool m_active = false, m_boxes = false;
 
     std::optional<EventList::Item> m_event; // in the player
+    std::optional<EventList::Item> m_asked; // see openEvent()
+    bool m_toPlay = false, m_inView = false;
     QDateTime m_now, m_wentTo;
     bool m_paused = false, m_over = false, m_muted = false;
 
