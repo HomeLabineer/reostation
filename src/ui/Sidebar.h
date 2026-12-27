@@ -19,6 +19,7 @@ public:
     // The button joins `head`, the top row of the panel. The handle gets the name of the panel and "Handle".
     Sidebar(QWidget *panel, QHBoxLayout *head, const QString &show, const QString &hide, QWidget *page);
     void setEdge(Qt::Edge e);
+    static void style(QWidget *w, const char *part, Qt::Edge e); // "side" for a panel, "handle" for a handle
     Qt::Edge edge() const { return m_edge; }
     bool show(bool panel, bool handle); // whether the panel came or went
     bool open() const;

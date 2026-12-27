@@ -33,7 +33,7 @@ Watch all your cameras at once, or open one to see it large.
 
 The list beside the video shows the latest alerts, with the best view of each. At first it follows the cameras on screen: if you show a group or a page, you see only the alerts of those cameras. It works in full screen, too, and ReoStation remembers separately whether it was open there and in the window.
 
-- **Open or close it** with the small arrow at the right edge (the left one if you swapped the sidebars), the button at the top of the list, or `E`. If the window is too narrow for this list and the sidebar, only the one you opened last stays.
+- **Open or close it** with the small arrow at the right edge (the left one if you swapped the sidebars), the button at the top of the list, or `E`. If the window is too narrow for this list and the sidebar, only the one you opened last stays. Help opens in the same place, and the list comes back when you close it.
 - **The menu at the top** chooses what is in the list, and the colored lights on it show which kinds of alerts are on. **People** includes the doorbell. Packages, lines and zones are always shown.
 - **Whose alerts?** In the same menu, pick **Cameras on screen**, **All cameras**, single cameras or one of your groups. None of this changes the filters on the Events page.
 - **Click an alert** to play it on the Events page. If your filters or cameras there would hide it, it's shown anyway, and your choices stay as they are.

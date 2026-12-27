@@ -394,7 +394,10 @@ MainWindow::MainWindow()
         setSidebar(on);
         m_settings.save();
     });
-    middle->spare = [this] { return m_alerts ? std::min(m_nav->width(), m_alerts->width()) : 0; };
+    middle->spare = [this] {
+        const int help = m_helpRoom ? m_helpRoom - qMax(0, m_pages->minimumSizeHint().width() - m_pages->minimumWidth()) : 0; // but no less than without it
+        return (m_alerts ? std::min(m_nav->width(), m_alerts->width()) : 0) + qMax(0, help);
+    };
     middle->installEventFilter(this);
     m_leaveFull = new QPushButton(tr("Exit full screen"), middle);
     m_leaveFull->setIcon(theme::icon(QStringLiteral("full"), m_leaveFull));
@@ -1564,10 +1567,13 @@ void MainWindow::refusedBy(int number)
                      : notify(3'000'000 + number, tr("%1 rejected the password").arg(name), tr("ReoStation stopped trying so you don't get locked out."), tr("Enter password"), -1, change);
 }
 
+bool MainWindow::helpOpen() const { return m_help && !m_help->isHidden(); }
+
 void MainWindow::placeToast()
 {
-    // Between the sidebars, whose own buttons stay free.
-    const int from = m_nav->edge() == Qt::LeftEdge ? m_nav->width() : m_alerts->width(), to = centralWidget()->width() - (m_nav->width() + m_alerts->width() - from);
+    // Between what is at the edges, whose own buttons stay free.
+    const int beyond = helpOpen() ? HelpPanel::Width : m_alerts->width();
+    const int from = m_nav->edge() == Qt::LeftEdge ? m_nav->width() : beyond, to = centralWidget()->width() - (m_nav->width() + beyond - from);
     m_toast->setMaximumWidth(qMax(200, to - from - 40));
     m_toast->adjustSize();
     const bool talk = m_pages->currentWidget() == m_live && m_live->maximised() >= 0; // leave its button free
@@ -1623,7 +1629,8 @@ void MainWindow::applySidebars()
     // Without room for both the one opened last stays. The other comes back with its handle, or once there is room again.
     if (nav && list && width() < 2 * Sidebar::Width + 2 * (m_full ? 0 : kGap) + m_live->minimumSizeHint().width())
         (m_kept == m_nav ? list : nav) = false;
-    const bool one = m_nav->show(nav, !nav && !m_idle), other = m_alerts->show(list, live && !list && !m_idle);
+    list = list && !helpOpen(); // which has its place meanwhile
+    const bool one = m_nav->show(nav, !nav && !m_idle), other = m_alerts->show(list, live && !list && !m_idle && !helpOpen());
     m_recentOn->setChecked(list);
     const Sidebar *right = m_nav->edge() == Qt::RightEdge ? m_nav : m_alerts;
     const int free = m_full && !right->open() && (right == m_nav || live) ? Sidebar::HandleFull : 0; // also while it is away with the pointer
@@ -1657,6 +1664,8 @@ bool MainWindow::focusNextPrevChild(bool next)
         for (const Sidebar *s : {m_nav, m_alerts})
             if (w == s->handle() || s->panel()->isAncestorOf(w))
                 return s->edge() == Qt::LeftEdge ? 0 : 2;
+        if (m_help->isAncestorOf(w))
+            return m_alerts->edge() == Qt::LeftEdge ? 0 : 2;
         return 1;
     };
     QWidget *now = focusWidget();
@@ -1676,8 +1685,10 @@ void MainWindow::setRecent(bool on)
 {
     (m_full ? m_settings.recentFull : m_settings.recent) = on;
     m_settings.save();
-    if (on)
+    if (on) {
         m_kept = m_alerts;
+        setHelp(false); // it is in the same place
+    }
     applySidebars();
     updateWatch();
 }
@@ -2886,30 +2897,29 @@ void MainWindow::setHelp(bool on)
     }
     m_help->setVisible(on);
     m_helpButton->setChecked(on || m_pages->currentWidget() == m_helpPage);
+    applySidebars();
     placeHelp();
 }
 
-// Beside the page if that leaves enough of it, or else over its right side. A sidebar there stays free, or its handle.
+// In the place of recent alerts, opposite the navigation. The page makes room as far as it can; the rest of it is covered.
 void MainWindow::placeHelp()
 {
     const int gap = m_full ? 0 : kGap;
-    int right = gap, page = 0;
-    if (!m_help->isHidden()) {
+    const Qt::Edge edge = m_alerts->edge();
+    int page = 0;
+    m_helpRoom = 0;
+    if (helpOpen()) {
         const QWidget *all = centralWidget();
-        const Sidebar *side = m_nav->edge() == Qt::RightEdge ? m_nav : m_alerts;
-        const int taken = HelpPanel::Width + side->handleWidth();
-        m_help->setGeometry(all->width() - side->width() - taken, 0, HelpPanel::Width, all->height());
+        Sidebar::style(m_help, "side", edge);
+        m_help->setGeometry(edge == Qt::LeftEdge ? 0 : all->width() - HelpPanel::Width, 0, HelpPanel::Width, all->height());
         m_help->raise();
         page = qMax(560, m_pages->currentWidget()->minimumSizeHint().width());
-        if (all->width() - m_nav->width() - m_alerts->width() - 2 * gap - taken >= page)
-            right += taken;
-        else
-            page = 0;
+        m_helpRoom = qBound(0, all->width() - m_nav->width() - 2 * gap - page, HelpPanel::Width);
         if (m_toast->isVisible())
             m_toast->raise();
     }
     m_pages->setMinimumWidth(page); // of this page only, or the widest of them would make the window grow
-    if (const QMargins m(gap, gap, right, gap); m_content->contentsMargins() != m)
+    if (const QMargins m(gap + (edge == Qt::LeftEdge ? m_helpRoom : 0), gap, gap + (edge == Qt::RightEdge ? m_helpRoom : 0), gap); m_content->contentsMargins() != m)
         m_content->setContentsMargins(m);
 }
 

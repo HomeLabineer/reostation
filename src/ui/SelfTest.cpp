@@ -1357,7 +1357,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             const int before = w->findChild<QStackedWidget *>()->width();
             button->click();
             check("help opens beside the live view", shows(QStringLiteral("live")));
-            check("and leaves room for it", waitFor([&] { return w->findChild<QStackedWidget *>()->width() == before - HelpPanel::Width - w->alerts()->handleWidth(); }, 1000) && live->playing() == online);
+            check("and leaves room for it", waitFor([&] { return w->findChild<QStackedWidget *>()->width() == before - HelpPanel::Width; }, 1000) && live->playing() == online);
             shot(QStringLiteral("help-live"));
             live->maximise(w->cameras().first().channel);
             check("it follows to a single camera", shows(QStringLiteral("talk")));
@@ -1691,11 +1691,45 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 w->resize(size);
                 rest(400);
                 check("with room there are both again", ra->isVisible() && nav->panel()->isVisible());
+                // Help takes the place of the alerts, and gives it back.
+                const auto helping = [&] { // at the edge of the alerts, with nothing of them in sight
+                    const QRect h = at(w->helpPanel());
+                    return w->helpPanel()->isVisible() && !ra->isVisible() && !side->handle()->isVisible() && nav->panel()->isVisible() && h.height() == w->height()
+                        && (side->edge() == Qt::LeftEdge ? h.left() == 0 : h.right() == w->width() - 1) && !h.intersects(at(nav->panel()));
+                };
+                const auto remembered = [] { const Settings s = Settings::load(); return std::pair(s.recent, s.recentFull); };
+                const auto kept = remembered();
+                const int pictures = stage->width();
                 w->setHelp(true);
                 rest(400);
-                check("help leaves them alone", !at(w->helpPanel()).intersects(at(ra)) && !at(w->helpPanel()).intersects(at(nav->panel())));
+                std::printf("      pictures %d wide, with help %d\n", pictures, stage->width());
+                check("help opens where the alerts were", helping() && pictures - stage->width() <= HelpPanel::Width - Sidebar::Width);
                 shot(name + QStringLiteral("-help"));
+                const int asked = ra->asked();
+                rest(2500);
+                check("which ask for nothing meanwhile", ra->asked() == asked);
+                w->showEvents();
+                rest(300);
+                check("it stays on another page", w->helpPanel()->isVisible());
+                w->showLive();
+                rest(300);
+                check("and is still there on the way back", helping());
                 w->setHelp(false);
+                rest(300);
+                check("closing it brings the alerts back", ra->isVisible() && tool->isChecked() && stage->width() == pictures && remembered() == kept);
+                w->setHelp(true);
+                rest(200);
+                QTest::keyClick(w, Qt::Key_E);
+                rest(300);
+                check("their key closes it, too", ra->isVisible() && !w->helpPanel()->isVisible() && remembered() == kept);
+                w->setRecent(false);
+                w->setHelp(true);
+                rest(300);
+                check("without alerts it is in the same place", helping());
+                w->setHelp(false);
+                rest(300);
+                check("and their handle comes back", !ra->isVisible() && side->handle()->isVisible());
+                w->setRecent(true);
                 w->showEvents();
                 rest(300);
                 check("on other pages there is neither the list nor its handle", !ra->isVisible() && !side->handle()->isVisible() && nav->panel()->isVisible());

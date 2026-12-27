@@ -65,7 +65,7 @@ The long list. It will move to the docs website later.
 
 ## Help
 
-- Press `F1` or click *?* for a panel about the screen you're on. It stays open while you work and follows you to other pages.
+- Press `F1` or click *?* for a panel about the screen you're on. It opens opposite the navigation, stays open while you work and follows you to other pages.
 - The Help page has every topic and a search. The same text is in [docs/help](help/README.md).
 
 ## When something goes wrong

@@ -34,16 +34,21 @@ void Sidebar::setEdge(Qt::Edge e)
 {
     m_edge = e;
     const bool left = e == Qt::LeftEdge;
-    const QString side = left ? QStringLiteral("left") : QStringLiteral("right");
     m_head->setDirection(left ? QBoxLayout::LeftToRight : QBoxLayout::RightToLeft); // the button is on the inner side
     m_hide->setIcon(theme::icon(left ? QStringLiteral("sidebar") : QStringLiteral("sidebar-right"), m_hide));
     m_handle->setText(left ? QStringLiteral("›") : QStringLiteral("‹"));
-    m_panel->setProperty("side", side);
-    m_handle->setProperty("handle", side);
-    for (QWidget *w : {m_panel, static_cast<QWidget *>(m_handle)}) { // the style sheet tells the sides apart
-        w->style()->unpolish(w);
-        w->style()->polish(w);
-    }
+    style(m_panel, "side", e);
+    style(m_handle, "handle", e);
+}
+
+void Sidebar::style(QWidget *w, const char *part, Qt::Edge e)
+{
+    const QString side = e == Qt::LeftEdge ? QStringLiteral("left") : QStringLiteral("right");
+    if (w->property(part).toString() == side)
+        return;
+    w->setProperty(part, side);
+    w->style()->unpolish(w); // the style sheet looks at it only then
+    w->style()->polish(w);
 }
 
 bool Sidebar::show(bool panel, bool handle)

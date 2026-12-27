@@ -150,6 +150,7 @@ private:
     void applyFull();
     void applySidebars(); // shows what is wanted, as far as there is room
     void applyNight();
+    bool helpOpen() const;
     void feedRecent();
     void setIdle(bool on);
     void updateList();
@@ -262,6 +263,7 @@ private:
     QPushButton *m_toastAction;
     QTimer *m_toastTimer, *m_mouseTimer;
     Sidebar *m_nav, *m_alerts = nullptr;
+    int m_helpRoom = 0; // what the page leaves to the help panel
     Sidebar *m_kept = nullptr; // the one that stays where there is no room for both
     QAction *m_names, *m_clock, *m_labels, *m_look;
     QAction *m_camerasWrite; // in the menu: how many write it themselves

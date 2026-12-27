@@ -44,7 +44,6 @@ QWidget[side="right"] { border-left: 1px solid @border; }
 #cardButton:focus, #cardButton:checked { border-color: @accent; }
 #heading { font-size: 15pt; font-weight: 600; }
 #title { font-weight: 600; }
-#helpPanel { background: @surface; border: none; border-left: 1px solid @border; }
 #tip { background: @raised; border-radius: 10px; }
 #stepNumber { background: @accent; color: @onAccent; border-radius: 12px; font-weight: 600; }
 #key { background: @raised; border: 1px solid @border; border-radius: 5px; padding: 1px 7px; font-weight: 600; }
