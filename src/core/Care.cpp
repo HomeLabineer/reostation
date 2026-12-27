@@ -146,7 +146,7 @@ void restartDirectly(const bc::Endpoint &camera, const QString &uid)
     if (type.contains(u"NVR") || type.contains(u"RLN") || type.contains(u"HUB", Qt::CaseInsensitive))
         throw bc::Error(tr("%1 is a recorder. Nothing was restarted. Enter the camera's own address.").arg(camera.host));
     if (uid.isEmpty() || own.isEmpty())
-        throw bc::Error(tr("ReoViewer couldn't confirm that %1 is the right camera, so nothing was restarted. Check the address.").arg(camera.host));
+        throw bc::Error(tr("ReoStation couldn't confirm that %1 is the right camera, so nothing was restarted. Check the address.").arg(camera.host));
     if (own.compare(uid, Qt::CaseInsensitive))
         throw bc::Error(tr("%1 is a different camera. Nothing was restarted. Check the address.").arg(camera.host));
     order(s, -1);

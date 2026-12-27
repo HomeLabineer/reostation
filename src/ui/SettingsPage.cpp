@@ -186,7 +186,7 @@ void SettingsPage::setCameras(const QList<Camera> &cams)
             m_list->setCurrentItem(i);
         return i;
     };
-    add(tr("ReoViewer"), Program);
+    add(tr("ReoStation"), Program);
     for (const Device &d : all) {
         if (auto *i = add(d.single ? tr("%1: System").arg(d.name) : all.size() > 1 ? d.name : tr("Recorder"), recorder(d.number)); all.size() > 1 && !d.single) {
             QFont f = i->font();

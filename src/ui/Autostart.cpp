@@ -19,7 +19,7 @@ namespace autostart {
 
 QString path()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/autostart/io.github.homelabineer.ReoViewer.desktop");
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/autostart/io.github.homelabineer.ReoStation.desktop");
 }
 
 bool on() { return QFile::exists(path()); }
@@ -36,7 +36,7 @@ bool set(bool on)
         program.replace(QLatin1StringView(c), QStringLiteral("\\\\") + QLatin1StringView(c));
     program.replace(u'%', QStringLiteral("%%"));
     return f.open(QIODevice::WriteOnly)
-        && f.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=ReoViewer\nIcon=io.github.homelabineer.ReoViewer\nExec=\"%1\" --hidden\nTerminal=false\nX-GNOME-Autostart-enabled=true\n").arg(program).toUtf8()) > 0
+        && f.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=ReoStation\nIcon=io.github.homelabineer.ReoStation\nExec=\"%1\" --hidden\nTerminal=false\nX-GNOME-Autostart-enabled=true\n").arg(program).toUtf8()) > 0
         && f.commit();
 }
 
@@ -47,7 +47,7 @@ bool sandboxed() { return QFile::exists(QStringLiteral("/.flatpak-info")); }
 AutostartRequest::AutostartRequest(bool on, QObject *parent, std::function<void(bool)> done) : QObject(parent), m_on(on), m_done(std::move(done))
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
-    const QString token = QStringLiteral("reoviewer%1").arg(QRandomGenerator::global()->generate());
+    const QString token = QStringLiteral("reostation%1").arg(QRandomGenerator::global()->generate());
     const QString sender = bus.baseService().mid(1).replace(u'.', u'_');
     const QString service = QStringLiteral("org.freedesktop.portal.Desktop");
     // Listening first, or a quick answer would be missed.
@@ -56,9 +56,9 @@ AutostartRequest::AutostartRequest(bool on, QObject *parent, std::function<void(
     QDBusMessage m = QDBusMessage::createMethodCall(service, QStringLiteral("/org/freedesktop/portal/desktop"),
                                                     QStringLiteral("org.freedesktop.portal.Background"), QStringLiteral("RequestBackground"));
     m << QString() << QVariantMap{{QStringLiteral("handle_token"), token},
-                                  {QStringLiteral("reason"), tr("Start ReoViewer in the tray when you sign in")},
+                                  {QStringLiteral("reason"), tr("Start ReoStation in the tray when you sign in")},
                                   {QStringLiteral("autostart"), on},
-                                  {QStringLiteral("commandline"), QStringList{QStringLiteral("reoviewer"), QStringLiteral("--hidden")}}};
+                                  {QStringLiteral("commandline"), QStringList{QStringLiteral("reostation"), QStringLiteral("--hidden")}}};
     auto *w = new QDBusPendingCallWatcher(bus.asyncCall(m), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
         if (QDBusPendingReply<QDBusObjectPath>(*w).isError())

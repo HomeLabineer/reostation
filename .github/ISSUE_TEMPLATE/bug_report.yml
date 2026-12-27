@@ -24,7 +24,7 @@ body:
     id: report
     attributes:
       label: Report
-      description: In ReoViewer, open About and click "Report a problem…", then paste the text here. If ReoViewer doesn't start, run `reoviewer --diagnostics` in a terminal.
+      description: In ReoStation, open About and click "Report a problem…", then paste the text here. If ReoStation doesn't start, run `reostation --diagnostics` in a terminal.
       render: text
     validations:
       required: true

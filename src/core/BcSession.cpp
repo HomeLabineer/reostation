@@ -25,7 +25,7 @@ static QByteArray tag(const QByteArray &xml, const char *name)
 
 QString outdated(const QString &host)
 {
-    return QStringLiteral("%1 only supports outdated encryption, so ReoViewer won't send it your password. Its firmware is probably years old. Update it in the Reolink app or from reolink.com, then try again.").arg(host);
+    return QStringLiteral("%1 only supports outdated encryption, so ReoStation won't send it your password. Its firmware is probably years old. Update it in the Reolink app or from reolink.com, then try again.").arg(host);
 }
 
 bool answers(const QString &host, quint16 port, int timeoutMs)
@@ -199,7 +199,7 @@ void Session::login()
         throw Outdated(outdated(m_ep.host));
     const QString nonce = QString::fromUtf8(tag(hello.xml, "nonce"));
     if (nonce.isEmpty())
-        throw Error(QStringLiteral("ReoViewer doesn't support the sign-in method %1 uses. Check for updates to ReoViewer and the device's firmware").arg(m_ep.host));
+        throw Error(QStringLiteral("ReoStation doesn't support the sign-in method %1 uses. Check for updates to ReoStation and the device's firmware").arg(m_ep.host));
 
     const QByteArray body = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<LoginUser version=\"1.1\">\n<userName>"
         + hashString(m_ep.user + nonce).toLatin1() + "</userName>\n<password>"

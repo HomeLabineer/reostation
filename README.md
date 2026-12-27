@@ -1,6 +1,6 @@
 <p align="center"><img src="packaging/icon-128.png" width="96" alt=""></p>
-<h1 align="center">ReoViewer</h1>
-<p align="center">A native Linux app for Reolink cameras and recorders.</p>
+<h1 align="center">ReoStation</h1>
+<p align="center">A native Linux app for Reolink cameras and recorders.<br><sub>Not affiliated with Reolink.</sub></p>
 <p align="center">Docs (<i>coming soon</i>) · Tutorials (<i>coming soon</i>) · <a href="../../issues">Report a problem</a></p>
 
 ![Demo: a courier rings the doorbell and is answered, the events of a day and a night are looked through, and a recording of the dog is trimmed](docs/images/demo.gif)
@@ -40,9 +40,9 @@ Click a picture to see it larger.
 ## Install
 
 - **Flatpak:** *coming soon*
-- **From source:** four commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build)
+- **From source:** five commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build)
 
-ReoViewer runs on Wayland and X11. When it starts, enter your recorder's address, or let it find Reolink devices on your network.
+ReoStation runs on Wayland and X11. When it starts, enter your recorder's address, or let it find Reolink devices on your network.
 
 ## Tested with
 
@@ -57,7 +57,7 @@ Battery cameras need a recorder or a hub. Not tried at all yet: the Home Hub, AM
 
 ## Privacy
 
-ReoViewer talks to your own devices, and to nothing outside your network unless you ask it to. Two things can reach out, both your choice:
+ReoStation talks to your own devices, and to nothing outside your network unless you ask it to. Two things can reach out, both your choice:
 
 - **Checking for updates** asks GitHub for the latest version number. It happens when you click the button, or once a day if you turn that on. It's off by default.
 - **Reporting a problem** opens GitHub in your browser. You post the report yourself, after reading it. It leaves out names, addresses and passwords.
@@ -66,14 +66,14 @@ Your password stays in your desktop's keyring, and nothing on a device changes u
 
 ## Help
 
-- **Something's wrong?** In ReoViewer, open About and choose *Report a problem*, then [open an issue](../../issues).
+- **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues).
 - **Shortcuts and details:** [keyboard and mouse](docs/keyboard-and-mouse.md) · [all features and known limits](docs/features.md)
 - **Support the project:** *coming soon*
 - **Want to help?** See [CONTRIBUTING.md](CONTRIBUTING.md). What's new is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Built with AI
 
-AI wrote nearly all of ReoViewer's code and text, directed by HomeLabineer and tested on real cameras.
+AI wrote nearly all of ReoStation's code and text, directed by HomeLabineer and tested on real cameras.
 
 - **Claude Opus 5.6** (Claude Code): design, code, tests, docs and the demo house
 - **Claude Haiku 5.5** (Claude Code): looking things up in protocol documentation
@@ -83,8 +83,8 @@ AI wrote nearly all of ReoViewer's code and text, directed by HomeLabineer and t
 
 Copyright © 2026 HomeLabineer and contributors.
 
-ReoViewer is free software under the [GNU General Public License](LICENSE), version 3 or any later version. You may use, change and share it. If you pass on a changed version, share its source under the same terms. It comes without any warranty.
+ReoStation is free software under the [GNU General Public License](LICENSE), version 3 or any later version. You may use, change and share it. If you pass on a changed version, share its source under the same terms. It comes without any warranty.
 
-ReoViewer is built with [Qt](https://www.qt.io), [mpv](https://mpv.io) and [FFmpeg](https://ffmpeg.org). Much of what it knows about Reolink's protocol comes from [reolink_aio](https://github.com/starkillerOG/reolink_aio). See [THIRD_PARTY.md](THIRD_PARTY.md).
+ReoStation is built with [Qt](https://www.qt.io), [mpv](https://mpv.io) and [FFmpeg](https://ffmpeg.org). Much of what it knows about Reolink's protocol comes from [reolink_aio](https://github.com/starkillerOG/reolink_aio). See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Not affiliated with Reolink.

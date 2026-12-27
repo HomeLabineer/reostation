@@ -1065,7 +1065,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             option("allowSiren")->click(); // off while it sounds
             check("stopping always works", siren->isEnabled());
             siren->click();
-            check("a siren that is off is greyed out", waitFor([&] { return !siren->isEnabled(); }, 5000) && siren->isVisible() && siren->toolTip() == LiveView::tr("Turned off in ReoViewer's settings"));
+            check("a siren that is off is greyed out", waitFor([&] { return !siren->isEnabled(); }, 5000) && siren->isVisible() && siren->toolTip() == LiveView::tr("Turned off in ReoStation's settings"));
             option("allowLight")->click();
             live->maximise(-1);
             check("so are those for all", allSirens->isVisible() && !allSirens->isEnabled() && allLights->isVisible() && !allLights->isEnabled() && allLights->toolTip() == siren->toolTip());
@@ -1270,7 +1270,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                         s->disconnectFromHost();
                     });
             });
-            const auto release = [](const char *tag) { return QByteArray("{\"tag_name\":\"") + tag + "\",\"html_url\":\"https://github.com/HomeLabineer/reoviewer/releases/tag/" + tag + "\"}"; };
+            const auto release = [](const char *tag) { return QByteArray("{\"tag_name\":\"") + tag + "\",\"html_url\":\"https://github.com/HomeLabineer/reostation/releases/tag/" + tag + "\"}"; };
             updates::address = QUrl(QStringLiteral("http://127.0.0.1:%1/latest").arg(web.serverPort()));
             auto *button = w->about()->findChild<QPushButton *>(QStringLiteral("checkUpdates")), *get = w->about()->findChild<QPushButton *>(QStringLiteral("getUpdate"));
             auto *text = w->about()->findChild<QLabel *>(QStringLiteral("updateText"));
@@ -1292,11 +1292,11 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 return text->text();
             };
             answer = release("v99.1.0");
-            check("a newer version is found", ask().contains(QStringLiteral("ReoViewer 99.1.0 is available")) && get->isVisible());
+            check("a newer version is found", ask().contains(QStringLiteral("ReoStation 99.1.0 is available")) && get->isVisible());
             shot(QStringLiteral("updates-new"));
-            check("the question says nothing about anyone", !last.contains(REOVIEWER_VERSION) && !last.contains("Demo") && !last.contains("Linux") && last.contains("Accept-Language: en\r\n") && last.count("\r\n") < 12);
+            check("the question says nothing about anyone", !last.contains(REOSTATION_VERSION) && !last.contains("Demo") && !last.contains("Linux") && last.contains("Accept-Language: en\r\n") && last.count("\r\n") < 12);
             std::printf("%s", last.constData());
-            answer = release("v" REOVIEWER_VERSION);
+            answer = release("v" REOSTATION_VERSION);
             check("this one is the latest", ask().contains(QStringLiteral("latest version")) && !get->isVisible());
             status = "404 Not Found";
             check("before the first release", ask().contains(QStringLiteral("No version has been published")));
@@ -1790,7 +1790,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     for (const QString &x : std::as_const(leaks))
                         std::printf("      leaks: %s\n", qPrintable(x == cabin.ep.password ? QStringLiteral("the password") : x));
                     check("with nothing private in it", leaks.isEmpty());
-                    check("and with what helps", t.contains(QStringLiteral(REOVIEWER_VERSION)) && t.contains(QStringLiteral("firmware v1.0.0")) && t.contains(QStringLiteral("1920 x 1080")) && t.contains(QStringLiteral("Log")) && t.contains(QStringLiteral("not connected")));
+                    check("and with what helps", t.contains(QStringLiteral(REOSTATION_VERSION)) && t.contains(QStringLiteral("firmware v1.0.0")) && t.contains(QStringLiteral("1920 x 1080")) && t.contains(QStringLiteral("Log")) && t.contains(QStringLiteral("not connected")));
                     d->reject();
                 }
             }
@@ -2039,7 +2039,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         w->door()->take(message(other, "MD", "people"));
         check("an alert has a picture", waitFor([&] { return told().contains(w->cameras()[3].name) && told().contains(QStringLiteral("| picture 480x")); }, 8000));
         std::printf("      %s\n", qPrintable(told()));
-        QFile::copy(QStringLiteral("/tmp/reoviewer-test-picture.ppm"), dir + QStringLiteral("/alerts-picture.ppm"));
+        QFile::copy(QStringLiteral("/tmp/reostation-test-picture.ppm"), dir + QStringLiteral("/alerts-picture.ppm"));
         check("and offers both", told().contains(QStringLiteral("Live, Recording")));
         desk.call(QStringLiteral("Press"), QStringLiteral("recording"));
         check("its recording opens", waitFor([&] { return w->isVisible() && pb->isVisible() && pb->channels() == QList<int>{other}; }, 5000) && qAbs(pb->now().secsTo(QDateTime::currentDateTime())) < 30);

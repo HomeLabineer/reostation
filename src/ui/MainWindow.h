@@ -53,7 +53,7 @@ public:
     EventsPage *events() const { return m_events; }
     void showRecorder(int number = -1); // -1: the first
     void showSettings();
-    void toFront(); // from the tray, or when ReoViewer is started again
+    void toFront(); // from the tray, or when ReoStation is started again
     void quit();
     AlertSettings *alertSettings() const { return m_alertSettings; }
     void setTray(bool on); // here and in the settings

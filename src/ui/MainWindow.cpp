@@ -105,7 +105,7 @@ static void pressWith(QWidget *window, QAbstractButton *b, const QString &keys)
 MainWindow::MainWindow()
 {
     qDBusRegisterMetaType<NoticePicture>();
-    setWindowTitle(tr("ReoViewer"));
+    setWindowTitle(tr("ReoStation"));
     resize(1440, 880);
     m_settings = Settings::load();
     Volumes::all().restore(m_settings.ownVolume, m_settings.volumes);
@@ -221,7 +221,7 @@ MainWindow::MainWindow()
     m_setupButton = new QToolButton;
     m_setupButton->setIcon(theme::icon(QStringLiteral("settings")));
     m_setupButton->setText(tr("Settings"));
-    m_setupButton->setToolTip(tr("Settings for ReoViewer, your recorder and your cameras (Ctrl+,)"));
+    m_setupButton->setToolTip(tr("Settings for ReoStation, your recorder and your cameras (Ctrl+,)"));
     m_setupButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_setupButton->setCheckable(true);
     m_setupButton->setIconSize({18, 18});
@@ -243,7 +243,7 @@ MainWindow::MainWindow()
     QTimer::singleShot(30000, this, &MainWindow::lookForUpdate); // the cameras go first
     m_aboutButton = new QToolButton;
     m_aboutButton->setIcon(theme::icon(QStringLiteral("about")));
-    m_aboutButton->setToolTip(tr("About ReoViewer"));
+    m_aboutButton->setToolTip(tr("About ReoStation"));
     m_aboutButton->setAccessibleName(m_aboutButton->toolTip());
     m_aboutButton->setCheckable(true);
     m_aboutButton->setIconSize({18, 18});
@@ -277,7 +277,7 @@ MainWindow::MainWindow()
     auto *logo = new QLabel;
     logo->setPixmap(QIcon(QStringLiteral(":/packaging/icon-64.png")).pixmap(QSize(24, 24), devicePixelRatioF()));
     brand->addWidget(logo);
-    auto *name = new QLabel(tr("ReoViewer"));
+    auto *name = new QLabel(tr("ReoStation"));
     name->setObjectName(QStringLiteral("title"));
     brand->addWidget(name, 1);
     auto *hide = new QToolButton;
@@ -544,7 +544,7 @@ QWidget *MainWindow::programSettings()
         l->setObjectName(QString::fromLatin1(kind));
         return l;
     };
-    all->addWidget(label(tr("ReoViewer"), "heading"));
+    all->addWidget(label(tr("ReoStation"), "heading"));
     const auto card = [&](const QString &title) {
         auto *f = new QFrame;
         f->setObjectName(QStringLiteral("card"));
@@ -631,7 +631,7 @@ QWidget *MainWindow::programSettings()
     connect(volume, &QCheckBox::clicked, this, [](bool on) { Volumes::all().setOn(on); });
     auto *sounds = card(tr("Sound"));
     sounds->addWidget(volume);
-    auto *soundNote = label(tr("Adds a volume slider next to the speaker icon, both live and in recordings. ReoViewer remembers the level for each camera. When off, only your system volume applies."), "muted");
+    auto *soundNote = label(tr("Adds a volume slider next to the speaker icon, both live and in recordings. ReoStation remembers the level for each camera. When off, only your system volume applies."), "muted");
     soundNote->setWordWrap(true);
     sounds->addWidget(soundNote);
     auto *names = new QCheckBox(tr("Show camera names (T)"));
@@ -654,7 +654,7 @@ QWidget *MainWindow::programSettings()
     m_labelNote = label({}, "muted");
     m_labelNote->setWordWrap(true);
     pictures->addWidget(m_labelNote);
-    auto *places = label(tr("ReoViewer's labels appear only on this screen, never in recordings. To move them, use Customize on the Live page. In live view they show this computer's time, which can be a second or two ahead of the video.\n\nCamera labels are permanent. They appear in every recording and saved clip on every device, so they're better for evidence. To set them up, select a camera on the left and find Name and on-screen text."), "muted");
+    auto *places = label(tr("ReoStation's labels appear only on this screen, never in recordings. To move them, use Customize on the Live page. In live view they show this computer's time, which can be a second or two ahead of the video.\n\nCamera labels are permanent. They appear in every recording and saved clip on every device, so they're better for evidence. To set them up, select a camera on the left and find Name and on-screen text."), "muted");
     places->setWordWrap(true);
     pictures->addWidget(places);
     auto *ring = new QCheckBox(tr("Alert me when the doorbell rings"));
@@ -677,7 +677,7 @@ QWidget *MainWindow::programSettings()
     });
     auto *alertCard = card(tr("Alerts"));
     alertCard->addWidget(m_alertSettings);
-    auto *when = label(tr("Alerts appear as desktop notifications while ReoViewer is running. To get them with the window closed, turn on the tray option below."), "muted");
+    auto *when = label(tr("Alerts appear as desktop notifications while ReoStation is running. To get them with the window closed, turn on the tray option below."), "muted");
     when->setWordWrap(true);
     alertCard->addWidget(when);
     auto *withPicture = new QCheckBox(tr("Include a picture in alerts"));
@@ -696,7 +696,7 @@ QWidget *MainWindow::programSettings()
         m_settings.save();
     });
     alertCard->addWidget(offline);
-    m_trayBox = new QCheckBox(tr("Keep ReoViewer running in the tray when I close the window"));
+    m_trayBox = new QCheckBox(tr("Keep ReoStation running in the tray when I close the window"));
     connect(m_trayBox, &QCheckBox::clicked, this, [this](bool on) {
         setTray(on);
         if (!on && autostart::on()) // it would start without a trace
@@ -705,16 +705,16 @@ QWidget *MainWindow::programSettings()
     });
     auto *background = card(tr("Background"));
     background->addWidget(m_trayBox);
-    m_autoBox = new QCheckBox(tr("Start ReoViewer in the tray when I sign in"));
+    m_autoBox = new QCheckBox(tr("Start ReoStation in the tray when I sign in"));
     m_autoBox->setChecked(autostart::on());
     connect(m_autoBox, &QCheckBox::clicked, this, &MainWindow::setAutostart);
     background->addWidget(m_autoBox);
-    auto *trayNote = label(QSystemTrayIcon::isSystemTrayAvailable() ? tr("In the tray, ReoViewer only watches for alerts and doesn't load video. To quit, use the tray icon or press Ctrl+Q.")
-                                                                    : tr("Your desktop doesn't have a tray, so closing the window quits ReoViewer. On GNOME, the AppIndicator extension adds one."), "muted");
+    auto *trayNote = label(QSystemTrayIcon::isSystemTrayAvailable() ? tr("In the tray, ReoStation only watches for alerts and doesn't load video. To quit, use the tray icon or press Ctrl+Q.")
+                                                                    : tr("Your desktop doesn't have a tray, so closing the window quits ReoStation. On GNOME, the AppIndicator extension adds one."), "muted");
     trayNote->setWordWrap(true);
     background->addWidget(trayNote);
     auto *fresh = card(tr("Updates"));
-    auto *daily = new QCheckBox(tr("Check for a new version of ReoViewer once a day"));
+    auto *daily = new QCheckBox(tr("Check for a new version of ReoStation once a day"));
     daily->setObjectName(QStringLiteral("dailyUpdates"));
     daily->setChecked(m_settings.checkUpdates);
     connect(daily, &QCheckBox::clicked, this, [this](bool on) {
@@ -735,7 +735,7 @@ QWidget *MainWindow::programSettings()
     qobject_cast<QHBoxLayout *>(lock->itemAt(lock->count() - 1)->layout())->insertWidget(1, remove);
     const auto tell = [=, this] {
         const bool on = !m_settings.pin.isEmpty();
-        state->setText(on ? tr("On. ReoViewer asks for it whenever you open the settings, and again after five minutes of inactivity.") : tr("Off. Anyone using this computer can change the settings."));
+        state->setText(on ? tr("On. ReoStation asks for it whenever you open the settings, and again after five minutes of inactivity.") : tr("Off. Anyone using this computer can change the settings."));
         set->setText(on ? tr("Change PIN…") : tr("Set PIN…"));
         remove->setVisible(on);
     };
@@ -766,7 +766,7 @@ QWidget *MainWindow::programSettings()
                           one(tr("All sirens button"), "allowAllSirens", "allSirensPin", 3, &Settings::allSirens, &Settings::allSirensPin)};
     m_deterBox = new QVBoxLayout;
     buttons->addLayout(m_deterBox);
-    auto *about = label(tr("If no PIN is required, ReoViewer asks you to confirm before it sounds a siren or turns on all floodlights. Turning off a single-camera button, or requiring a PIN for it, also applies to the matching “all” button.\n\nThese settings only affect the buttons on the Live page. They don't change what the cameras do automatically or what other apps can do."), "muted");
+    auto *about = label(tr("If no PIN is required, ReoStation asks you to confirm before it sounds a siren or turns on all floodlights. Turning off a single-camera button, or requiring a PIN for it, also applies to the matching “all” button.\n\nThese settings only affect the buttons on the Live page. They don't change what the cameras do automatically or what other apps can do."), "muted");
     about->setWordWrap(true);
     buttons->addWidget(about);
     const auto showButtons = [=, this] {
@@ -1011,7 +1011,7 @@ void MainWindow::send(int key, const QImage &picture)
     }
     QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
                                                     QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
-    m << QStringLiteral("ReoViewer") << n.id << QGuiApplication::desktopFileName() << n.title << n.text.toHtmlEscaped() << buttons << hints << n.milliseconds;
+    m << QStringLiteral("ReoStation") << n.id << QGuiApplication::desktopFileName() << n.title << n.text.toHtmlEscaped() << buttons << hints << n.milliseconds;
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, key, serial = n.serial] {
         const QDBusPendingReply<uint> r = *w;
@@ -1139,9 +1139,9 @@ void MainWindow::setTray(bool on)
     QApplication::setQuitOnLastWindowClosed(!on);
     if (on && !m_tray) {
         m_tray = new QSystemTrayIcon(windowIcon().isNull() ? QApplication::windowIcon() : windowIcon(), this);
-        m_tray->setToolTip(tr("ReoViewer"));
+        m_tray->setToolTip(tr("ReoStation"));
         auto *menu = new QMenu(this);
-        menu->addAction(tr("Open ReoViewer"), this, &MainWindow::toFront);
+        menu->addAction(tr("Open ReoStation"), this, &MainWindow::toFront);
         menu->addAction(tr("Quit"), this, &MainWindow::quit);
         m_tray->setContextMenu(menu);
         connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
@@ -1179,7 +1179,7 @@ void MainWindow::closeEvent(QCloseEvent *e)
     if (!m_settings.trayTold) {
         m_settings.trayTold = true;
         m_settings.save();
-        notify(2'000'000, tr("ReoViewer is still running"), tr("It's in the tray, watching for alerts. You can quit from there."), tr("Open"), -1, [this] { toFront(); });
+        notify(2'000'000, tr("ReoStation is still running"), tr("It's in the tray, watching for alerts. You can quit from there."), tr("Open"), -1, [this] { toFront(); });
     }
 }
 
@@ -1241,7 +1241,7 @@ void MainWindow::setAutostart(bool on)
         new AutostartRequest(on, this, [this, on](bool ok) {
             m_autoBox->setEnabled(true);
             if (!ok)
-                note(on ? tr("Your desktop didn't allow ReoViewer to start when you sign in") : tr("Your desktop didn't turn this off. Try its own autostart settings."));
+                note(on ? tr("Your desktop didn't allow ReoStation to start when you sign in") : tr("Your desktop didn't turn this off. Try its own autostart settings."));
             autostartChanged(on);
         });
         return;
@@ -1419,7 +1419,7 @@ void MainWindow::refusedBy(int number)
     };
     m_lastTold = tr("%1 rejected the password").arg(name);
     inFront() ? note(tr("%1 rejected the saved password.").arg(name), tr("Enter password…"), change)
-                     : notify(3'000'000 + number, tr("%1 rejected the password").arg(name), tr("ReoViewer stopped trying so you don't get locked out."), tr("Enter password"), -1, change);
+                     : notify(3'000'000 + number, tr("%1 rejected the password").arg(name), tr("ReoStation stopped trying so you don't get locked out."), tr("Enter password"), -1, change);
 }
 
 void MainWindow::placeToast()
@@ -1541,7 +1541,7 @@ void MainWindow::unlock(const Settings::Recorder &r)
     m_links[r.number].needsUser = false;
     m_links[r.number].attempt = attempt;
     // For the pretend recorder on this computer. A real password belongs in the keyring, never in here.
-    if (const QString p = qEnvironmentVariable("REOVIEWER_DEMO_PASSWORD"); !p.isEmpty() && r.host == u"127.0.0.1") {
+    if (const QString p = qEnvironmentVariable("REOSTATION_DEMO_PASSWORD"); !p.isEmpty() && r.host == u"127.0.0.1") {
         connectTo(r, p, false, attempt);
         return;
     }
@@ -1843,7 +1843,7 @@ void MainWindow::restartItself(const Camera &c)
     d->setObjectName(QStringLiteral("restartDialog"));
     d->setWindowTitle(tr("Restart %1").arg(c.name));
     auto *form = new QFormLayout(d);
-    auto *what = new QLabel(tr("Your recorder can't restart its cameras, so ReoViewer has to contact %1 directly. Enter the camera's own address and password. The password may be different from the recorder's.\n\n%1 will be offline and won't record for a minute or two.").arg(c.name));
+    auto *what = new QLabel(tr("Your recorder can't restart its cameras, so ReoStation has to contact %1 directly. Enter the camera's own address and password. The password may be different from the recorder's.\n\n%1 will be offline and won't record for a minute or two.").arg(c.name));
     what->setTextFormat(Qt::PlainText);
     what->setWordWrap(true);
     what->setMinimumWidth(440);
@@ -1898,7 +1898,7 @@ void MainWindow::restartItself(const Camera &c)
                 bc::setRejected(ep, false); // it gets one try
             care::restartDirectly(ep, uid);
             if (save && !typed.isEmpty() && !Settings::readOnly)
-                secrets::store(entry, QStringLiteral("ReoViewer: ") + address, typed, &error);
+                secrets::store(entry, QStringLiteral("ReoStation: ") + address, typed, &error);
             return true;
         }, [=, this](bool) {
             if (keep->isChecked()) {
@@ -1930,7 +1930,7 @@ void MainWindow::findDevices(QWidget *d)
     form->setRowVisible(list, false);
     form->setRowVisible(text, true);
     if (nets.isEmpty()) {
-        text->setText(tr("ReoViewer couldn't find a home network to search. Enter the address instead."));
+        text->setText(tr("ReoStation couldn't find a home network to search. Enter the address instead."));
         return;
     }
     QStringList names;
@@ -1949,7 +1949,7 @@ void MainWindow::findDevices(QWidget *d)
             i->setData(Qt::UserRole, a);
         }
         form->setRowVisible(list, !all.isEmpty());
-        text->setText((all.isEmpty() ? tr("No Reolink devices found on %1.") : d->property("which").isValid() ? tr("Found on %1. Devices don't show their names here, but ReoViewer makes sure it's %2 before restarting it.").arg(QStringLiteral("%1"), d->property("which").toString()) : tr("Found on %1. Click one to use its address. You don't need to add cameras that are connected to a recorder.")).arg(names.join(QStringLiteral(", ")))
+        text->setText((all.isEmpty() ? tr("No Reolink devices found on %1.") : d->property("which").isValid() ? tr("Found on %1. Devices don't show their names here, but ReoStation makes sure it's %2 before restarting it.").arg(QStringLiteral("%1"), d->property("which").toString()) : tr("Found on %1. Click one to use its address. You don't need to add cameras that are connected to a recorder.")).arg(names.join(QStringLiteral(", ")))
                       + u' ' + tr("Not listed? If it's on another network, enter the start of its address, such as 192.168.20, and click Find again."));
     }, [=](const QString &e) {
         button->setEnabled(true);
@@ -1962,7 +1962,7 @@ static const QString kWebOff = QStringLiteral("web access is off");
 void MainWindow::askForWeb(const Settings::Recorder &r, const QString &password)
 {
     auto *box = new QMessageBox(QMessageBox::Question, tr("Turn on web access?"),
-                                tr("ReoViewer connected to %1, but its web access is turned off. That's normal for new Reolink cameras. ReoViewer needs encrypted web access (HTTPS) for settings and the calendar.\n\nTurn it on? Nothing else on the device changes, and you can turn it off again in the Reolink app.").arg(r.host),
+                                tr("ReoStation connected to %1, but its web access is turned off. That's normal for new Reolink cameras. ReoStation needs encrypted web access (HTTPS) for settings and the calendar.\n\nTurn it on? Nothing else on the device changes, and you can turn it off again in the Reolink app.").arg(r.host),
                                 QMessageBox::Cancel, this);
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->setObjectName(QStringLiteral("webOff"));
@@ -2034,7 +2034,7 @@ void MainWindow::connectTo(Settings::Recorder r, const QString &password, bool a
         }
         f.cams = http.cameras();
         f.cert = http.certificate();
-        if (asked && !secrets::store(r.keyringEntry(), QStringLiteral("ReoViewer: ") + r.host, ep.password, &f.warning) && f.warning.isEmpty())
+        if (asked && !secrets::store(r.keyringEntry(), QStringLiteral("ReoStation: ") + r.host, ep.password, &f.warning) && f.warning.isEmpty())
             f.warning = QStringLiteral("Couldn't save the password.");
         return f;
     }, [=, this](const Found &f) mutable {
@@ -2146,7 +2146,7 @@ void MainWindow::settle(bool now)
         m_retry->start();
     if (!gone.isEmpty() && gone != m_missing) {
         m_missing = gone;
-        note(tr("Can't reach %1. ReoViewer will keep trying.").arg(gone.join(QStringLiteral(", "))));
+        note(tr("Can't reach %1. ReoStation will keep trying.").arg(gone.join(QStringLiteral(", "))));
     }
 }
 
@@ -2322,7 +2322,7 @@ void MainWindow::fillRecorders()
         connect(edit, &QPushButton::clicked, this, [this, r] { askForDevice(r, {}); });
         connect(gone, &QPushButton::clicked, this, [this, r, l] {
             auto *box = new QMessageBox(QMessageBox::Question, l.single ? tr("Remove this camera?") : tr("Remove this recorder?"),
-                                        (l.single ? tr("This removes %1 from ReoViewer. Nothing changes on the camera, and its password stays in your keyring.") : tr("This removes %1 and its cameras from ReoViewer. Nothing changes on the recorder, and its password stays in your keyring.")).arg(r.host), QMessageBox::Cancel, this);
+                                        (l.single ? tr("This removes %1 from ReoStation. Nothing changes on the camera, and its password stays in your keyring.") : tr("This removes %1 and its cameras from ReoStation. Nothing changes on the recorder, and its password stays in your keyring.")).arg(r.host), QMessageBox::Cancel, this);
             box->setAttribute(Qt::WA_DeleteOnClose);
             box->setTextFormat(Qt::PlainText);
             auto *yes = box->addButton(tr("Remove"), QMessageBox::AcceptRole);
@@ -2499,14 +2499,14 @@ void MainWindow::lookForUpdate()
     m_settings.checkedUpdates = now;
     m_settings.save();
     runAsync(this, [] { return updates::latest(); }, [this](const updates::Release &r) {
-        if (!updates::newer(r.version, QStringLiteral(REOVIEWER_VERSION)))
+        if (!updates::newer(r.version, QStringLiteral(REOSTATION_VERSION)))
             return;
         m_about->show(r);
         if (m_settings.toldUpdate == r.version)
             return;
         m_settings.toldUpdate = r.version;
         m_settings.save();
-        const QString text = tr("ReoViewer %1 is available").arg(r.version);
+        const QString text = tr("ReoStation %1 is available").arg(r.version);
         const auto open = [this] {
             toFront();
             showAbout();

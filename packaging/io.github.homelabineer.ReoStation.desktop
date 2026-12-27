@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=ReoViewer
-GenericName=Security camera viewer
+Name=ReoStation
+GenericName=Security cameras
 Comment=Watch cameras, look back and save clips from a Reolink recorder
-Exec=reoviewer
-Icon=io.github.homelabineer.ReoViewer
+Exec=reostation
+Icon=io.github.homelabineer.ReoStation
 Terminal=false
 Categories=AudioVideo;Video;Qt;
 Keywords=camera;nvr;cctv;reolink;recording;

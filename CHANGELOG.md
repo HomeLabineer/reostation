@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.0 (2026-12-27)
+
+- ReoViewer is now called ReoStation, with a new icon. It does a lot more than view
+
 ## 0.26.0 (2026-12-27)
 
 - The calendars on the Events and Recordings pages show a dot under days with recordings and dim the others

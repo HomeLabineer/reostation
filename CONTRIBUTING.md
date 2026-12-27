@@ -1,6 +1,6 @@
 # Contributing
 
-Reports from hardware we don't have are the most useful help right now, above all PTZ, dual-lens and battery cameras, the Duo 3, the Home Hub, and recorders other than the RLN36. In ReoViewer, open About and choose *Report a problem*. It writes a report without names, addresses or passwords that you can paste into an issue.
+Reports from hardware we don't have are the most useful help right now, above all PTZ, dual-lens and battery cameras, the Duo 3, the Home Hub, and recorders other than the RLN36. In ReoStation, open About and choose *Report a problem*. It writes a report without names, addresses or passwords that you can paste into an issue.
 
 ## Build
 
@@ -8,6 +8,10 @@ You need CMake, Ninja, a C++20 compiler, Qt 6.5 or newer, libmpv, FFmpeg, libsec
 
 ```bash
 sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel mpv-devel ffmpeg-devel libsecret-devel pulseaudio-libs-devel openssl-devel
+```
+
+```bash
+git clone https://github.com/HomeLabineer/reostation.git && cd reostation
 ```
 
 ```bash
@@ -22,7 +26,9 @@ cmake --build build
 cmake --install build --prefix ~/.local
 ```
 
-Add `-DREOVIEWER_SANITIZE=ON` to the second command for memory checks. If you package ReoViewer, set `-DREOVIEWER_CHANNEL=dnf`, `apt`, `file` (a Flatpak people download by hand) or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
+Then open ReoStation from your app menu, or run `reostation`.
+
+Add `-DREOSTATION_SANITIZE=ON` to the first `cmake` command for memory checks. If you package ReoStation, set `-DREOSTATION_CHANNEL=dnf`, `apt`, `file` (a Flatpak people download by hand) or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
 
 ## Test
 
@@ -50,18 +56,18 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `old` | Firmware with outdated encryption | `OLD=1` |
 | `side` | A camera that sends its video sideways | Footage from `sideways.sh` |
 
-`reoviewer --self-test DIR TIME PART` also runs against your own recorder. It never changes settings there, and parts that would are refused. Go easy on it: many quick starts can use up a recorder's playback connections for a few minutes.
+`reostation --self-test DIR TIME PART` also runs against your own recorder. It never changes settings there, and parts that would are refused. Go easy on it: many quick starts can use up a recorder's playback connections for a few minutes.
 
 ## Build the Flatpak
 
 This needs `org.flatpak.Builder` and `org.kde.Sdk//6.11` from Flathub.
 
 ```bash
-flatpak run org.flatpak.Builder --user --force-clean --state-dir=build/flatpak-state --repo=build/flatpak-repo build/flatpak packaging/io.github.homelabineer.ReoViewer.yml
+flatpak run org.flatpak.Builder --user --force-clean --state-dir=build/flatpak-state --repo=build/flatpak-repo build/flatpak packaging/io.github.homelabineer.ReoStation.yml
 ```
 
 ```bash
-flatpak build-bundle build/flatpak-repo ReoViewer.flatpak io.github.homelabineer.ReoViewer --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak build-bundle build/flatpak-repo ReoStation.flatpak io.github.homelabineer.ReoStation --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
 
 ## The README's clip
@@ -78,7 +84,7 @@ python3 tools/demo-set/clip.py /tmp/clip docs/images/demo.gif 1
 
 ## Send a change
 
-- ReoViewer is under the GPL 3.0 or later. By sending a change, you agree that it's shared under the same license, and that it's yours to share. You keep the copyright to your part.
+- ReoStation is under the GPL 3.0 or later. By sending a change, you agree that it's shared under the same license, and that it's yours to share. You keep the copyright to your part.
 - Start new source files with the two `SPDX` lines the others have.
 - Keep `src/core` free of widgets, and add a test for what you fix.
 - On-screen text is plain American English: short, for home users, and buttons say what happens.

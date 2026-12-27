@@ -33,7 +33,7 @@
 
 namespace diagnostics {
 
-const char *const kIssues = "https://github.com/HomeLabineer/reoviewer/issues/new?template=bug_report.yml";
+const char *const kIssues = "https://github.com/HomeLabineer/reostation/issues/new?template=bug_report.yml";
 
 static bool s_crashed = false;
 
@@ -88,7 +88,7 @@ static QString line(const QString &what, const QString &is) { return QStringLite
 
 QString system()
 {
-    QString out = line(QStringLiteral("ReoViewer"), QStringLiteral(REOVIEWER_VERSION) + (QFile::exists(QStringLiteral("/.flatpak-info")) ? QStringLiteral(" (Flatpak)") : QString()));
+    QString out = line(QStringLiteral("ReoStation"), QStringLiteral(REOSTATION_VERSION) + (QFile::exists(QStringLiteral("/.flatpak-info")) ? QStringLiteral(" (Flatpak)") : QString()));
     if (s_crashed)
         out += line(QStringLiteral("Last run"), QStringLiteral("ended unexpectedly"));
     out += line(QStringLiteral("System"), QStringLiteral("%1, %2 %3, %4").arg(QSysInfo::prettyProductName(), QSysInfo::kernelType(), QSysInfo::kernelVersion(), QSysInfo::currentCpuArchitecture()));
@@ -263,7 +263,7 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
         QDesktopServices::openUrl(QUrl(QString::fromLatin1(diagnostics::kIssues))); // the text itself stays out of the address
     });
     connect(save, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getSaveFileName(this, tr("Save the report"), QDir::homePath() + QStringLiteral("/reoviewer-report.txt"));
+        const QString path = QFileDialog::getSaveFileName(this, tr("Save the report"), QDir::homePath() + QStringLiteral("/reostation-report.txt"));
         if (path.isEmpty())
             return;
         QFile f(path);

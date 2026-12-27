@@ -12,7 +12,7 @@ The long list. It will move to the docs website later.
 - Show the last four hours below an open camera. Click a moment to open its recording.
 - Listen to one camera at a time, with a separate volume for each camera if you want one.
 - Hold to talk, for up to two minutes at a time, or play one of the doorbell's recorded messages.
-- Turn on one floodlight or all of them, and sound one siren or all of them. ReoViewer asks first, and can require your PIN. Each button can be turned off.
+- Turn on one floodlight or all of them, and sound one siren or all of them. ReoStation asks first, and can require your PIN. Each button can be turned off.
 - Return to all cameras after no activity.
 - PTZ: move, zoom, focus, saved positions, patrols, a home position and tracking. A second lens shows up as its own camera.
 - Battery cameras play only when you click them, for three minutes at a time.
@@ -23,7 +23,7 @@ The long list. It will move to the docs website later.
 - Several cameras side by side, in sync, with sound from all of them or only some.
 - Boxes around people, vehicles and animals, for a single camera in Clear.
 - Events from all cameras or only the ones you pick; the choice is remembered.
-- Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reoviewer/events`, 500 MB at most.
+- Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reostation/events`, 500 MB at most.
 - Clips are always saved in Clear, exactly as recorded, with optional notes.
 - Cuts of up to 30 minutes: split, remove parts, zoom, switch cameras or show them side by side. Save each camera's original parts, or one finished video. Your last cut is kept.
 - Pictures of anything on screen, in full quality.
@@ -37,7 +37,7 @@ The long list. It will move to the docs website later.
 
 ## Settings
 
-- Names, picture, video quality, lights, detection, recording and alert hours, clock, email, FTP and network. You only see what your device offers, and ReoViewer checks that each change was kept.
+- Names, picture, video quality, lights, detection, recording and alert hours, clock, email, FTP and network. You only see what your device offers, and ReoStation checks that each change was kept.
 - Detection zones and privacy masks, drawn on the camera's picture.
 - Users, disks, firmware, network address and restart. A single camera on a recorder can be restarted, too.
 - An optional PIN for the settings.
@@ -45,12 +45,12 @@ The long list. It will move to the docs website later.
 ## Devices
 
 - Several recorders together, and cameras without one, with the recordings on their memory card.
-- If a device's certificate changes, ReoViewer refuses to sign in until you say it's fine. It also refuses devices that only offer outdated encryption.
+- If a device's certificate changes, ReoStation refuses to sign in until you say it's fine. It also refuses devices that only offer outdated encryption.
 
 ## Updates
 
 - Check for a new version by hand on the About page, or once a day. The daily check is off until you turn it on in the settings.
-- ReoViewer only tells you, with the command that fits how you installed it. It never downloads or installs anything.
+- ReoStation only tells you, with the command that fits how you installed it. It never downloads or installs anything.
 
 ## Known limits
 

@@ -33,10 +33,10 @@ int main(int argc, char **argv)
         qputenv("QT_QPA_PLATFORM", "wayland;xcb");
     const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN"); // Qt takes it away
     QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("reoviewer"));
-    QApplication::setApplicationDisplayName(QStringLiteral("ReoViewer"));
-    QApplication::setApplicationVersion(QStringLiteral(REOVIEWER_VERSION));
-    QApplication::setDesktopFileName(QStringLiteral("io.github.homelabineer.ReoViewer"));
+    QApplication::setApplicationName(QStringLiteral("reostation"));
+    QApplication::setApplicationDisplayName(QStringLiteral("ReoStation"));
+    QApplication::setApplicationVersion(QStringLiteral(REOSTATION_VERSION));
+    QApplication::setDesktopFileName(QStringLiteral("io.github.homelabineer.ReoStation"));
     QIcon icon;
     for (int size : {32, 48, 64, 128, 256})
         icon.addFile(QStringLiteral(":/packaging/icon-%1.png").arg(size));
@@ -81,7 +81,7 @@ int main(int argc, char **argv)
     if (args.isSet(self)) // a test asks nobody outside
         updates::address = QUrl(QStringLiteral("http://127.0.0.1:9/"));
     // A test never changes a device or makes it speak. Only the pretend recorder on this computer may be changed.
-    NvrHttp::readOnly = args.isSet(self) && !(qEnvironmentVariableIsSet("REOVIEWER_DEMO_PASSWORD") && [] {
+    NvrHttp::readOnly = args.isSet(self) && !(qEnvironmentVariableIsSet("REOSTATION_DEMO_PASSWORD") && [] {
         const auto all = Settings::load().recorders;
         return !all.isEmpty() && std::all_of(all.begin(), all.end(), [](const auto &r) { return r.host == u"127.0.0.1"; });
     }());

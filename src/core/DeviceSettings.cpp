@@ -180,7 +180,7 @@ static QList<Group> cameraGroups()
 
 static QList<Group> recorderGroups()
 {
-    static const char *kAddressRisk = "The recorder's address will change. You'll need to update everything that connects to it, such as ReoViewer and Home Assistant. If the address is wrong, you can only fix it with a monitor and mouse connected to the recorder.";
+    static const char *kAddressRisk = "The recorder's address will change. You'll need to update everything that connects to it, such as ReoStation and Home Assistant. If the address is wrong, you can only fix it with a monitor and mouse connected to the recorder.";
     static const char *others = "Other programs that use this, such as Home Assistant, will lose access to your cameras.";
     QList<Group> all{
         group("Recording", "RecV20", "Rec", Group::Parts, {
@@ -221,7 +221,7 @@ static QList<Group> recorderGroups()
             {"rtspEnable", "RTSP", nullptr, "Lets other programs, such as Home Assistant, stream your video.", others, true}, {"rtspPort", "RTSP port", nullptr, nullptr, others},
             {"onvifEnable", "ONVIF", nullptr, "Lets software from other brands find your cameras.", others, true}, {"onvifPort", "ONVIF port", nullptr, nullptr, others},
             {"rtmpEnable", "RTMP", nullptr, nullptr, others, true}, {"rtmpPort", "RTMP port", nullptr, nullptr, others},
-            {"httpEnable", "Unencrypted web access (HTTP)", nullptr, "Encrypted access (HTTPS) stays on because ReoViewer needs it.", others, true}}),
+            {"httpEnable", "Unencrypted web access (HTTP)", nullptr, "Encrypted access (HTTPS) stays on because ReoStation needs it.", others, true}}),
     };
     for (Group &g : all)
         g.wide = true;

@@ -45,7 +45,7 @@ def call(bus, sender, path, iface, method, args, reply):
     if "image-data" in hints:
         wide, high, stride, alpha, bits, channels, data = hints["image-data"]
         picture = f"picture {wide}x{high}" if len(data) == stride * high and stride >= wide * channels else "damaged picture"
-        with open("/tmp/reoviewer-test-picture.ppm", "wb") as f:
+        with open("/tmp/reostation-test-picture.ppm", "wb") as f:
             f.write(b"P6 %d %d 255\n" % (wide, high) + b"".join(bytes(data[y * stride:y * stride + wide * 3]) for y in range(high)))
     shown = f"{title} | {text} | {', '.join(actions[3::2])} | {picture}"
     print(f"notification {now}{' again' if replaces else ''}: {shown}", flush=True)

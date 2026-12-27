@@ -12,7 +12,7 @@ QString OnlyOne::name()
     // In a Flatpak only this folder is the same for every start.
     const QString id = qEnvironmentVariable("FLATPAK_ID");
     return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + (id.isEmpty() ? QString() : QStringLiteral("/app/") + id)
-        + QStringLiteral("/reoviewer-")
+        + QStringLiteral("/reostation-")
         + QString::fromLatin1(QCryptographicHash::hash(settings, QCryptographicHash::Sha256).toHex().left(10));
 }
 

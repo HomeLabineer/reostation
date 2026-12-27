@@ -10,7 +10,7 @@ namespace care {
 struct User {
     QString name;
     bool admin = false; // or may only watch
-    bool self = false;  // the one ReoViewer signs in with
+    bool self = false;  // the one ReoStation signs in with
 };
 QList<User> users(NvrHttp &http, const QString &self);
 QString nameProblem(const QString &name, const QList<User> &there); // empty if it is fine

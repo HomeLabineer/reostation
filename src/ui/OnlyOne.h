@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// One ReoViewer for each person and set of settings: starting it again shows the window that is there.
+// One ReoStation for each person and set of settings: starting it again shows the window that is there.
 #pragma once
 #include <QLocalServer>
 #include <functional>
@@ -13,7 +13,7 @@ public:
     static bool wake(const QString &name, const QByteArray &token);
     // token: lets the window come to the front on Wayland; can be empty.
     bool claim(const QString &name, const std::function<void(const QByteArray &token)> &woken);
-    // Before the window goes: saying goodbye to the recorder takes seconds, and whoever starts ReoViewer
+    // Before the window goes: saying goodbye to the recorder takes seconds, and whoever starts ReoStation
     // meanwhile must get a new one instead of waking this.
     void release();
 };

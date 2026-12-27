@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Answers like a recorder and plays made-up footage, so ReoViewer can be shown and tested without anyone's
+// Answers like a recorder and plays made-up footage, so ReoStation can be shown and tested without anyone's
 // cameras. Nothing here talks to a real device. Type `help` while it runs.
 #include "BcCodec.h"
 #include "Footage.h"
@@ -997,7 +997,7 @@ int main(int argc, char **argv)
     qputenv("QT_QPA_PLATFORM", "offscreen"); // no window, only letters to draw
     QGuiApplication app(argc, argv);
     QCommandLineParser args;
-    args.setApplicationDescription(QStringLiteral("A pretend recorder for ReoViewer, playing made-up footage."));
+    args.setApplicationDescription(QStringLiteral("A pretend recorder for ReoStation, playing made-up footage."));
     args.addHelpOption();
     args.addPositionalArgument(QStringLiteral("footage"), QStringLiteral("The folder tools/demo-set/make.py filled."));
     args.addOption({QStringLiteral("answers"), QStringLiteral("The recorder's stored answers."), QStringLiteral("file"), QStringLiteral("tests/data/recorder.json")});

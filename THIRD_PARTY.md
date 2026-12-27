@@ -1,4 +1,4 @@
-ReoViewer's knowledge of the Reolink native protocol comes from studying reolink_aio
+ReoStation's knowledge of the Reolink native protocol comes from studying reolink_aio
 (https://github.com/starkillerOG/reolink_aio), used under this license:
 
 MIT License
