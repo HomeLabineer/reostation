@@ -17,6 +17,8 @@
 #include "Diagnostics.h"
 #include "DoorWatch.h"
 #include "EventsPage.h"
+#include "Help.h"
+#include "LayoutEditor.h"
 #include "LiveView.h"
 #include "MpvWidget.h"
 #include "PinLock.h"
@@ -234,6 +236,8 @@ MainWindow::MainWindow()
     connect(m_setupButton, &QToolButton::clicked, this, &MainWindow::showSettings);
     m_about = new AboutPage;
     m_pages->addWidget(m_about);
+    m_helpPage = new HelpPage;
+    m_pages->addWidget(m_helpPage);
     connect(m_about, &AboutPage::reportRequested, this, &MainWindow::report);
     connect(m_about, &AboutPage::settingsRequested, this, [this] {
         showSettings();
@@ -254,6 +258,15 @@ MainWindow::MainWindow()
     m_aboutButton->setIconSize({18, 18});
     m_aboutButton->setFocusPolicy(Qt::TabFocus);
     connect(m_aboutButton, &QToolButton::clicked, this, &MainWindow::showAbout);
+    m_helpButton = new QToolButton;
+    m_helpButton->setObjectName(QStringLiteral("helpButton"));
+    m_helpButton->setIcon(theme::icon(QStringLiteral("help")));
+    m_helpButton->setToolTip(tr("Help with this screen (F1)"));
+    m_helpButton->setAccessibleName(m_helpButton->toolTip());
+    m_helpButton->setCheckable(true);
+    m_helpButton->setIconSize({18, 18});
+    m_helpButton->setFocusPolicy(Qt::TabFocus);
+    connect(m_helpButton, &QToolButton::clicked, this, &MainWindow::setHelp);
     m_look = new QAction(tr("Theme"), this);
     auto *themes = new QMenu(this);
     auto *group = new QActionGroup(this);
@@ -312,6 +325,7 @@ MainWindow::MainWindow()
     foot->setContentsMargins(0, 4, 0, 0);
     foot->addWidget(m_setupButton);
     foot->addStretch();
+    foot->addWidget(m_helpButton);
     foot->addWidget(m_aboutButton);
     box->addLayout(foot);
 
@@ -327,6 +341,20 @@ MainWindow::MainWindow()
     content->addWidget(m_pages);
     all->addLayout(content, 1);
     setCentralWidget(middle);
+
+    m_help = new HelpPanel(middle);
+    m_help->hide();
+    connect(m_help, &HelpPanel::closed, this, [this] { setHelp(false); });
+    connect(m_help, &HelpPanel::allRequested, this, &MainWindow::showHelp);
+    m_helpTimer = new QTimer(this); // pages change in many ways, and looking is simpler than being told of each
+    m_helpTimer->setInterval(300);
+    connect(m_helpTimer, &QTimer::timeout, this, [this] {
+        if (const QString t = helpTopic(); t != m_helpFor) {
+            m_helpFor = t;
+            m_help->showTopic(t);
+        }
+        placeHelp();
+    });
 
     m_toast = new QWidget(middle);
     m_toast->setObjectName(QStringLiteral("toast"));
@@ -387,6 +415,10 @@ MainWindow::MainWindow()
         }
     });
     addAction(full);
+    auto *help = new QAction(this);
+    help->setShortcut(QKeySequence(Qt::Key_F1));
+    connect(help, &QAction::triggered, this, [this] { setHelp(m_help->isHidden()); });
+    addAction(help);
     auto *bar = new QAction(this);
     bar->setShortcut(QKeySequence(QStringLiteral("Ctrl+B")));
     connect(bar, &QAction::triggered, this, [this] {
@@ -410,6 +442,8 @@ MainWindow::MainWindow()
     auto *back = new QAction(this);
     back->setShortcut(Qt::Key_Escape);
     connect(back, &QAction::triggered, this, [this] {
+        if (!m_help->isHidden())
+            return setHelp(false);
         if (m_pages->currentWidget() == m_playback && m_playback->escape())
             return;
         if (m_pages->currentWidget() == m_live && m_live->escape())
@@ -935,6 +969,8 @@ void MainWindow::updateList()
     m_cutButton->setChecked(page == m_cut);
     m_setupButton->setChecked(page == m_setup);
     m_aboutButton->setChecked(page == m_about);
+    m_helpButton->setChecked(page == m_helpPage || !m_help->isHidden());
+    placeHelp();
     m_cutButton->setVisible(m_cut->isOpen() || CutPage::hasSaved()); // new cuts start in Recordings
     m_list->setPicking(page == m_playback ? CameraList::Pick::Split : page == m_events ? CameraList::Pick::Events : CameraList::Pick::None);
     m_list->setSelected(page == m_events ? m_events->chosen().values() : page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
@@ -1505,8 +1541,9 @@ void MainWindow::applyFull()
         return;
     m_full = isFullScreen();
     applySidebar();
-    const int gap = m_full ? 0 : 14;
-    m_content->setContentsMargins(gap, gap, gap, gap);
+    if (m_full)
+        setHelp(false);
+    placeHelp();
     m_live->setBarVisible(!m_full);
     m_playback->setLargeOnly(m_full);
     m_leaveFull->setVisible(m_full);
@@ -1541,6 +1578,7 @@ void MainWindow::setIdle(bool on)
 void MainWindow::resizeEvent(QResizeEvent *e)
 {
     QMainWindow::resizeEvent(e);
+    placeHelp();
     placeToast();
 }
 
@@ -1583,7 +1621,7 @@ void MainWindow::unlock(const Settings::Recorder &r)
     m_links[r.number].needsUser = false;
     m_links[r.number].attempt = attempt;
     // For the pretend recorder on this computer. A real password belongs in the keyring, never in here.
-    if (const QString p = qEnvironmentVariable("REOSTATION_DEMO_PASSWORD"); !p.isEmpty() && r.host == u"127.0.0.1") {
+    if (const QString p = qEnvironmentVariable("REOSTATION_DEMO_PASSWORD"); !p.isEmpty() && (r.host == u"127.0.0.1" || r.host == u"localhost")) {
         connectTo(r, p, false, attempt);
         return;
     }
@@ -2561,6 +2599,81 @@ void MainWindow::lookForUpdate()
         };
         inFront() ? note(text, tr("Show"), open) : notify(5'000'000, text, tr("Open the About page to see how to update."), tr("Show"), -1, open);
     }, [](const QString &) {});
+}
+
+QString MainWindow::helpTopic() const
+{
+    const QWidget *page = m_pages->currentWidget();
+    if (m_settings.recorders.isEmpty())
+        return QStringLiteral("connect");
+    if (page == m_live)
+        return m_live->editor() && m_live->editor()->isVisible() ? QStringLiteral("layouts") : m_live->maximised() >= 0 ? QStringLiteral("talk") : QStringLiteral("live");
+    if (page == m_playback)
+        return QStringLiteral("recordings");
+    if (page == m_events)
+        return QStringLiteral("events");
+    if (page == m_cut)
+        return QStringLiteral("cutting");
+    if (page == m_recorder)
+        return QStringLiteral("recorder");
+    if (page == m_setup)
+        return m_setup->opened() == SettingsPage::Program ? QStringLiteral("settings") : m_setup->opened() < 0 ? QStringLiteral("recorder") : QStringLiteral("camera-settings"); // every recorder has a number below 0
+    return QStringLiteral("overview");
+}
+
+void MainWindow::setHelp(bool on)
+{
+    if (on && m_pages->currentWidget() == m_helpPage) // it is all there already
+        on = false;
+    if (on) {
+        if (m_full)
+            setFull(false);
+        m_helpFor = helpTopic();
+        m_help->showTopic(m_helpFor);
+        m_helpTimer->start();
+    } else {
+        m_helpTimer->stop();
+    }
+    m_help->setVisible(on);
+    m_helpButton->setChecked(on || m_pages->currentWidget() == m_helpPage);
+    placeHelp();
+}
+
+// Beside the page if that leaves enough of it, or else over its right side.
+void MainWindow::placeHelp()
+{
+    const int gap = m_full ? 0 : 14;
+    int right = gap, page = 0;
+    if (!m_help->isHidden()) {
+        const QWidget *all = centralWidget();
+        m_help->setGeometry(all->width() - HelpPanel::Width, 0, HelpPanel::Width, all->height());
+        m_help->raise();
+        page = qMax(560, m_pages->currentWidget()->minimumSizeHint().width());
+        if (all->width() - (m_side->isHidden() ? 0 : m_side->width()) - 2 * gap - HelpPanel::Width >= page)
+            right += HelpPanel::Width;
+        else
+            page = 0;
+        if (m_toast->isVisible())
+            m_toast->raise();
+    }
+    m_pages->setMinimumWidth(page); // of this page only, or the widest of them would make the window grow
+    if (const QMargins m(gap, gap, right, gap); m_content->contentsMargins() != m)
+        m_content->setContentsMargins(m);
+}
+
+void MainWindow::showHelp(const QString &topic)
+{
+    if (!leaveSettings())
+        return;
+    setHelp(false);
+    m_events->leave();
+    m_cut->leave();
+    m_live->setActive(false);
+    m_playback->leave();
+    m_helpPage->open(topic);
+    m_pages->setCurrentWidget(m_helpPage);
+    m_helpPage->searchBox()->setFocus();
+    updateList();
 }
 
 void MainWindow::showAbout()

@@ -7,7 +7,7 @@ Reports from hardware we don't have are the most useful help right now, above al
 You need CMake, Ninja, a C++20 compiler, Qt 6.5 or newer, libmpv, FFmpeg, libsecret, libpulse and OpenSSL. On Fedora with RPM Fusion:
 
 ```bash
-sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel mpv-devel ffmpeg-devel libsecret-devel pulseaudio-libs-devel openssl-devel
+sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel mpv-devel ffmpeg-devel libsecret-devel pulseaudio-libs-devel openssl-devel qt6-qtimageformats
 ```
 
 ```bash
@@ -53,6 +53,7 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `two` | Several recorders | `RECORDERS=2` |
 | `single` | A camera without a recorder | `SINGLE=3` |
 | `ptz` | PTZ and a second lens | `PTZ=1` |
+| `help` | The help panel, the Help page and its search | |
 | `updates` | The update check, against a page of its own; tests never ask GitHub | |
 | `old` | Firmware with outdated encryption | `OLD=1` |
 | `side` | A camera that sends its video sideways | Footage from `sideways.sh` |
@@ -82,6 +83,10 @@ LINGER=8 CLOCK=2026-12-25T11:19:50 tools/pretend-recorder/try.sh -- --self-test 
 ```bash
 python3 tools/demo-set/clip.py /tmp/clip docs/images/demo.gif 1
 ```
+
+## Write help
+
+The files in `docs/help` are shown in the app and on GitHub. Everything before `<!-- more -->` also goes in the panel beside the page, so keep that part short. A new topic needs a line in `docs/help/README.md`. `test_ui` checks the format and the links.
 
 ## Send a change
 

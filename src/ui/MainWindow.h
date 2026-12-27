@@ -11,6 +11,8 @@
 #include <functional>
 
 class AboutPage;
+class HelpPage;
+class HelpPanel;
 class CameraList;
 class CameraWindow;
 class QImage;
@@ -60,6 +62,10 @@ public:
     bool toastShown() const;
     QString toastText() const;
     void showAbout();
+    void showHelp(const QString &topic = {}); // the page with everything
+    void setHelp(bool on); // the panel beside the page
+    HelpPanel *helpPanel() const { return m_help; }
+    HelpPage *helpPage() const { return m_helpPage; }
     AboutPage *about() const { return m_about; }
     void startHidden(); // in the tray, instead of show()
     void startFull(); // in full screen, perhaps with nobody there to answer questions
@@ -114,6 +120,8 @@ private:
     void missed(int number);
     void tellPresence(int key, const QString &title, const QString &text);
     void setAutostart(bool on);
+    QString helpTopic() const; // for what is on screen
+    void placeHelp();
     void autostartChanged(bool on);
     void askPin(const QString &why, const std::function<void()> &run); // for the PIN that is set
     void applyButtons(); // light and siren
@@ -242,5 +250,10 @@ private:
     QPoint m_mouse;
     int m_still = 0;
     bool m_full = false, m_idle = false;
+    HelpPanel *m_help = nullptr;
+    HelpPage *m_helpPage = nullptr;
+    QToolButton *m_helpButton = nullptr;
+    QTimer *m_helpTimer = nullptr;
+    QString m_helpFor; // what was on screen when the panel last changed by itself
     std::function<void()> m_toastRun;
 };

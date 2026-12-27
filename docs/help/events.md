@@ -1,0 +1,40 @@
+# Events
+
+Everything your cameras detected on a day, with pictures.
+
+## How it works
+
+1. Pick a day at the top. Days with recordings have a dot.
+2. Click any picture to play the recording from that moment.
+3. Click the arrow on the left of a row to see more pictures of that event.
+4. Click **Save clip** to keep it, or **Open in Recordings** to see the full timeline.
+
+## Good to know
+
+- **Something missing?** Check the filters at the top. **Motion** is off at first, because there can be a lot of it.
+- **Only some cameras?** Click **All cameras** and check the ones you want, or use the **+** next to a camera's name. ReoStation remembers your choice.
+- **How long is a saved clip?** It's the whole event, plus five seconds before and after.
+
+## Shortcuts
+
+| Key | Does |
+|---|---|
+| `Up` and `Down` | Previous and next event |
+| `Space` | Play or pause |
+| `S` | Save clip |
+| `R` | Open in Recordings |
+
+<!-- more -->
+
+## The pictures
+
+A closed row shows how the event started, the best view, and how it ended. An open row shows a picture for every second, for up to three minutes. To see fewer, choose another step at the top right.
+
+The pictures are kept on your computer so they load faster the next time. They take up 500 MB at most, and the oldest ones go first.
+
+## Which filters there are
+
+- **People, Vehicles and Animals** need a camera that can tell them apart.
+- **Doorbell** shows when someone rang.
+- **Motion** shows movement the camera couldn't identify.
+- **Packages, lines and zones** shows packages, and any lines or zones set up on a camera. It only appears on days with one of these.

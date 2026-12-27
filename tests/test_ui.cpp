@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "AlertSettings.h"
 #include "CutLanes.h"
+#include "Help.h"
 #include "OnlyOne.h"
 #include <QCheckBox>
 #include "EventList.h"
@@ -26,6 +27,40 @@ class TestUi : public QObject
     Q_OBJECT
     const QDate day{2025, 3, 12};
 private slots:
+    // The help, from the files themselves: what the app can't read, nobody would see.
+    void helpFiles()
+    {
+        const QString folder = QStringLiteral(SOURCE_DIR "/docs/help/");
+        const auto text = [&](const QString &name) { QFile f(folder + name); return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString(); };
+        QStringList listed;
+        for (const auto &g : help::readGroups(text("README.md")))
+            listed << g.topics;
+        QStringList there = QDir(folder).entryList({"*.md"}, QDir::Files);
+        there.removeAll("README.md");
+        QStringList names = listed;
+        for (QString &n : names)
+            n += ".md";
+        names.sort();
+        there.sort();
+        QCOMPARE(names, there); // each in the list, once
+        static const QRegularExpression link("\\]\\(([^)]+)\\)");
+        for (const QString &id : std::as_const(listed)) {
+            const QString all = text(id + ".md");
+            const help::Topic t = help::read(id, all);
+            QVERIFY2(!t.title.isEmpty() && !t.summary.isEmpty() && !t.brief.isEmpty(), qPrintable(id));
+            const auto count = [&](help::Block::Kind k) { return std::count_if(t.brief.begin(), t.brief.end(), [k](const auto &b) { return b.kind == k; }); };
+            QVERIFY2(count(help::Block::Step) <= 6 && count(help::Block::Point) <= 4, qPrintable(id + " is too long for the panel"));
+            for (auto m = link.globalMatch(all); m.hasNext();) {
+                const QString to = m.next().captured(1);
+                QVERIFY2(QFile::exists(folder + to), qPrintable(id + " links to " + to));
+            }
+            QVERIFY2(all.count("**") % 2 == 0 && all.count('`') % 2 == 0, qPrintable(id));
+        }
+        QCOMPARE(help::html("Click **Save & go** or `Ctrl+S`, see [Clips](clips.md) <x>"),
+                 QString("Click <b>Save &amp; go</b> or <b>Ctrl+S</b>, see <a href=\"clips\">Clips</a> &lt;x&gt;"));
+        QCOMPARE(help::plain("**A** [b](c.md) `d`"), QString("A b d"));
+    }
+
     void labelsStayInTheirCorner()
     {
         const QSize label(100, 20);

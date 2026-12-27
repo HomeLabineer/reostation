@@ -19,6 +19,7 @@
 #include "CutSave.h"
 #include "EventsPage.h"
 #include "DayCalendar.h"
+#include "Help.h"
 #include "LiveView.h"
 #include "LayoutEditor.h"
 #include "MainWindow.h"
@@ -51,6 +52,7 @@
 #include <QImage>
 #include <QLineEdit>
 #include <QPainter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QPlainTextEdit>
 #include <QMenu>
@@ -1326,6 +1328,75 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             std::printf("%d frames in %lld ms\n", n, static_cast<long long>(film.elapsed()));
             QApplication::exit(0);
             return;
+        }
+        if (part == u"help") {
+            const auto shows = [&](const QString &id) { return waitFor([&] { return !w->helpPanel()->isHidden() && w->helpPanel()->topic() == id; }, 2000); };
+            auto *button = w->findChild<QToolButton *>(QStringLiteral("helpButton"));
+            for (QStackedWidget *all = w->findChild<QStackedWidget *>(); int i : {0, 1, 2, 3, 4, 5, 6})
+                std::printf("      %s needs %d\n", all->widget(i)->metaObject()->className(), all->widget(i)->minimumSizeHint().width());
+            w->resize(1600, 900);
+            waitFor([] { return false; }, 400);
+            const int before = w->findChild<QStackedWidget *>()->width();
+            button->click();
+            check("help opens beside the live view", shows(QStringLiteral("live")));
+            check("and leaves room for it", waitFor([&] { return w->findChild<QStackedWidget *>()->width() == before - HelpPanel::Width; }, 1000) && live->playing() == online);
+            shot(QStringLiteral("help-live"));
+            live->maximise(w->cameras().first().channel);
+            check("it follows to a single camera", shows(QStringLiteral("talk")));
+            live->maximise(-1);
+            check("and back", shows(QStringLiteral("live")));
+            live->edit();
+            check("to the layouts", shows(QStringLiteral("layouts")));
+            live->escape();
+            w->showEvents();
+            w->events()->setDay(when.date());
+            check("to the events", shows(QStringLiteral("events")));
+            waitFor([&] { return w->events()->loaded(); }, 15000);
+            waitFor([] { return false; }, 1500);
+            shot(QStringLiteral("help-events"));
+            check("the window keeps its size", w->width() == 1600);
+            w->showPlayback(first);
+            check("to the recordings", shows(QStringLiteral("recordings")));
+            w->showSettings();
+            w->settingsPage()->open(SettingsPage::Program);
+            check("to the settings", shows(QStringLiteral("settings")));
+            w->settingsPage()->open(first);
+            check("of a camera, too", shows(QStringLiteral("camera-settings")));
+            w->resize(1010, 760);
+            waitFor([] { return false; }, 500);
+            const QRect panel = w->helpPanel()->geometry(), all = w->centralWidget()->rect();
+            check("in a small window it lies over the page", all.contains(panel) && panel.right() == all.right());
+            shot(QStringLiteral("help-small"));
+            w->resize(1440, 880);
+            w->findChild<QPushButton *>(QStringLiteral("allHelp"))->click();
+            HelpPage *page = w->helpPage();
+            check("all topics open where the panel was", w->helpPanel()->isHidden() && page->isVisible() && page->topic() == u"camera-settings");
+            check("every topic has a title and a summary", !help::topics().isEmpty() && std::all_of(help::topics().begin(), help::topics().end(), [](const auto &t) { return !t.title.isEmpty() && !t.summary.isEmpty() && !t.brief.isEmpty(); }));
+            page->open(QStringLiteral("cutting"));
+            waitFor([] { return false; }, 400);
+            shot(QStringLiteral("help-page"));
+            page->searchBox()->setText(QStringLiteral("zone"));
+            check("search finds the zones first", page->list()->count() > 0 && page->list()->item(0)->data(Qt::UserRole).toString() == u"zones");
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("help-search"));
+            QTest::keyClick(page->searchBox(), Qt::Key_Return);
+            check("and Enter opens it", page->topic() == u"zones");
+            page->searchBox()->setText(QStringLiteral("qqqq"));
+            check("nothing is said to be nothing", page->list()->isHidden());
+            page->searchBox()->clear();
+            theme::setMode(theme::Mode::Light);
+            waitFor([] { return false; }, 500);
+            page->open(QStringLiteral("shortcuts"));
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("help-light"));
+            theme::setMode(theme::Mode::Dark);
+            w->showLive();
+            w->resize(1600, 900);
+            button->click();
+            shows(QStringLiteral("live"));
+            QTest::keyClick(w, Qt::Key_Escape);
+            check("Esc closes the panel", waitFor([&] { return w->helpPanel()->isHidden() && !button->isChecked(); }, 1000));
+            check("and gives the room back", waitFor([&] { return w->findChild<QStackedWidget *>()->width() == before; }, 1000));
         }
         if (part == u"updates") { // asks a page of this test's own, never GitHub
             QTcpServer web;
