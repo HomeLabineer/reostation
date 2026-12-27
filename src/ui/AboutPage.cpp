@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "AboutPage.h"
+#include "Report.h"
 #include "Async.h"
 
 #include <QClipboard>
@@ -140,6 +141,14 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     connect(report, &QPushButton::clicked, this, &AboutPage::reportRequested);
     help->addWidget(report);
     trouble->addLayout(help);
+    auto *kept = new QHBoxLayout;
+    kept->addWidget(label(tr("ReoStation keeps a log of errors on this computer, without passwords. It may contain camera names and addresses, so share the report instead."), "muted"), 1);
+    auto *log = new QPushButton(tr("View log…"));
+    log->setObjectName(QStringLiteral("viewLog"));
+    log->setEnabled(!logbook::path().isEmpty());
+    connect(log, &QPushButton::clicked, this, [this] { showText(tr("Log"), logbook::path(), true); });
+    kept->addWidget(log);
+    trouble->addLayout(kept);
 
     auto *rights = card(all, tr("License"));
     auto *free = new QHBoxLayout;
@@ -214,7 +223,7 @@ void AboutPage::show(const updates::Release &r)
     m_update->setText(tr("ReoStation %1 is available.").arg(r.version) + u' ' + how);
 }
 
-void AboutPage::showText(const QString &title, const QString &file)
+void AboutPage::showText(const QString &title, const QString &file, bool newest)
 {
     auto *d = new QDialog(this);
     d->setAttribute(Qt::WA_DeleteOnClose);
@@ -227,6 +236,15 @@ void AboutPage::showText(const QString &title, const QString &file)
     if (f.open(QIODevice::ReadOnly))
         text->setPlainText(QString::fromUtf8(f.readAll()));
     box->addWidget(text);
+    if (newest) {
+        d->resize(860, 560);
+        text->setLineWrapMode(QPlainTextEdit::NoWrap);
+        text->moveCursor(QTextCursor::End);
+        text->moveCursor(QTextCursor::StartOfLine);
+        auto *where = label(file, "muted"); // to find it without ReoStation
+        where->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        box->addWidget(where);
+    }
     auto *b = new QDialogButtonBox(QDialogButtonBox::Close);
     connect(b, &QDialogButtonBox::rejected, d, &QDialog::reject);
     box->addWidget(b);

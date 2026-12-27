@@ -4,6 +4,7 @@
 #include "Alerts.h"
 #include "Secrets.h"
 #include <QSet>
+#include <functional>
 
 // Everything but the password, which stays in the keyring.
 struct Settings {
@@ -52,4 +53,5 @@ struct Settings {
     static inline bool readOnly = false; // for tests
     static Settings load();
     void save() const;
+    static inline std::function<void(const QString &file)> unsaved; // told when they couldn't be written, until they can
 };

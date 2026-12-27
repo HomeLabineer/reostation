@@ -9,8 +9,19 @@
 namespace logbook {
 // Any thread. The same thing over and over is counted, not repeated.
 void add(const QString &area, const QString &text);
+void addNew(const QString &area, const QString &text); // unless its text was just added, from whatever area
+void secret(const QString &what); // never to be written, such as a password
 QStringList last(int lines);
 void clear();
+
+// Also keeps it in a file, each line at once, so a crash can't take it along. When the file gets too big it
+// becomes "<path>.1", and the one before that goes. False if it can't be written.
+constexpr qint64 kMost = 1'000'000;
+bool open(const QString &path, const QString &greeting, qint64 most = kMost);
+void close(const QString &goodbye);
+QString path(); // empty if there is no file
+QStringList before(); // how the time before this one ended, from the file
+QString place(); // where the desktop wants such files
 } // namespace logbook
 
 class Scrubber

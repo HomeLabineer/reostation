@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Devices.h"
+#include "Report.h"
 
 #include <QMap>
 #include <QMutex>
@@ -12,6 +13,7 @@ static QMap<int, Device> known;
 
 void set(const Device &d)
 {
+    logbook::secret(d.ep.password);
     QMutexLocker lock(&mutex);
     known[d.number] = d;
 }

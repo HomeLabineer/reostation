@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Report.h"
 
+#include <fcntl.h>
+#include <signal.h>
+#include <unistd.h>
+
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QMutex>
 #include <QRegularExpression>
 #include <algorithm>
@@ -17,23 +23,157 @@ struct Line {
 };
 static QMutex mutex;
 static QList<Line> lines;
+static QStringList secrets;
+static QString file;
+static QStringList earlier;
+static qint64 written = 0, most = kMost;
+static volatile sig_atomic_t fd = -1; // also used when it crashes
 
-void add(const QString &area, const QString &text)
+static QString cleaned(QString t)
 {
     // A password must not even get this far.
     static const QRegularExpression login(QStringLiteral("://[^/\\s@]*@"));
-    const QString t = QStringLiteral("%1: %2").arg(area, QString(text).replace(login, QStringLiteral("://")).simplified().left(400));
+    static const QRegularExpression field(QStringLiteral("\\b(token|password|pwd)=[^&\\s]+"), QRegularExpression::CaseInsensitiveOption);
+    t.replace(login, QStringLiteral("://")).replace(field, QStringLiteral("\\1=<hidden>"));
+    for (const QString &s : std::as_const(secrets))
+        t.replace(s, QStringLiteral("<hidden>"));
+    return t.simplified().left(400);
+}
+
+static int start(const QString &path)
+{
+    return ::open(QFile::encodeName(path).constData(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+}
+
+// With the lock held. A log that can't be written is no reason to bother anyone.
+static void write(const QString &text)
+{
+    if (fd < 0)
+        return;
+    const QByteArray b = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss  ")).toUtf8() + text.toUtf8() + '\n';
+    if (written + b.size() > most) {
+        const QByteArray now = QFile::encodeName(file), old = now + ".1";
+        if (::rename(now.constData(), old.constData()) == 0) {
+            const int was = fd;
+            fd = start(file);
+            ::close(was);
+        }
+        written = 0;
+        if (fd < 0)
+            return;
+    }
+    if (::write(fd, b.constData(), size_t(b.size())) > 0)
+        written += b.size();
+}
+
+static void crashed(int signal)
+{
+    // Only what is allowed in here. Then on to whatever would have happened without this.
+    if (fd >= 0) {
+        char t[] = "                     crashed: signal 00\n";
+        t[sizeof t - 4] = char('0' + signal / 10 % 10);
+        t[sizeof t - 3] = char('0' + signal % 10);
+        [[maybe_unused]] const auto n = ::write(fd, t, sizeof t - 1);
+    }
+    ::raise(signal);
+}
+
+QString place()
+{
+    QString state = qEnvironmentVariable("XDG_STATE_HOME");
+    if (!QDir::isAbsolutePath(state))
+        state = QDir::homePath() + QStringLiteral("/.local/state");
+    return state + QStringLiteral("/reostation/reostation.log");
+}
+
+bool open(const QString &path, const QString &greeting, qint64 limit)
+{
+    close({});
     QMutexLocker lock(&mutex);
-    for (qsizetype i = lines.size() - 1; i >= qMax<qsizetype>(0, lines.size() - 8); --i)
+    earlier.clear();
+    most = limit;
+    QDir().mkpath(QFileInfo(path).path());
+    if (QFile f(path); f.open(QIODevice::ReadOnly)) {
+        f.seek(qMax<qint64>(0, f.size() - 20'000));
+        earlier = QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts);
+        if (f.size() > 20'000 && !earlier.isEmpty())
+            earlier.removeFirst(); // half a line
+        const qsizetype from = earlier.lastIndexOf(QRegularExpression(QStringLiteral(".*  started: .*")));
+        earlier = earlier.mid(std::max<qsizetype>({0, from, earlier.size() - 60}));
+        written = f.size();
+    } else {
+        written = 0;
+    }
+    file = path;
+    fd = start(path);
+    if (fd < 0) {
+        file.clear();
+        return false;
+    }
+    write(QStringLiteral("started: ") + greeting);
+    struct sigaction a = {};
+    a.sa_handler = crashed;
+    a.sa_flags = SA_RESETHAND | SA_NODEFER;
+    for (int s : {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL})
+        ::sigaction(s, &a, nullptr);
+    return true;
+}
+
+void close(const QString &goodbye)
+{
+    QMutexLocker lock(&mutex);
+    if (fd < 0)
+        return;
+    if (!goodbye.isEmpty())
+        write(goodbye);
+    const int was = fd;
+    fd = -1;
+    ::close(was);
+    file.clear();
+}
+
+QString path()
+{
+    QMutexLocker lock(&mutex);
+    return file;
+}
+
+QStringList before()
+{
+    QMutexLocker lock(&mutex);
+    return earlier;
+}
+
+void secret(const QString &what)
+{
+    QMutexLocker lock(&mutex);
+    if (what.size() > 3 && !secrets.contains(what))
+        secrets << what;
+}
+
+static void put(const QString &area, const QString &text, bool onlyNew)
+{
+    QMutexLocker lock(&mutex);
+    const QString said = cleaned(text), t = area + QStringLiteral(": ") + said;
+    for (qsizetype i = lines.size() - 1; i >= qMax<qsizetype>(0, lines.size() - 8); --i) {
+        if (onlyNew && !said.isEmpty() && lines[i].text.endsWith(said))
+            return;
         if (lines[i].text == t) {
-            ++lines[i].times;
+            const int n = ++lines[i].times;
             lines[i].at = QDateTime::currentDateTime();
+            if (n == 10 || n == 100 || n == 1000 || n % 10'000 == 0)
+                write(QStringLiteral("%1  (%2 times so far)").arg(t).arg(n));
             return;
         }
+    }
     lines.append({QDateTime::currentDateTime(), t});
     if (lines.size() > 500)
         lines.removeFirst();
+    write(t);
 }
+
+void add(const QString &area, const QString &text) { put(area, text, false); }
+void addNew(const QString &area, const QString &text) { put(area, text, true); }
 
 QStringList last(int n)
 {

@@ -108,6 +108,10 @@ MainWindow::MainWindow()
     setWindowTitle(tr("ReoStation"));
     resize(1440, 880);
     m_settings = Settings::load();
+    Settings::unsaved = [w = QPointer<MainWindow>(this)](const QString &file) {
+        if (w) // not in the middle of whatever is saving
+            QTimer::singleShot(0, w, [w, file] { w->note(tr("Couldn't save your settings to %1. Check your free disk space and folder permissions.").arg(file)); });
+    };
     Volumes::all().restore(m_settings.ownVolume, m_settings.volumes);
     auto *keepVolumes = new QTimer(this); // not at every step of the slider
     keepVolumes->setSingleShot(true);

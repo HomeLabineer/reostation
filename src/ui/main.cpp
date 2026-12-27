@@ -8,6 +8,7 @@
 #include "MpvWidget.h"
 #include "NvrHttp.h"
 #include "OnlyOne.h"
+#include "Report.h"
 #include "SelfTest.h"
 #include "Settings.h"
 #include "Talker.h"
@@ -68,6 +69,8 @@ int main(int argc, char **argv)
         return 0;
 
     diagnostics::listen();
+    logbook::open(args.isSet(self) ? args.value(self) + QStringLiteral("/reostation.log") : logbook::place(),
+                  QStringLiteral("ReoStation %1, Qt %2, %3").arg(QStringLiteral(REOSTATION_VERSION), QString::fromLatin1(qVersion()), QGuiApplication::platformName()));
     if (!args.isSet(self))
         diagnostics::begin();
     MpvWidget::silent = args.isSet(self);
@@ -122,6 +125,7 @@ int main(int argc, char **argv)
     NvrHttp::closing = true;
     QThreadPool::globalInstance()->waitForDone(5000);
     NvrHttp::signOut();
+    logbook::close(QStringLiteral("quit"));
     if (!args.isSet(self))
         diagnostics::end();
     return result;
