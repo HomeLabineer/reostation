@@ -89,6 +89,7 @@ private:
         QByteArray payload;
         bool rawBody = false;
     };
+    void connect();
     quint32 nextId(int channel);
     void send(quint32 command, quint32 id, int channel, const QByteArray &body, bool aes, int timeoutMs = 5000);
     void write(const QByteArray &data, int timeoutMs = 5000);

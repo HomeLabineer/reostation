@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "RecordingFeed.h"
+#include "LongJob.h"
 #include "Remuxer.h"
 #include "Report.h"
 #include "StreamClock.h"
@@ -8,7 +9,6 @@
 #include <QCoreApplication>
 #include <QMutex>
 #include <QPointer>
-#include <QSemaphore>
 #include <atomic>
 #include <QTimeZone>
 #include <QThread>
@@ -17,6 +17,7 @@
 struct RecordingFeed::Job {
     std::shared_ptr<ByteQueue> queue = std::make_shared<ByteQueue>();
     QDateTime from;
+    QString place;
     std::atomic<bool> stopped{false};
     QSemaphore closed; // released once the recorder is done with it
     QMutex mutex;
@@ -28,32 +29,32 @@ struct RecordingFeed::Job {
 std::shared_ptr<ByteQueue> RecordingFeed::start(const bc::Endpoint &ep, const Camera &cam, const QDateTime &from,
                                                 const QDateTime &to, bool mainStream)
 {
-    return run(ep, from, to, [=](bc::Session &s, const auto &sink) { recordings::fetch(s, cam, from, to, mainStream, sink); });
+    // Several players may show recordings of one camera, so only this one's own earlier ones count.
+    return run(QStringLiteral("recording %1").arg(quintptr(this)), ep, from, to, [=](bc::Session &s, const auto &sink) { recordings::fetch(s, cam, from, to, mainStream, sink); });
 }
 
 std::shared_ptr<ByteQueue> RecordingFeed::startLive(const bc::Endpoint &ep, const Camera &cam, bool mainStream)
 {
     const QDateTime now = QDateTime::currentDateTime();
-    return run(ep, now, now.addYears(1), [=](bc::Session &s, const auto &sink) { recordings::live(s, cam, mainStream, sink); });
+    return run(QStringLiteral("live %1:%2 %3").arg(ep.host).arg(ep.port).arg(cam.channel), ep, now, now.addYears(1), [=](bc::Session &s, const auto &sink) { recordings::live(s, cam, mainStream, sink); });
 }
 
-std::shared_ptr<ByteQueue> RecordingFeed::run(const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, const Source &source)
+std::shared_ptr<ByteQueue> RecordingFeed::run(const QString &place, const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, const Source &source)
 {
-    const auto before = m_job ? m_job : m_closing;
     stop();
     auto job = std::make_shared<Job>();
     job->from = from;
+    job->place = place;
     m_job = job;
     QPointer<RecordingFeed> self(this);
     QObject *app = QCoreApplication::instance();
-    QThreadPool::globalInstance()->start([=] {
+    QThreadPool::globalInstance()->start([=, before = closing::at(place)] {
         struct Closed {
             Job *job;
             ~Closed() { job->closed.release(); }
         } closed{job.get()};
         // One at a time for each camera. Of many quick jumps, those in between never reach the recorder.
-        if (before && before->closed.tryAcquire(1, 6000))
-            before->closed.release();
+        closing::wait(before, 6000);
         QString error;
         bool begun = false;
         const auto play = [&] {
@@ -145,7 +146,7 @@ void RecordingFeed::stop()
         if (m_job->session)
             m_job->session->cancel();
     }
-    m_closing = m_job;
+    closing::add(m_job->place, closing::Over(m_job, &m_job->closed));
     m_job.reset();
 }
 

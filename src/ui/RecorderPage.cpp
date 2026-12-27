@@ -6,86 +6,36 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QLocale>
-#include <QMutex>
 #include <QProgressBar>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QVBoxLayout>
-#include <QWaitCondition>
-#include <thread>
-
-struct RecorderMonitor::Job {
-    QMutex mutex;
-    QWaitCondition wake;
-    bool stopped = false;
-    bc::Session *session = nullptr;
-    std::thread thread;
-};
 
 void RecorderMonitor::start(const bc::Endpoint &ep)
 {
-    stop();
-    auto job = std::make_shared<Job>();
-    m_job = job;
-    QPointer<RecorderMonitor> self(this);
-    job->thread = std::thread([job = job.get(), ep, self] {
-        const auto rest = [job](int ms) { // false once stopped
-            QMutexLocker lock(&job->mutex);
-            if (!job->stopped)
-                job->wake.wait(&job->mutex, QDeadlineTimer(ms));
-            return !job->stopped;
-        };
+    m_job.start(QStringLiteral("load %1:%2").arg(ep.host).arg(ep.port), [this, ep](LongJob::Run &run) {
         static const QRegularExpression cpu(QStringLiteral("<cpuUseRate>(\\d+)<")), net(QStringLiteral("<netDataRate>(\\d+)<"));
         do {
             try {
-                bc::Session s(ep);
-                struct Register {
-                    Job *job;
-                    Register(Job *j, bc::Session *s) : job(j)
-                    {
-                        QMutexLocker lock(&j->mutex);
-                        if (j->stopped)
-                            throw bc::Cancelled();
-                        j->session = s;
-                    }
-                    ~Register() { QMutexLocker lock(&job->mutex); job->session = nullptr; }
-                } reg(job, &s);
-                s.login();
-                do {
-                    const QString x = QString::fromUtf8(s.request(122, -1, {}));
-                    RecorderLoad l;
-                    if (const auto m = cpu.match(x); m.hasMatch())
-                        l.cpu = m.captured(1).toInt();
-                    if (const auto m = net.match(x); m.hasMatch())
-                        l.networkMb = m.captured(1).toDouble() / 1e6;
-                    QMetaObject::invokeMethod(QCoreApplication::instance(), [self, l] {
-                        if (self)
-                            emit self->updated(l);
-                    }, Qt::QueuedConnection);
-                } while (rest(4000));
+                run.with(ep, [&](bc::Session &s) {
+                    do {
+                        const QString x = QString::fromUtf8(s.request(122, -1, {}));
+                        RecorderLoad l;
+                        if (const auto m = cpu.match(x); m.hasMatch())
+                            l.cpu = m.captured(1).toInt();
+                        if (const auto m = net.match(x); m.hasMatch())
+                            l.networkMb = m.captured(1).toDouble() / 1e6;
+                        run.tell([this, l] { emit updated(l); });
+                    } while (run.rest(4000));
+                });
             } catch (const bc::Rejected &) {
                 return;
             } catch (const bc::Refused &) { // it doesn't share this, and won't tomorrow
                 return;
             } catch (const std::exception &) { // busy, restarting or too old to say; try again later
             }
-        } while (rest(30000));
+        } while (run.rest(30000));
     });
-}
-
-void RecorderMonitor::stop()
-{
-    if (!m_job)
-        return;
-    {
-        QMutexLocker lock(&m_job->mutex);
-        m_job->stopped = true;
-        if (m_job->session)
-            m_job->session->cancel();
-        m_job->wake.wakeAll();
-    }
-    m_job->thread.join();
-    m_job.reset();
 }
 
 RecorderCard::RecorderCard(int number, bool small, QWidget *parent) : QPushButton(parent), m_number(number)

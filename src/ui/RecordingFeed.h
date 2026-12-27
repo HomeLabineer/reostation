@@ -30,6 +30,6 @@ signals:
 private:
     struct Job;
     using Source = std::function<void(bc::Session &, const std::function<bool(const QByteArray &)> &)>;
-    std::shared_ptr<ByteQueue> run(const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, const Source &source);
-    std::shared_ptr<Job> m_job, m_closing;
+    std::shared_ptr<ByteQueue> run(const QString &place, const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, const Source &source);
+    std::shared_ptr<Job> m_job;
 };

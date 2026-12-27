@@ -3,12 +3,12 @@
 // How the recorder is doing: a small card for the side bar and a full page.
 #pragma once
 #include "Devices.h"
+#include "LongJob.h"
 #include "NvrHttp.h"
 #include <QLabel>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QWidget>
-#include <memory>
 
 class QGridLayout;
 class QVBoxLayout;
@@ -24,16 +24,14 @@ class RecorderMonitor : public QObject
     Q_OBJECT
 public:
     explicit RecorderMonitor(QObject *parent = nullptr) : QObject(parent) {}
-    ~RecorderMonitor() override { stop(); }
     void start(const bc::Endpoint &ep);
-    void stop();
+    void stop() { m_job.stop(); }
 
 signals:
     void updated(const RecorderLoad &load);
 
 private:
-    struct Job;
-    std::shared_ptr<Job> m_job;
+    LongJob m_job;
 };
 
 // A recorder in the side bar: how busy it is, always in view; a click opens the details.

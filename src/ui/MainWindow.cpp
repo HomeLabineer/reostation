@@ -2295,8 +2295,10 @@ void MainWindow::apply()
     m_presence->start(presenceMs);
     const auto all = devices::all();
     m_section->setVisible(all.size() < 2); // their names are headings enough
-    for (RecorderCard *c : std::as_const(m_cards))
+    for (RecorderCard *c : std::as_const(m_cards)) {
+        c->run(false); // before the new ones ask
         c->deleteLater();
+    }
     m_cards.clear();
     for (const Device &d : all) {
         auto *c = new RecorderCard(d.number, all.size() > 2);
