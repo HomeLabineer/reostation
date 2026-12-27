@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Open in full screen, for a computer that only shows cameras: a setting, or `reostation --full-screen`. It waits for the recorder without asking questions, and can start when you sign in
+
 ## 0.28.0 (2026-12-27)
 
 - Errors are now kept in a log file, `~/.local/state/reostation/reostation.log`, so they survive a crash. It holds no passwords and stays under 2 MB. View it from the About page

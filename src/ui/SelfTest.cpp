@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "Autostart.h"
 #include "SelfTest.h"
 #include "CameraList.h"
 #include "CameraWindow.h"
@@ -55,6 +56,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QTimer>
 #include <QToolButton>
@@ -158,6 +160,16 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 }
             }
         }
+        const auto asking = [&] {
+            const auto all = w->findChildren<QDialog *>();
+            return std::any_of(all.begin(), all.end(), [](QDialog *d) { return d->isVisible(); });
+        };
+        if (part == u"full") { // LATE=10 try.sh -- --full-screen ...: a wall computer that is faster than its recorder
+            check("it opens in full screen", waitFor([&] { return w->isFullScreen(); }, 3000));
+            check("and says that the recorder isn't there yet", waitFor([&] { return w->toastText().startsWith(QStringLiteral("Can't reach")) && w->toastShown(); }, 9000) && !w->connected());
+            check("without a question nobody may be there to answer", !asking());
+            check("it goes on trying", waitFor([&] { return w->connected(); }, 60000));
+        }
         check("connects", waitFor([&] { return w->connected(); }, 15000));
         if (!w->connected()) {
             std::printf("      %s\n", qPrintable(w->lastError()));
@@ -170,6 +182,67 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         check("every online camera shows live video", waitFor([&] { return w->live()->playing() >= online; }, 20000));
         waitFor([] { return false; }, 1500);
         shot(QStringLiteral("1-live"));
+        if (part == u"full") {
+            check("and shows the cameras, still in full screen", w->isFullScreen() && !asking() && w->live()->isVisible() && w->live()->maximised() < 0);
+            w->setFull(false);
+            check("full screen can be left", waitFor([&] { return !w->isFullScreen(); }, 3000));
+            check("for a window that is smaller", waitFor([&] { return w->width() < w->screen()->size().width() && w->height() < w->screen()->size().height(); }, 3000));
+            w->startedAgain("-");
+            waitFor([] { return false; }, 500);
+            check("the desktop starting it again changes nothing", !w->isFullScreen());
+            w->startedAgain("");
+            waitFor([] { return false; }, 500);
+            check("somebody doing so only brings it to the front", !w->isFullScreen() && w->isVisible());
+            w->startedAgain("+");
+            check("and asking for full screen gives that", waitFor([&] { return w->isFullScreen(); }, 3000));
+            waitFor([] { return false; }, 1000); // the desktop has to agree first
+            w->setFull(false);
+            waitFor([] { return false; }, 1000);
+            check("and it can be left once more", !w->isFullScreen() && w->width() < w->screen()->size().width());
+            using Opens = Settings::Opens;
+            Settings s;
+            check("with nothing set up there is a question first", s.opens(false, true) == Opens::Window);
+            Settings::Recorder r;
+            r.host = QStringLiteral("a");
+            s.put(r);
+            s.tray = true;
+            check("the desktop starts it in the tray", s.opens(true, false) == Opens::Tray && s.opens(false, false) == Opens::Window && s.opens(true, true) == Opens::Full);
+            s.startFull = true;
+            check("or in full screen, if it opens like that", s.opens(true, false) == Opens::Full && s.opens(false, false) == Opens::Full);
+            auto *box = w->findChild<QCheckBox *>(QStringLiteral("startFull"));
+            w->showSettings();
+            w->settingsPage()->open(SettingsPage::Program);
+            waitFor([] { return false; }, 500);
+            if (auto *area = w->settingsPage()->findChild<QScrollArea *>())
+                area->ensureWidgetVisible(box, 0, 200);
+            waitFor([] { return false; }, 300);
+            shot(QStringLiteral("full-settings"));
+            if (!NvrHttp::readOnly) { // only with settings of its own
+                QCheckBox *tray = nullptr, *sign = nullptr;
+                for (auto *b : w->findChildren<QCheckBox *>()) {
+                    if (b->text().startsWith(QStringLiteral("Keep ReoStation running")))
+                        tray = b;
+                    if (b->text() == QStringLiteral("Start ReoStation when I sign in"))
+                        sign = b;
+                }
+                autostart::set(false);
+                w->setTray(false);
+                box->setChecked(false);
+                sign->setChecked(false);
+                sign->click();
+                check("starting at sign-in needs the tray", autostart::on() && tray->isChecked());
+                box->click();
+                tray->click();
+                check("but not in full screen", autostart::on() && sign->isChecked() && !tray->isChecked());
+                box->click();
+                check("and without that it does again", autostart::on() && tray->isChecked());
+                tray->click();
+                check("no tray, no start", !autostart::on() && !sign->isChecked());
+            }
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         const QDateTime when = QDateTime::fromString(at, Qt::ISODate);
         if (part == u"single") {
             // RTSP is off, so even Fluent has come over the native protocol.
