@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.0 (2026-12-27)
+
+- Help in the app: press F1 or click *?* for a panel about the screen you're on, or open the searchable Help page with every topic
+- The recorder page says *Address*, since a name such as `recorder.local` works, too
+
 ## 0.28.0 (2026-12-27)
 
 - Errors are now kept in a log file, `~/.local/state/reostation/reostation.log`, so they survive a crash. It holds no passwords and stays under 2 MB. View it from the About page
@@ -61,6 +66,43 @@
 - Events page, alerts and the tray, detection zones and privacy masks, Follow, pages, zoom in cuts
 - Several recorders, cameras without a recorder, a second lens, problem reports
 
-## 0.1.0 to 0.8.0 (2026-12-24 to 2026-12-25)
+## 0.8.0 (2026-12-25)
 
-- The first beta, under the name Porchlight until 0.6.0: live view, recordings, clips, cutting, layouts, settings, talk and PTZ
+- Pan, tilt and zoom, with saved positions, patrols and speed
+
+## 0.7.0 (2026-12-25)
+
+- Talk through a camera, an alert when someone rings the doorbell, and a new icon
+
+## 0.6.0 (2026-12-25)
+
+- New name: ReoViewer. The versions before were called Porchlight
+
+## 0.5.2 (2026-12-25)
+
+- The detection boxes button stays in sight with several cameras on screen
+
+## 0.5.1 (2026-12-25)
+
+- Drag a camera's name to where you want it, an optional PIN for the settings, and an About page
+
+## 0.4.0 (2026-12-25)
+
+- Settings for ReoStation, the recorder and each camera
+
+## 0.3.4 (2026-12-25)
+
+- A full-screen button, and a switch for camera names
+
+## 0.3.2 (2026-12-25)
+
+- Layouts can be saved without typing a name, and *Last cut* leads back to a cut
+
+## 0.3.0 (2026-12-25)
+
+- Several cameras side by side in recordings, detection boxes, a recorder page, and light and dark themes
+- Cutting: trim, split, remove and switch cameras, then save one video
+
+## 0.1.0 (2026-12-25)
+
+- The first beta: live view with layouts and sound, recordings with detections, zoom, and saving clips
