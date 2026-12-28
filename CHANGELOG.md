@@ -2,6 +2,16 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.39.0 (2026-12-27)
+
+### Added
+
+- See the events of several days at once: in the calendar, `Ctrl`+click adds a day and `Shift`+click takes a range, up to 14 days
+
+### Fixed
+
+- Events from the last minutes before midnight could be missing if the page stayed open
+
 ## 0.38.0 (2026-12-27)
 
 ### Added

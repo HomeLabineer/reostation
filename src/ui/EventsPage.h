@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What the cameras recognised on a day, with pictures, and a player beside the list.
+// What the cameras recognised on a day or on several, with pictures, and a player beside the list.
 #pragma once
 #include "EventList.h"
 #include "EventStore.h"
@@ -38,8 +38,10 @@ public:
     // Goes to exactly this event and plays it once the page is shown. It is in the list even if the buttons or the
     // chosen cameras would leave it out; those stay as they are, and touching them ends the exception.
     void openEvent(const EventList::Item &event);
-    void setDay(const QDate &day);
-    QDate day() const { return m_day; }
+    void setDay(const QDate &day) { setDays({day}); }
+    void setDays(const QList<QDate> &days); // in any order; only until today, and no more than DayChoice::Most
+    QDate day() const { return m_days.first(); } // the newest one
+    const QList<QDate> &days() const { return m_days; } // the newest first
     void choose(const QSet<int> &channels); // whose events to show; empty for all
     void setCamera(int channel) { choose(channel < 0 ? QSet<int>() : QSet<int>{channel}); }
     void toggleCamera(int channel); // one more, or one less
@@ -72,11 +74,13 @@ protected:
 
 private:
     void next(); // gets whatever is needed most, one thing at a time
-    void findEvents(const Camera &cam);
+    void findEvents(const Camera &cam, const QDate &day);
     void getPictures(const EventList::Wanted &w);
     void cancel();
     void fill();
     void nameDay(); // "Today" is another day after midnight
+    void hint(); // below the calendar
+    bool loaded(const QDate &day) const;
     int kindMask() const;
     bool shows(int channel) const;
     void fillCameras();
@@ -90,17 +94,18 @@ private:
     bool takeKnown();
 
     QList<Camera> m_cams;
-    QDate m_day, m_today;
+    QList<QDate> m_days{QDate::currentDate()}; // never empty, the newest first
+    QDate m_today;
     QSet<int> m_chosen; // may name cameras that aren't there right now
     QList<CameraGroup> m_groups;
-    QHash<int, QList<Detection>> m_found; // of the day, by camera
-    QHash<int, qint64> m_foundAt;
+    QHash<std::pair<int, QDate>, EventStore::Found> m_found; // on these days, by camera
     QHash<int, int> m_able;
     QHash<QString, QList<int>> m_months; // days with recordings, by camera and month
     QSet<QString> m_monthFailed; // not asked again until the calendar is opened again
     bool m_monthBusy = false, m_monthWanted = false; // the calendar was opened, or turned to another month
     EventStore m_store;
     std::shared_ptr<EventJob> m_job;
+    QDate m_jobDay;
     bool m_active = false, m_boxes = false;
 
     std::optional<EventList::Item> m_event; // in the player
@@ -118,7 +123,7 @@ private:
     CameraPick *m_cameraButton;
     QComboBox *m_step;
     QList<QToolButton *> m_kinds;
-    QLabel *m_count, *m_clock, *m_title, *m_about;
+    QLabel *m_hint, *m_count, *m_clock, *m_title, *m_about;
     QWidget *m_side, *m_controls;
     QPushButton *m_open, *m_save;
     QTimer *m_again, *m_soon;

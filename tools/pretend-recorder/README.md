@@ -24,7 +24,7 @@ While it runs, type what the live cameras should show:
 | `quit` | It ends, and ReoStation loses its connection |
 
 Recordings are always on 2026-12-24, 14:18 to 14:34 and 21:45 to 21:50: the delivery at 14:20:00, the dog at 14:32:10,
-the visitor at 21:47:05.
+the visitor at 21:47:05. `DAYS=3` repeats them on the two days before.
 
 Settings can be changed and stay changed until it ends. Talking is accepted and thrown away. Camera control (PTZ) is
 not there yet, and `play` starts and stops people abruptly at the ends of a scene.

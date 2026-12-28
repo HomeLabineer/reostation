@@ -1,10 +1,10 @@
 # Events
 
-Everything your cameras detected on a day, with pictures.
+Everything your cameras detected on a day, or on several, with pictures.
 
 ## How it works
 
-1. Pick a day at the top. Days with recordings have a dot.
+1. Pick a day at the top. Days with recordings have a dot. Hold `Ctrl` to pick more than one.
 2. Click any picture to play the recording from that moment.
 3. Click the arrow on the left of a row to see more pictures of that event.
 4. Click **Save clip** to keep it, or **Open in Recordings** to see the full timeline.
@@ -32,6 +32,12 @@ Everything your cameras detected on a day, with pictures.
 A closed row shows how the event started, the best view, and how it ended. An open row shows a picture for every second, for up to three minutes. To see fewer, choose another step at the top right.
 
 The pictures are kept on your computer so they load faster the next time. They take up 500 MB at most, and the oldest ones go first.
+
+## Several days at once
+
+In the calendar, `Ctrl` and a click adds a day or takes it out. `Shift` and a click picks every day from the last one you clicked. With the keyboard, move with the arrow keys and press `Space` instead of clicking.
+
+You can pick up to 14 days. The newest is at the top, and each day has a heading. The arrows beside the button go to the day before or after the ones you picked. To see only one day again, click it without `Ctrl` or `Shift`.
 
 ## Which filters there are
 
