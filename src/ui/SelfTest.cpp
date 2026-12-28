@@ -1253,9 +1253,19 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             rest(1500);
             w->showLive();
             waitFor([&] { return live->playing() >= online; }, 12000);
+            RecentAlerts::clock = [] { return QDateTime::fromString(QStringLiteral("2026-12-25T11:20:20"), Qt::ISODate); }; // like CLOCK
+            RecentAlerts *latest = w->recent();
+            if (!latest->isVisible())
+                w->alerts()->handle()->click();
+            waitFor([&] {
+                bool all = latest->items().size() >= 4;
+                for (int i = 0; all && i < 5 && i < latest->items().size(); ++i)
+                    all = latest->hasPicture(i);
+                return all;
+            }, 25000);
             order(QStringLiteral("play delivery"));
             rest(5500);
-            says = QStringLiteral("All your cameras, live");
+            says = QStringLiteral("All your cameras, live, with the latest alerts");
             film.start();
             camera.start(100);
             waitFor([&] { return answer && answer->isVisible() && w->toastText().contains(QStringLiteral("at the door")); }, 15000);
