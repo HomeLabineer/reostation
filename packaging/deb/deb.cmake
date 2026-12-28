@@ -43,4 +43,24 @@ file(WRITE ${CMAKE_BINARY_DIR}/changelog
 ")
 execute_process(COMMAND gzip -9nf ${CMAKE_BINARY_DIR}/changelog)
 install(FILES ${CMAKE_BINARY_DIR}/changelog.gz packaging/deb/copyright THIRD_PARTY.md DESTINATION share/doc/reostation)
+
+# Our own apt source, so that new versions come with the system's updates. Both files are conffiles: what someone changes
+# or deletes stays that way, and only a purge removes them. That is also why the key isn't in /usr/share/keyrings:
+# there it would go when ReoStation is removed, and apt would complain about the source that stays.
+# Without the public key there is no source, and the package is one to download by hand.
+set(REOSTATION_ARCHIVE_KEY ${CMAKE_SOURCE_DIR}/packaging/updates/reostation.asc CACHE FILEPATH "Public key of the update source")
+set(REOSTATION_ARCHIVE_URL https://homelabineer.github.io/reostation CACHE STRING "Where the update source is")
+if(EXISTS ${REOSTATION_ARCHIVE_KEY})
+  string(REGEX MATCH "\nVERSION_CODENAME=\"?([a-z]+)" _ "${OS}")
+  set(SUITE ${CMAKE_MATCH_1})
+  if(NOT SUITE)
+    message(FATAL_ERROR "This release has no code name, which the update source needs")
+  endif()
+  execute_process(COMMAND dpkg --print-architecture OUTPUT_VARIABLE ARCHITECTURE OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+  configure_file(packaging/deb/reostation.sources.in reostation.sources @ONLY)
+  install(FILES ${CMAKE_BINARY_DIR}/reostation.sources DESTINATION /etc/apt/sources.list.d)
+  install(FILES ${REOSTATION_ARCHIVE_KEY} DESTINATION /etc/apt/keyrings RENAME reostation.asc)
+  file(WRITE ${CMAKE_BINARY_DIR}/conffiles "/etc/apt/keyrings/reostation.asc\n/etc/apt/sources.list.d/reostation.sources\n")
+  set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA ${CMAKE_BINARY_DIR}/conffiles)
+endif()
 include(CPack)

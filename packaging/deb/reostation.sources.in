@@ -1,0 +1,9 @@
+# New versions of ReoStation, together with your system's other updates.
+# To stop that, change "yes" to "no". Deleting this file works too, and it doesn't come back.
+Enabled: yes
+Types: deb
+URIs: @REOSTATION_ARCHIVE_URL@/apt
+Suites: @SUITE@
+Components: main
+Architectures: @ARCHITECTURE@
+Signed-By: /etc/apt/keyrings/reostation.asc

@@ -2,6 +2,16 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.44.0 (2026-12-28)
+
+### Added
+
+- New versions come with your system's other updates, on Ubuntu, Debian and with the Flatpak. You can turn that off
+
+### Changed
+
+- The Flatpak installs from our own repository. If you have an earlier one, switch once with two commands; your settings stay
+
 ## 0.43.0 (2026-12-28)
 
 ### Added

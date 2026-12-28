@@ -64,7 +64,11 @@ The long list. It will move to the docs website later.
 ## Updates
 
 - Check for a new version by hand on the About page, or once a day. The daily check is off until you turn it on in the settings.
-- ReoStation only tells you, with the command that fits how you installed it. It never downloads or installs anything.
+- ReoStation only tells you, with the command that fits how you installed it. It never downloads or installs anything itself.
+- New versions come with your system's other updates. The .deb adds a signed update source for that, and so does the Flatpak.
+- To turn that off on Ubuntu or Debian, change `Enabled: yes` to `no` in `/etc/apt/sources.list.d/reostation.sources`, or delete the file. With the Flatpak, run `flatpak mask io.github.homelabineer.ReoStation`.
+- To say no before you install the .deb, run `echo path-exclude=/etc/apt/sources.list.d/reostation.sources | sudo tee /etc/dpkg/dpkg.cfg.d/no-reostation-source` first.
+- After an upgrade to a new Ubuntu version, the source is off, like all sources that aren't Ubuntu's own. Change `no` back to `yes`.
 
 ## Help
 

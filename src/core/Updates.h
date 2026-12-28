@@ -20,7 +20,8 @@ bool newer(const QString &version, const QString &than);
 // How this ReoStation was installed, which says how to update it.
 enum class Channel { Source, Flatpak, File, Dnf, Apt, Package };
 Channel channel();
-Channel channelOf(const QString &built, bool flatpak);
+Channel channelOf(const QString &built, bool flatpak, bool source = false);
+bool sourceOn(const QByteArray &source); // whether apt gets anything from our .sources file
 QString command(Channel c); // to update it; empty if there is no single one
 
 inline const QString home = QStringLiteral("https://github.com/HomeLabineer/reostation/releases");
