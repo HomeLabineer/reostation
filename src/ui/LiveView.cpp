@@ -144,6 +144,13 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     m_layouts->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     connect(m_layouts, &QComboBox::activated, this, [this] { setLayoutKey(m_layouts->currentData().toString()); });
     bar->addWidget(m_layouts);
+    m_trash = button({}, tr("Delete this custom layout")); // the same next to the list, where people look for it
+    m_trash->setObjectName(QStringLiteral("trashLayout"));
+    m_trash->setAccessibleName(tr("Delete layout"));
+    m_trash->setIcon(theme::icon(QStringLiteral("trash")));
+    m_trash->setIconSize({20, 20});
+    connect(m_trash, &QToolButton::clicked, this, &LiveView::deleteLayout);
+    bar->addWidget(m_trash);
     m_groupButton = button(tr("All cameras"), tr("Show all cameras or only a group"));
     m_groupButton->setObjectName(QStringLiteral("liveGroup"));
     m_groupButton->setIcon(theme::icon(QStringLiteral("camera")));
@@ -160,13 +167,7 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     m_delete->setIcon(theme::icon(QStringLiteral("trash")));
     m_delete->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_delete->setObjectName(QStringLiteral("deleteLayout"));
-    connect(m_delete, &QToolButton::clicked, this, [this] {
-        const QString name = m_state.current.mid(kCustom.size());
-        if (QMessageBox::question(this, tr("Delete layout"), tr("Delete the layout “%1”?").arg(name)) != QMessageBox::Yes)
-            return;
-        m_state.custom.removeIf([&](const Layout &l) { return l.name == name; });
-        setLayoutKey(layouts::key(Preset::Fitted));
-    });
+    connect(m_delete, &QToolButton::clicked, this, &LiveView::deleteLayout);
     m_followButton = button(tr("Follow"), tr("Show the camera with activity in the largest view. Priority: doorbell, people, vehicles, animals, motion (A)"));
     m_followButton->setIcon(theme::icon(QStringLiteral("follow")));
     m_followButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -414,6 +415,7 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     auto *talkRow = new QHBoxLayout(m_talkBar);
     talkRow->setContentsMargins(2, 2, 2, 2);
     m_talk = new QToolButton;
+    m_talk->setObjectName(QStringLiteral("talk"));
     m_talk->setIcon(theme::icon(QStringLiteral("mic"), Qt::white));
     m_talk->setIconSize({20, 20});
     m_talk->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -537,10 +539,12 @@ void LiveView::answer(int channel)
         setSound(channel);
 }
 
+bool LiveView::canTalk() const { return m_deter.value(devices::firstLens(m_single)).talks.value_or(true); }
+
 void LiveView::setTalking(bool on)
 {
     const Tile *t = tile(m_single);
-    if (!on || !t || !t->cam.online || !m_active) {
+    if (!on || !t || !t->cam.online || !m_active || !canTalk()) {
         m_talker->stop();
         return;
     }
@@ -579,12 +583,14 @@ void LiveView::updateTalk()
     // Its own voice would come back out of the loudspeakers here, and go round again.
     for (Tile *one : m_tiles)
         one->view->setAudioTrack(one->cam.channel == m_sound && state == Talker::State::Quiet);
-    m_talkBar->setVisible(t && m_active && t->cam.online && (!m_resting || state != Talker::State::Quiet));
     m_talk->setText(state == Talker::State::Talking ? tr("Talking. Release to listen") : state == Talker::State::Connecting ? tr("Connecting…") : tr("Hold to talk"));
     m_level->setVisible(state == Talker::State::Talking);
     m_talkBar->setProperty("on", state == Talker::State::Talking);
     m_talkBar->style()->polish(m_talkBar);
     updateDeter();
+    m_talk->setVisible(canTalk() || state != Talker::State::Quiet); // not away from under someone's finger
+    const bool any = !m_talk->isHidden() || !m_light->isHidden() || !m_siren->isHidden() || !m_say->isHidden();
+    m_talkBar->setVisible(any && t && m_active && t->cam.online && (!m_resting || state != Talker::State::Quiet));
     m_talkBar->adjustSize();
     m_talkBar->move((m_canvas->width() - m_talkBar->width()) / 2, m_canvas->height() - m_talkBar->height() - 18);
     m_talkBar->raise();
@@ -1033,7 +1039,7 @@ void LiveView::updateBar()
 {
     const bool single = m_single >= 0;
     // What goes, goes first: with both kinds in the bar for a moment, the window would grow and stay so.
-    for (QWidget *w : single ? QList<QWidget *>{m_layouts, m_groupButton, m_edit, m_followButton, m_followText, m_pager} : QList<QWidget *>{m_back, m_own, m_stripButton, m_keep, m_quality})
+    for (QWidget *w : single ? QList<QWidget *>{m_layouts, m_trash, m_groupButton, m_edit, m_followButton, m_followText, m_pager} : QList<QWidget *>{m_back, m_own, m_stripButton, m_keep, m_quality})
         w->hide();
     m_quality->setVisible(single);
     m_boxButton->setEnabled(single);
@@ -1068,7 +1074,9 @@ void LiveView::updateBar()
     const bool editing = !m_editor->isHidden();
     m_layouts->setEnabled(m_single < 0 && !editing);
     m_edit->setEnabled(m_single < 0 && !editing && !m_tiles.isEmpty());
-    m_delete->setVisible(m_state.current.startsWith(kCustom)); // among the editing tools: only one that is saved can go
+    // Only one that is saved can go. While editing, the button is among the editing tools.
+    m_delete->setVisible(m_state.current.startsWith(kCustom));
+    m_trash->setVisible(!single && !editing && m_state.current.startsWith(kCustom));
     const Tile *s = tile(m_sound);
     m_quiet->setVisible(s);
     if (s)
@@ -2027,6 +2035,17 @@ QString LiveView::freeName() const
     for (int i = 2; m_state.find(name); ++i)
         name = tr("My layout %1").arg(i);
     return name;
+}
+
+void LiveView::deleteLayout()
+{
+    if (!m_state.current.startsWith(kCustom)) // the ready-made ones stay
+        return;
+    const QString name = m_state.current.mid(kCustom.size());
+    if (QMessageBox::question(this, tr("Delete layout"), tr("Delete the layout “%1”?").arg(name)) != QMessageBox::Yes)
+        return;
+    m_state.custom.removeIf([&](const Layout &l) { return l.name == name; });
+    setLayoutKey(layouts::key(Preset::Fitted));
 }
 
 void LiveView::updateLabels()

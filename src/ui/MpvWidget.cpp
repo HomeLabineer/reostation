@@ -591,7 +591,7 @@ void MpvWidget::handleEvents()
             continue;
         if (e->event_id == MPV_EVENT_PLAYBACK_RESTART) {
             m_picture = true;
-            m_seeking = false;
+            m_seeking = m_over = false;
             int64_t w = 0, h = 0;
             mpv_get_property(m_mpv, "dwidth", MPV_FORMAT_INT64, &w);
             mpv_get_property(m_mpv, "dheight", MPV_FORMAT_INT64, &h);
@@ -631,8 +631,10 @@ void MpvWidget::handleEvents()
                 if (m_live && m_picture) // only while pictures come in, so the clock stops when they do
                     setTime(QDateTime::currentDateTime());
                 emit positionChanged(m_position);
-            } else if (p->format == MPV_FORMAT_FLAG && *static_cast<int *>(p->data)) {
-                emit ended({});
+            } else if (p->format == MPV_FORMAT_FLAG) {
+                m_over = *static_cast<int *>(p->data);
+                if (m_over)
+                    emit ended({});
             }
         }
         update();

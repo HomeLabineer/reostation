@@ -7,6 +7,7 @@
 #include "CameraList.h"
 #include "Care.h"
 #include "CameraWindow.h"
+#include "KeepAwake.h"
 #include "Find.h"
 #include "Volumes.h"
 #include "CutPage.h"
@@ -381,6 +382,8 @@ MainWindow::MainWindow()
     m_toastTimer->setSingleShot(true);
     connect(m_toastTimer, &QTimer::timeout, m_toast, &QWidget::hide);
 
+    m_awake = new KeepAwake(this);
+    m_awake->watch(this);
     auto *full = new QAction(this);
     full->setShortcuts({QKeySequence(Qt::Key_F11), QKeySequence(Qt::Key_F)});
     connect(full, &QAction::triggered, this, [this] { setFull(!m_full); });
@@ -1195,6 +1198,7 @@ CameraWindow *MainWindow::openWindow(int channel)
         connect(w->live(), &LiveView::message, this, [this](const QString &t) { note(t); });
         connect(w->live(), &LiveView::refused, this, [this](int ch) { refusedBy(devices::numberOf(ch)); });
         applyButtons();
+        m_awake->watch(w);
         w->show();
         return w;
     }

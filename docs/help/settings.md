@@ -32,10 +32,12 @@ These settings only change ReoStation on this computer, not your cameras.
 ## A screen that only shows cameras
 
 1. Under **Background**, turn on **Open in full screen** and **Start ReoStation when I sign in**.
-2. In your desktop's settings, let the computer sign in by itself and keep the screen on.
+2. In your desktop's settings, let the computer sign in by itself.
 3. Restart the computer to try it. Your cameras come up with the last layout you used.
 
 If the recorder isn't on yet, ReoStation keeps trying. Press `Esc` or `F` to leave full screen.
+
+**The screen stays on** and doesn't lock while live video or a playing recording is in full screen, also in a camera's separate window. Once you leave full screen, pause the recording or minimize the window, your desktop's own settings count again.
 
 ## More about the PIN
 

@@ -33,6 +33,7 @@
 #include "RecentAlerts.h"
 #include "Sidebar.h"
 #include "Talker.h"
+#include "KeepAwake.h"
 #include "Theme.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
@@ -2458,6 +2459,120 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             }
             check("without the group all are back", button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000) && !entry(cameras, change));
         }
+        if (part == u"awake") { // the screen stays on in full screen; tools/pretend-recorder/desktop.py is the desktop
+            QDBusInterface desk(QStringLiteral("io.github.homelabineer.Test"), QStringLiteral("/Test"), QStringLiteral("io.github.homelabineer.Test"));
+            const auto services = [&](const char *who) { desk.call(QStringLiteral("Screen"), QString::fromLatin1(who)); };
+            const auto kept = [&] { return QDBusReply<QString>(desk.call(QStringLiteral("Kept"))).value().section(QStringLiteral(" ("), 0, 0); };
+            const auto asked = [&] { return QDBusReply<QString>(desk.call(QStringLiteral("Kept"))).value().section(QStringLiteral(" ("), 1).chopped(1).toInt(); };
+            const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
+            const QString portal = QStringLiteral("portal: 8, Showing cameras in full screen"), saver = QStringLiteral("screensaver: ReoStation, Showing cameras in full screen");
+            const auto becomes = [&](const QString &what, int ms = 3000) {
+                const bool ok = waitFor([&] { return kept() == what; }, ms);
+                if (!ok)
+                    std::printf("      kept on by: “%s”\n", qPrintable(kept()));
+                return ok;
+            };
+            const auto full = [&](QWidget *of, bool on) {
+                of->setWindowState(of->windowState().setFlag(Qt::WindowFullScreen, on));
+                return waitFor([&] { return of->isFullScreen() == on; }, 3000);
+            };
+            if (!desk.isValid()) {
+                check("this is the hidden desktop", false);
+                QApplication::exit(1);
+                return;
+            }
+            services("portal screensaver");
+            rest(1500);
+            check("in a window the screen may go off", kept().isEmpty() && asked() == 0);
+            check("in full screen it stays on", full(w, true) && becomes(portal));
+            rest(3000);
+            check("asked for once", asked() == 1 && kept() == portal);
+            live->maximise(first);
+            rest(1500);
+            check("one camera is the same", asked() == 1 && kept() == portal);
+            live->maximise(-1);
+            w->showSettings();
+            check("not for the settings", becomes({}));
+            w->showPlayback(first);
+            pb->goTo(when);
+            check("but for a recording that plays", waitFor([&] { return pb->playing() == 1; }, 15000) && becomes(portal));
+            QTest::keyClick(pb, Qt::Key_Space);
+            check("not one that is paused", becomes({}));
+            QTest::keyClick(pb, Qt::Key_Space);
+            check("until it goes on", becomes(portal));
+            w->showLive();
+            rest(1500);
+            check("and live again", becomes(portal));
+            w->hide();
+            check("a hidden window lets it go off", becomes({}, 1000));
+            w->show();
+            check("and back again it doesn't", waitFor([&] { return w->isFullScreen(); }, 3000) && becomes(portal));
+            w->showMinimized();
+            check("nor does a minimized one", becomes({}, 5000));
+            w->setWindowState(Qt::WindowFullScreen);
+            w->activateWindow();
+            if (!waitFor([&] { return w->windowHandle()->isExposed(); }, 3000)) { // here no program may bring itself back
+                w->hide();
+                w->show();
+            }
+            check("back once more", becomes(portal, 5000));
+            check("leaving full screen ends it", full(w, false) && becomes({}, 1000));
+            // A camera in a window of its own
+            QPointer<CameraWindow> own = w->openWindow(second);
+            waitFor([&] { return own->live()->playing() == 1; }, 15000);
+            check("a camera window isn't enough", !waitFor([&] { return !kept().isEmpty(); }, 1500));
+            check("but in full screen", full(own, true) && becomes(portal));
+            full(w, true);
+            const int before = asked();
+            rest(1500);
+            check("two are kept on once", kept() == portal && asked() == before);
+            own->close();
+            rest(1500);
+            check("and until the last one ends", kept() == portal && asked() == before);
+            full(w, false);
+            check("which it does", becomes({}, 1000));
+            // Other desktops
+            services("screensaver");
+            check("without a portal the screen saver is asked", full(w, true) && becomes(saver));
+            full(w, false);
+            check("and told", becomes({}, 1000));
+            services("refusing-portal screensaver");
+            full(w, true);
+            check("also when the portal can't", becomes(saver));
+            services("portal");
+            check("a service that comes back is asked again", becomes(portal, 6000));
+            full(w, false);
+            becomes({});
+            services("");
+            full(w, true);
+            rest(1500);
+            check("without any it goes on, and says so in the log", live->playing() == 4 && kept().isEmpty() && logbook::last(20).join(u' ').contains(QStringLiteral("screen: org.freedesktop.ScreenSaver doesn't keep it on")) && !w->toastShown());
+            services("screensaver");
+            check("one that starts late is found", becomes(saver, 6000));
+            services("refusing-portal");
+            rest(4000);
+            check("and a no is a no", kept().isEmpty());
+            full(w, false);
+            // On the way out
+            services("portal");
+            {
+                QWidget one;
+                MpvWidget film(MpvWidget::Mode::File, &one);
+                KeepAwake awake;
+                awake.watch(&one);
+                one.showFullScreen();
+                rest(1500);
+                check("a window without a playing video isn't kept on", kept().isEmpty() && !awake.wanted());
+            }
+            full(w, true);
+            QPointer<KeepAwake> awake = w->findChild<KeepAwake *>();
+            check("on for the last time", becomes(portal) && waitFor([&] { return awake->on(); }, 1000));
+            delete awake; // as when it quits; nothing is asked of the main window after this
+            check("quitting lets it go off", becomes({}, 1000));
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         if (part == u"extras") { // BATTERY=2 tools/pretend-recorder/try.sh
             check("this is the pretend recorder", !NvrHttp::readOnly);
             if (NvrHttp::readOnly) {
@@ -2598,6 +2713,63 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             live->maximise(cam);
             rest(500);
             check("other cameras have none", !say->isVisible());
+            // Hold to talk is only there where the camera can
+            auto *talk = live->findChild<QToolButton *>(QStringLiteral("talk"));
+            auto *lamp = live->findChild<QToolButton *>(QStringLiteral("light"));
+            auto *bar = live->findChild<QWidget *>(QStringLiteral("talkBar"));
+            const auto microphone = std::exchange(Talker::microphone, [](int rate, int bytes) -> Talker::Read {
+                return [ms = bytes * 500 / rate](QByteArray &to) {
+                    QThread::msleep(ulong(ms));
+                    to.fill('\7');
+                };
+            });
+            Talker::dry = false; // the pretend recorder has nobody to disturb
+            const auto quiet = [&](LiveView *l) { return l->talker()->state() == Talker::State::Quiet; };
+            const auto hold = [&](LiveView *l, bool down) { // V, as someone would
+                l->window()->activateWindow();
+                waitFor([&] { return l->isActiveWindow(); }, 3000);
+                down ? QTest::keyPress(l, Qt::Key_V) : QTest::keyRelease(l, Qt::Key_V);
+            };
+            check("a camera that can talk has the button", talk->isVisible() && live->deterrents().value(cam).talks == std::optional(true));
+            hold(live, true);
+            check("and V works", waitFor([&] { return live->talker()->state() == Talker::State::Talking; }, 8000));
+            hold(live, false);
+            check("until it's let go", waitFor([&] { return quiet(live); }, 3000));
+            live->maximise(-1);
+            order(QStringLiteral("notalk %1").arg(cam + 1));
+            order(QStringLiteral("notalk %1").arg(first + 1));
+            live->maximise(cam);
+            check("one without two-way audio has none", waitFor([&] { return !talk->isVisible() && lamp->isVisible() && bar->isVisible(); }, 8000));
+            rest(300);
+            shot(QStringLiteral("extras-no-talk"));
+            hold(live, true);
+            check("and V does nothing", quiet(live));
+            hold(live, false);
+            live->maximise(first);
+            check("with nothing else either, the bar is gone", waitFor([&] { return live->deterrents().value(first).talks == std::optional(false) && !bar->isVisible(); }, 8000));
+            rest(300);
+            shot(QStringLiteral("extras-no-bar"));
+            {
+                QPointer<CameraWindow> mute = w->openWindow(cam);
+                auto *there = mute->live()->findChild<QToolButton *>(QStringLiteral("talk"));
+                mute->live()->setResting(false);
+                check("nor in a window of its own", waitFor([&] { return mute->live()->deterrents().contains(cam) && !there->isVisible() && mute->live()->findChild<QToolButton *>(QStringLiteral("light"))->isVisible(); }, 8000));
+                rest(300);
+                mute->grab().save(dir + QStringLiteral("/extras-window-no-talk.png"));
+                hold(mute->live(), true);
+                check("where V does nothing, too", quiet(mute->live()));
+                hold(mute->live(), false);
+                mute->close();
+            }
+            live->maximise(2);
+            check("the others keep it", waitFor([&] { return talk->isVisible() && live->deterrents().value(2).talks == std::optional(true); }, 8000));
+            live->setCameras(w->cameras()); // as after connecting: nobody has been asked yet
+            live->maximise(cam);
+            check("and while nobody knows, it's there", talk->isVisible() && !live->deterrents().contains(cam));
+            check("until the camera says no", waitFor([&] { return !talk->isVisible(); }, 8000));
+            order(QStringLiteral("cantalk"));
+            Talker::dry = true;
+            Talker::microphone = microphone;
             // Looking for devices
             find::port = devices::all()[0].ep.port;
             find::last = 1;
@@ -3135,8 +3307,35 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("own layouts say so", list->findText(QStringLiteral("Custom: Front of the house")) > 0);
             auto *gone = live->findChild<QToolButton *>(QStringLiteral("deleteLayout"));
             live->setLayoutKey(QStringLiteral("custom:Front of the house"));
-            check("no deleting outside of Customise", !gone->isVisible());
+            auto *trash = live->findChild<QToolButton *>(QStringLiteral("trashLayout"));
+            check("a layout of one's own can be deleted next to the list", waitFor([&] { return trash->isVisible(); }, 1000) && !gone->isVisible() && trash->mapTo(w, QPoint()).x() > list->mapTo(w, QPoint()).x() + list->width() && trash->mapTo(w, QPoint()).x() < list->mapTo(w, QPoint()).x() + list->width() + 20);
+            for (const auto &[t, mode] : {std::pair("light", theme::Mode::Light), {"dark", theme::Mode::Dark}}) {
+                theme::setMode(mode);
+                waitFor([] { return false; }, 700);
+                shot(QStringLiteral("look-own-%1").arg(QLatin1StringView(t)));
+            }
+            const auto answers = [&](QMessageBox::StandardButton b) { // to the question; false if there was none
+                bool asked = false;
+                QTimer::singleShot(600, w, [&asked, b] {
+                    if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                        asked = box->text().contains(QStringLiteral("Front of the house"));
+                        box->button(b)->click();
+                    }
+                });
+                trash->click();
+                return asked;
+            };
+            check("saying no keeps it", answers(QMessageBox::No) && list->findText(QStringLiteral("Custom: Front of the house")) > 0 && live->layoutKey() == u"custom:Front of the house");
+            check("saying yes doesn't", answers(QMessageBox::Yes) && list->findText(QStringLiteral("Custom: Front of the house")) < 0 && live->layoutKey() == u"fitted");
+            check("and ready-made ones have no such button", !trash->isVisible());
             live->edit();
+            live->saveEdit(QStringLiteral("Front of the house"));
+            live->maximise(first);
+            check("nor has an open camera", !trash->isVisible());
+            live->maximise(-1);
+            check("which goes back to it", trash->isVisible());
+            live->edit();
+            check("while customizing there's only one", !trash->isVisible());
             waitFor([] { return false; }, 500);
             check("but in there", gone->isVisible() && w->rect().contains(QRect(gone->mapTo(w, QPoint()), gone->size())));
             shot(QStringLiteral("look-editing"));
