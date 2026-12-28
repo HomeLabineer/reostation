@@ -1,7 +1,7 @@
 <p align="center"><img src="packaging/icon-128.png" width="96" alt=""></p>
 <h1 align="center">ReoStation</h1>
 <p align="center"><b>Your Reolink cameras and recorders on Linux, in a native app.</b><br>Live view, recordings, events, alerts and settings. Free and open source.<br><sub>Not affiliated with Reolink.</sub></p>
-<p align="center"><b><a href="https://github.com/HomeLabineer/reostation/releases/latest">Download</a></b> for Ubuntu 26.04 and Debian 13, or as a Flatpak for Fedora and others · <a href="#install">How to install</a> · <a href="docs/help/README.md">Help</a></p>
+<p align="center"><b><a href="https://github.com/HomeLabineer/reostation/releases/latest">Download</a></b> for Ubuntu 26.04 and Debian 13, or as a Flatpak for Fedora and others · <a href="#install">How to install</a> · <a href="docs/help/README.md">Documentation</a></p>
 <p align="center">
 <a href="https://github.com/HomeLabineer/reostation/releases/latest"><img src="docs/images/badges/version.svg" alt="Latest version"></a>
 <a href="LICENSE"><img src="docs/images/badges/license.svg" alt="License: GPL 3.0 or later"></a>
