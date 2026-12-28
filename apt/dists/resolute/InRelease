@@ -1,0 +1,22 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: ReoStation
+Label: ReoStation
+Suite: resolute
+Codename: resolute
+Date: Mon, 28 Dec 2026 19:27:52 +0000
+Architectures: amd64
+Components: main
+Description: ReoStation for resolute
+Acquire-By-Hash: yes
+SHA256:
+ e080352e51041b9df444e42f1b5d47845e4ed47eec53ff37ac08f5e6c2f31bf9 1363 main/binary-amd64/Packages
+ e591723b104359e8e96233af391b38f668937faa0c6349075b69e089340a4e87 741 main/binary-amd64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQSr4AFbN3ynm2fIvjNvMA8eR5/8jAUCazK4OAAKCRBvMA8eR5/8
+jBOoAQDNRRjQdLNXg4q0PSbSbNTXzDHZwfDkGi5boaAlXpbaQAD9GvSgfvQNaHOU
++WSaBAeZMPqIhzmYF4m9ylxlJ47n5Ao=
+=7JKW
+-----END PGP SIGNATURE-----

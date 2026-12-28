@@ -1,0 +1,22 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: ReoStation
+Label: ReoStation
+Suite: trixie
+Codename: trixie
+Date: Mon, 28 Dec 2026 19:27:52 +0000
+Architectures: amd64
+Components: main
+Description: ReoStation for trixie
+Acquire-By-Hash: yes
+SHA256:
+ 79d050adb52304c263f062fe13c5823d866cb2eba50b7a5ff5782115ae061ace 1352 main/binary-amd64/Packages
+ 0baf37ed66d22d0e4206bc085ec44448523745bbe65fd3af66198bac9dc1e6da 731 main/binary-amd64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQSr4AFbN3ynm2fIvjNvMA8eR5/8jAUCazK4OAAKCRBvMA8eR5/8
+jPRcAQCRc794YGnBuApTqVy2yyVyWv6W9aM2Uh7KsVGVah8/UgD+IkiFMZdCH7tP
+B5qlwlhuB+5gBr+2YPIJFlsVcO3uEAE=
+=HV8p
+-----END PGP SIGNATURE-----
