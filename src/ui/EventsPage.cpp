@@ -406,6 +406,7 @@ void EventsPage::playAsked()
 {
     if (!m_asked || !std::exchange(m_toPlay, false))
         return;
+    m_list->reveal(m_asked->channel, m_asked->what.start);
     m_list->select(askedAt(), true);
     // The list only gets its size once the page has been shown.
     QTimer::singleShot(0, this, [this] {
@@ -600,6 +601,7 @@ void EventsPage::fill()
     QList<EventList::Item> items;
     QList<EventList::Head> heads;
     bool special = false;
+    qsizetype found = 0;
     int unrecognised = 0, filtered = 0, filteredKinds = 0; // left out by the buttons: plain motion, and all else
     std::optional<EventList::Item> asked = m_asked; // as it is known by now, since it may have gone on
     if (asked)
@@ -639,12 +641,14 @@ void EventsPage::fill()
         if (asked && askedDay == day)
             some << *asked;
         std::stable_sort(some.begin(), some.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; }); // latest first
-        items += some;
+        const auto rows = EventList::visits(some);
+        items += rows;
+        found += some.size();
         const bool hidden = filtered + unrecognised > before;
         heads << EventList::Head{DayChoice::name(day, m_today),
                                  !loaded(day) ? (some.isEmpty() ? tr("Looking for events…") : tr("%1, still looking…").arg(count(some.size())))
                                  : some.isEmpty() ? (hidden ? tr("None with these filters") : tr("No events")) : count(some.size()),
-                                 int(some.size())};
+                                 int(rows.size())};
     }
     m_kinds.last()->setVisible(special); // few cameras know them
     const bool all = loaded(), several = m_days.size() > 1;
@@ -655,7 +659,7 @@ void EventsPage::fill()
         m_list->select(m_list->selected(), false);
     if (!m_asked || std::all_of(m_days.begin(), m_days.end(), [&](const QDate &d) { return d < m_asked->what.start.date() || loaded(d); }))
         m_inView = false;
-    QStringList text{count(items.size())};
+    QStringList text{count(found)};
     if (!all)
         text = {items.isEmpty() ? tr("Looking for events…") : tr("%1, still looking…").arg(text.first())};
     if (filtered)
@@ -787,8 +791,17 @@ void EventsPage::getPictures(const EventList::Wanted &w)
 
 void EventsPage::play(int index, int offset)
 {
-    if (index >= 0 && index < m_list->items().size())
-        m_event = m_list->items()[index];
+    if (index >= 0 && index < m_list->items().size()) {
+        const EventList::Item &row = m_list->items()[index];
+        m_event = EventList::Item{row.what, row.channel, row.camera};
+        const auto into = [&](const Detection &d) { return int(row.what.start.msecsTo(d.start) / 100); };
+        for (auto d = row.each.crbegin(); d != row.each.crend(); ++d) // of a visit, the sighting at that time
+            if (into(*d) <= offset) {
+                m_event->what = *d;
+                offset -= into(*d);
+                break;
+            }
+    }
     if (!m_event)
         return;
     const Detection &d = m_event->what;

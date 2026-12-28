@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "RecentAlerts.h"
-#include "AlertList.h"
 #include "Async.h"
 #include "CameraPick.h"
 #include "Devices.h"
@@ -42,8 +41,15 @@ QString when(const QDateTime &at, const QDateTime &now)
     return at.date() == now.date().addDays(-1) ? RecentAlerts::tr("Yesterday %1").arg(time) : at.toString(QStringLiteral("ddd HH:mm"));
 }
 
+QString during(const QDateTime &from, const QDateTime &to, const QDateTime &now)
+{
+    const QString hm = QStringLiteral("HH:mm"), start = from.date() == now.date() ? from.toString(hm) : when(from, qMax(now, from.addSecs(3600)));
+    return from.toString(hm) == to.toString(hm) ? start : start + u'–' + to.toString(hm);
+}
+
 QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams, int buttons, const QDateTime &now, int most)
 {
+    QList<EventList::Item> all;
     QList<EventList::Item> out;
     // Day by day, so a busy week needn't be sorted. One that went on past midnight is in both days.
     for (int back = 0; back < Days && out.size() < most; ++back) {
@@ -64,9 +70,10 @@ QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams
             }
         }
         std::stable_sort(some.begin(), some.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; });
-        out += some.mid(0, most - out.size());
+        all += some;
+        out = EventList::visits(all); // one may have begun the day before
     }
-    return out;
+    return out.mid(0, most);
 }
 
 bool stale(const EventStore::Found *known, const QDate &day, const QDateTime &now)
@@ -126,8 +133,16 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QWidget(parent)
     all->addWidget(m_state);
     m_list = new AlertList(store);
     connect(m_list, &AlertList::picked, this, [this](int row) {
-        if (row >= 0 && row < m_items.size())
-            emit picked(EventList::Item(m_items[row])); // the list may change meanwhile
+        if (row < 0 || row >= m_items.size())
+            return;
+        if (m_items[row].each.isEmpty()) {
+            emit picked(EventList::Item{m_items[row].what, m_items[row].channel, m_items[row].camera}); // a copy, since the list may change meanwhile
+            return;
+        }
+        if (const QString id = AlertList::id(m_items[row]); !m_open.remove(id))
+            m_open << id;
+        fill();
+        next(); // pictures
     });
     all->addWidget(m_list, 1);
     all->addStretch(); // while there is no list
@@ -471,7 +486,14 @@ void RecentAlerts::fill()
     if (!m_active) // nobody sees it
         return;
     const QDateTime t = now();
-    m_items = recent::latest(*m_store, m_on, m_buttons, t);
+    m_items.clear();
+    auto all = recent::latest(*m_store, m_on, m_buttons, t);
+    for (EventList::Item &i : all) {
+        i.open = !i.each.isEmpty() && m_open.contains(AlertList::id(i));
+        m_items << i;
+        if (i.open)
+            m_items += EventList::inside(i);
+    }
     for (const auto &i : std::as_const(m_items))
         if (const QDate day = i.what.start.date(); !m_days.contains(day)) {
             m_days << day;

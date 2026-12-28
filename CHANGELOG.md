@@ -2,6 +2,12 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.42.0 (2026-12-28)
+
+### Added
+
+- One row for a whole visit, beside live video and on the Events page. When a camera keeps seeing the same kind of activity, like the dogs in the yard, that's one row instead of dozens. Open it to see each sighting
+
 ## 0.41.0 (2026-12-28)
 
 ### Added
