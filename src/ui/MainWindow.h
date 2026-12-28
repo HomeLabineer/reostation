@@ -89,6 +89,7 @@ public:
     void openCut(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void showCut();
     void setTheme(const QString &name);
+    void showLook(); // what it looks like now, on the theme button
     void setFull(bool on);
     void setNames(bool on);
     void setClock(bool on);

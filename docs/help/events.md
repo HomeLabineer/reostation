@@ -35,6 +35,8 @@ The pictures are kept on your computer so they load faster the next time. They t
 
 ## Several days at once
 
+![The events of three days, with a heading for each](../images/several-days.webp)
+
 In the calendar, `Ctrl` and a click adds a day or takes it out. `Shift` and a click picks every day from the last one you clicked. With the keyboard, move with the arrow keys and press `Space` instead of clicking.
 
 You can pick up to 14 days. The newest is at the top, and each day has a heading. The arrows beside the button go to the day before or after the ones you picked. To see only one day again, click it without `Ctrl` or `Shift`.

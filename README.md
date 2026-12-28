@@ -17,7 +17,8 @@
 ## What it does
 
 - **Live view:** ready-made or custom layouts, cameras in their own windows, sound, two-way talk, PTZ, floodlights and sirens.
-- **Recordings:** a timeline with everything your cameras detected, several cameras side by side and in sync, and an events page with pictures.
+- **Recordings:** a timeline with everything your cameras detected, several cameras side by side and in sync, and an events page with pictures, for one day or several.
+- **Groups:** save cameras you often watch together, such as "Front of house", and show only those with one click.
 - **Clips and cuts:** save a clip exactly as recorded, or trim, zoom and switch between cameras and save one finished video.
 - **Alerts:** desktop alerts for people, vehicles, animals, motion and the doorbell, with a picture. Click one to see it live or watch the recording. The latest ones can also stay next to your live video.
 - **Settings:** change your recorder's and cameras' settings, draw detection zones and privacy masks, and lock it all with a PIN.
@@ -40,7 +41,7 @@ Click a picture to see it larger.
 </tr>
 <tr>
 <td align="center" width="33%"><a href="docs/images/zones.webp"><img src="docs/images/zones.webp" alt="The zone editor, with part of the picture striped"></a><br>Draw detection zones</td>
-<td align="center" width="33%"><a href="docs/images/camera-settings.webp"><img src="docs/images/camera-settings.webp" alt="Picture and name settings of a camera"></a><br>Change camera settings</td>
+<td align="center" width="33%"><a href="docs/images/several-days.webp"><img src="docs/images/several-days.webp" alt="The events of three days with pictures, and one of them playing"></a><br>The events of several days</td>
 <td align="center" width="33%"><a href="docs/images/recorder.webp"><img src="docs/images/recorder.webp" alt="Disk, network and camera status of a recorder"></a><br>Check on your recorder</td>
 </tr>
 </table>

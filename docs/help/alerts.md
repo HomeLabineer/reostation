@@ -13,7 +13,7 @@ Get a notification on your desktop when a camera sees something.
 
 - **Click right away or later?** Within 30 seconds, a click shows the camera live. After that, it opens the recording. The alert also has a button for each.
 - **Want alerts with the window closed?** Turn on **Keep ReoStation running in the tray when I close the window**.
-- **Too many alerts?** Turn off **Any motion**. Wind and rain can trigger it.
+- **Too many alerts?** Turn off **Any motion**. Wind and rain can trigger it. If a fixed object keeps setting off alerts, see [Zones and masks](zones.md).
 - **Testing it?** While you're using ReoStation, alerts appear inside its window, and not for cameras you're already watching.
 
 <!-- more -->

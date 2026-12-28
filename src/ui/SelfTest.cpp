@@ -44,6 +44,7 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QListWidget>
+#include <QStyleHints>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QThread>
@@ -1780,6 +1781,16 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 QContextMenuEvent right(QContextMenuEvent::Mouse, middle, ra->list()->viewport()->mapToGlobal(middle));
                 QCoreApplication::sendEvent(ra->list()->viewport(), &right);
                 check("also over an alert", right.isAccepted());
+                for (const Sidebar *s : {nav, side})
+                    for (QWidget *b : {static_cast<QWidget *>(s->handle()), static_cast<QWidget *>(s->hideButton())}) {
+                        QTimer::singleShot(400, w, [] {
+                            if (QWidget *m = QApplication::activePopupWidget())
+                                m->close();
+                        });
+                        QContextMenuEvent click(QContextMenuEvent::Mouse, b->rect().center(), b->mapToGlobal(b->rect().center()));
+                        QCoreApplication::sendEvent(b, &click);
+                        check("its button says so, and it is true", b->toolTip().contains(QStringLiteral("\nRight-click to swap")) && click.isAccepted());
+                    }
                 // In Recordings the handle of the navigation is where the buttons on the pictures are.
                 PlaybackView *pb = w->playback();
                 for (auto *b : w->findChildren<QPushButton *>())
@@ -3092,6 +3103,21 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             w->showLive();
         }
         if (part == u"look") { // the layout list and the sidebar handle, light and dark
+            const auto shows = [&](const char *name) { // the theme button
+                const QAction *b = w->findChild<QAction *>(QStringLiteral("look"));
+                return waitFor([&] { return b->icon().pixmap(40, 40).toImage() == theme::icon(QLatin1StringView(name)).pixmap(40, 40).toImage(); }, 1500);
+            };
+            w->setTheme(QStringLiteral("light"));
+            check("a sun while it is light", shows("light") && !shows("dark"));
+            shot(QStringLiteral("look-sun"));
+            w->setTheme(QStringLiteral("dark"));
+            check("a moon while it is dark", shows("dark"));
+            shot(QStringLiteral("look-moon"));
+            w->setTheme(QStringLiteral("light"));
+            theme::setMode(theme::Mode::Dark); // as if the system had; a hidden desktop has only one look
+            emit QGuiApplication::styleHints()->colorSchemeChanged(Qt::ColorScheme::Dark);
+            check("also when the system changes it", shows("dark"));
+            w->setTheme(QStringLiteral("dark"));
             live->edit();
             live->saveEdit(QStringLiteral("Front of the house"));
             live->setLayoutKey(QStringLiteral("fitted"));
