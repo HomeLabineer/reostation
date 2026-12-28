@@ -6,7 +6,7 @@ Watch all your cameras at once, or open one to see it large.
 
 1. Double-click a camera, or click its name in the sidebar, to open it. `Esc` goes back to all of them.
 2. Choose **Clear** for full quality or **Fluent** to use less bandwidth. Several cameras together always play in Fluent.
-3. Scroll on the picture to zoom, then drag to move around.
+3. Scroll on the picture to zoom, or pinch on a touchpad, then drag to move around.
 4. Rest the pointer on a camera and click the speaker to listen to it.
 5. Back on all cameras, pick how they're arranged in the list at the top left. See [Layouts](layouts.md).
 

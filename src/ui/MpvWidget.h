@@ -76,7 +76,7 @@ signals:
     void doubleClicked();
     void clicked();
     void videoSizeChanged();
-    void zoomed(bool done); // by hand; done when the mouse lets go
+    void zoomed(bool done); // by hand; done when the mouse or the fingers let go
 
 protected:
     void initializeGL() override;
@@ -90,6 +90,7 @@ protected:
 
 private:
     friend struct MpvCallbacks;
+    friend class Pinches;
     void handleEvents();
     void applyVolume();
     QSizeF shownSize() const;
@@ -112,7 +113,7 @@ private:
     bool m_live = false, m_sideways = false;
     Mode m_mode;
     QSize m_videoSize;
-    double m_zoom = 1;
+    double m_zoom = 1, m_little = 1; // little: small steps of a touchpad, until there is enough to see
     QPointF m_pan; // of the picture's centre from the widget's, in pixels
     QPointF m_pressed, m_last;
     QPointF m_aimAt, m_aim; // where the wheel is zooming, and the spot of the picture there
