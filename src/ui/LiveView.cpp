@@ -982,7 +982,7 @@ bool LiveView::eventFilter(QObject *o, QEvent *e)
 {
     if (m_returnAfter && m_single >= 0)
         switch (e->type()) {
-        case QEvent::MouseMove: case QEvent::MouseButtonPress: case QEvent::Wheel: case QEvent::KeyPress: case QEvent::TouchBegin:
+        case QEvent::MouseMove: case QEvent::MouseButtonPress: case QEvent::Wheel: case QEvent::NativeGesture: case QEvent::KeyPress: case QEvent::TouchBegin:
             m_idle->start(m_returnAfter * minuteMs);
             break;
         default:
@@ -1054,7 +1054,7 @@ void LiveView::updateBar()
     const bool kept = m_state.zooms.contains(m_single), zoomed = open && open->view->zoom() > 1;
     m_keep->setChecked(kept && m_atHome);
     m_keep->setEnabled(kept || zoomed);
-    m_keep->setToolTip(kept && (m_atHome || !zoomed) ? tr("Clear this camera's saved zoom") : zoomed ? tr("Save this zoom as the camera's default view") : tr("Zoom in with the mouse wheel first, then save that view here"));
+    m_keep->setToolTip(kept && (m_atHome || !zoomed) ? tr("Clear this camera's saved zoom") : zoomed ? tr("Save this zoom as the camera's default view") : tr("Zoom in first, then save that view here"));
     m_layouts->setVisible(!single);
     const CameraGroup *g = groupNow();
     const QString all = g ? fontMetrics().elidedText(g->name, Qt::ElideRight, 150).replace(u'&', QStringLiteral("&&")) : tr("All cameras");

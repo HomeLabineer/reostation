@@ -848,7 +848,7 @@ void CutPage::toggleZoom()
     }
     const bool in = m_edit.pieces()[i].zoom() > 1;
     if (!in)
-        emit message(tr("Scroll on the picture to zoom, then drag it into place"));
+        emit message(tr("Scroll or pinch on the picture to zoom, then drag it into place"));
     m_edit.setView(i, in ? QRectF(0, 0, 1, 1) : QRectF(0.25, 0.25, 0.5, 0.5));
     applied();
 }

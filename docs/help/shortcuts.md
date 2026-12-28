@@ -117,7 +117,7 @@ Most of what you do often has a key.
 | Double-click a camera | Open it, or go back to all cameras |
 | `Ctrl` and click a day on the Events page | Add the day, or take it out |
 | `Shift` and click a day on the Events page | Pick every day from the last one you clicked |
-| Scroll on an open camera | Zoom. Drag to move around |
+| Scroll on an open camera, or pinch on a touchpad | Zoom. Drag to move around |
 | Click the timeline | Go to that time |
 | Scroll or drag on the timeline | Zoom or move along |
 | Scroll on the lanes of a cut | Zoom. With `Shift`, move along |
