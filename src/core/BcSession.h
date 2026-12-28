@@ -23,6 +23,10 @@ struct Busy : Error {
 struct Timeout : Error {
     using Error::Error;
 };
+// There isn't even a connection.
+struct Unreachable : Error {
+    using Error::Error;
+};
 struct Refused : Error {
     using Error::Error;
 };

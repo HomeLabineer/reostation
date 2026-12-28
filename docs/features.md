@@ -7,7 +7,7 @@ The long list. It will move to the docs website later.
 - Layouts: fit to video proportions, an even grid, one or two large views, pages, or your own with every camera's size and position. Labels can be moved, too.
 - **Follow** puts the camera with activity into the largest view. The doorbell comes first, then people, vehicles, animals and motion.
 - One camera can play in Clear (full quality) or Fluent (uses less bandwidth). Several cameras together always play in Fluent.
-- Live video comes over Reolink's own protocol. In Fluent, all cameras of a recorder share one connection; Clear has one of its own. RTSP is still used for a second lens, and steps in for Fluent when the other way fails.
+- Live video comes over Reolink's own protocol. In Fluent, all cameras of a recorder share one connection; Clear has one of its own. RTSP is still used for a second lens, and steps in for Fluent as long as the other way fails.
 - Zoom in with the mouse wheel, and save that zoom as a camera's default view.
 - Open cameras in separate windows, as many as you like.
 - **Recent alerts** beside the video: the latest alerts with their best picture, from the cameras on screen or from cameras and groups you choose, filtered by people, vehicles, animals and motion. Click one to play it on the Events page. Off until you turn it on.

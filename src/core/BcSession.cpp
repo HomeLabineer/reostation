@@ -218,7 +218,7 @@ void Session::connect()
         return;
     const QString why = m_socket.state() == QAbstractSocket::UnconnectedState ? m_socket.errorString() : QStringLiteral("Connection timed out");
     m_socket.abort();
-    throw Error(QStringLiteral("Couldn't connect to %1 on port %2. Check the address. %3").arg(m_ep.host).arg(m_ep.port).arg(why));
+    throw Unreachable(QStringLiteral("Couldn't connect to %1 on port %2. Check the address. %3").arg(m_ep.host).arg(m_ep.port).arg(why));
 }
 
 void Session::login()

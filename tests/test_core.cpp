@@ -57,13 +57,17 @@ class Device9000 : public QTcpServer
 public:
     bool handles = true, oneStream = false, pings = true;
     std::set<int> mute;
+    bool away = false; // nothing comes or goes, as without a network
+    QTcpServer rtsp;   // only whether there is one matters
     QString password = "demo";
     int connections = 0, signIns = 0, begun = 0, stopped = 0, leftOpen = 0;
     bc::Endpoint ep;
     Device9000()
     {
         listen(QHostAddress::LocalHost);
-        ep = {"127.0.0.1", serverPort(), "admin", "demo"};
+        rtsp.listen(QHostAddress::LocalHost);
+        ep = {"127.0.0.1", serverPort(), "admin", "demo", 443, rtsp.serverPort()};
+        rtsp.close();
         connect(this, &QTcpServer::newConnection, this, [this] {
             while (QTcpSocket *s = nextPendingConnection()) {
                 ++connections;
@@ -80,7 +84,7 @@ public:
         connect(&m_tick, &QTimer::timeout, this, [this] {
             for (Visit *v : std::as_const(visits))
                 for (auto &[handle, x] : v->streams)
-                    if (!mute.contains(x.camera))
+                    if (!mute.contains(x.camera) && !x.stuck && !away)
                         picture(*v, x);
         });
         m_tick.start(20);
@@ -91,6 +95,29 @@ public:
         for (const Visit *v : visits)
             n += int(v->streams.size());
         return n;
+    }
+    void leave() // what is connected stays so, but hears nothing
+    {
+        away = true;
+        m_rtsp = rtsp.isListening();
+        rtsp.close();
+        close();
+    }
+    void comeBack()
+    {
+        away = false;
+        listen(QHostAddress::LocalHost, ep.port);
+        if (m_rtsp)
+            openRtsp();
+        for (Visit *v : std::as_const(visits))
+            read(*v);
+    }
+    void openRtsp() { rtsp.listen(QHostAddress::LocalHost, ep.rtspPort); }
+    void stick(int camera) // shows nothing until it is asked for again
+    {
+        for (Visit *v : std::as_const(visits))
+            for (auto &[handle, x] : v->streams)
+                x.stuck |= x.camera == camera;
     }
     void drop()
     {
@@ -103,6 +130,7 @@ private:
     struct Stream {
         quint32 id = 0;
         int camera = 0, count = 0;
+        bool stuck = false;
     };
     struct Visit : QObject {
         explicit Visit(QTcpSocket *s) : QObject(s), socket(s) {}
@@ -127,6 +155,8 @@ private:
     void read(Visit &v)
     {
         v.in += v.socket->readAll();
+        if (away)
+            return;
         const auto tag = [](const QByteArray &xml, const QByteArray &name) {
             const auto a = xml.indexOf('<' + name + '>') + name.size() + 2;
             return xml.mid(a, xml.indexOf("</" + name + '>') - a);
@@ -166,12 +196,13 @@ private:
     }
     QList<Visit *> visits;
     QTimer m_tick;
+    bool m_rtsp = false;
 };
 
 class Watcher : public liveline::Viewer
 {
 public:
-    std::atomic<int> frames = 0, keys = 0, overs = 0, wrong = 0, last = -1;
+    std::atomic<int> frames = 0, keys = 0, overs = 0, wrong = 0, last = -1, waits = 0;
     std::atomic<qint64> us = -1;
     explicit Watcher(int camera) : m_camera(camera) {}
     bool frame(const MediaFrame &f) override
@@ -184,6 +215,7 @@ public:
         return true;
     }
     void over() override { ++overs; }
+    void waiting(bool on) override { waits = on; }
 
 private:
     int m_camera;
@@ -752,7 +784,7 @@ private slots:
     void init()
     {
         liveline::forget();
-        liveline::times = {.linger = 400, .silence = 600, .patience = 1800, .alone = 60000, .most = 4 * 1024 * 1024};
+        liveline::times = {.linger = 400, .again = 400, .silence = 600, .patience = 1800, .lost = 1200, .retry = 300, .step = 150, .alone = 60000, .settled = 60000, .most = 4 * 1024 * 1024};
     }
     void cleanup()
     {
@@ -872,13 +904,14 @@ private slots:
         d.mute = {0, 1};
         QTRY_VERIFY_WITH_TIMEOUT(all[0].w->overs && all[1].w->overs, 1500); // the device is there, so it's them
         QVERIFY(!liveline::ready(d.ep, camera(0)) && !liveline::ready(d.ep, camera(1)) && liveline::ready(d.ep, camera(2)));
-        // Nor does the device say anything: the connection is dead, as after a night asleep.
+        // Nor does the device say anything: the connection is dead, as after a night asleep. The next one isn't better.
+        d.openRtsp();
         d.mute = {2};
         d.pings = false;
         all.clear();
         all.emplace_back(d, 2);
-        QTRY_VERIFY_WITH_TIMEOUT(all[0].w->overs, 3000);
-        QVERIFY(!liveline::ready(d.ep, camera(3))); // for a moment
+        QTRY_VERIFY_WITH_TIMEOUT(all[0].w->overs, 6000);
+        QVERIFY(!liveline::ready(d.ep, camera(3))); // until someone has come back
     }
     void onlyTheNewestIsShown()
     {
@@ -913,18 +946,159 @@ private slots:
             all.emplace_back(d, i);
         QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->frames > 0; }));
         d.drop();
-        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->overs == 1; }));
-        // It hadn't worked for long, so nobody gets through for a moment, however often they try.
-        QVERIFY(!liveline::ready(d.ep, camera(0)));
-        for (int i = 0; i < 20; ++i)
-            QCOMPARE(int(Watching(d, 0).w->overs), 1);
-        QCOMPARE(d.connections, 1);
-        QTRY_VERIFY_WITH_TIMEOUT(liveline::ready(d.ep, camera(0)), 4000);
-        all.clear();
+        QTRY_COMPARE_WITH_TIMEOUT(d.streams(), 7, 1000);
+        QVERIFY(playsOn(all)); // in the same player, which only had a pause
+        QVERIFY(d.connections == 2 && d.signIns == 2 && std::ranges::none_of(all, [](const auto &x) { return x.w->overs > 0; }));
+    }
+    // After a jolt the recorder forgets single streams and goes on with the others.
+    void aStuckCameraIsAskedForAgain()
+    {
+        Device9000 d;
+        d.openRtsp();
+        std::vector<Watching> all;
+        for (int i = 0; i < 4; ++i)
+            all.emplace_back(d, i);
+        QVERIFY(QTest::qWaitFor([&] { return all[3].w->frames > 120; }, 5000)); // well side by side
+        d.stick(1);
+        d.stick(2);
+        QTest::qWait(200);
+        const qint64 us = all[1].w->us;
+        QTRY_VERIFY_WITH_TIMEOUT(all[1].w->us > us && all[2].w->us > us, 1000);
+        QVERIFY(all[1].w->us > us + 300'000); // the time that passed is in it
+        QVERIFY(playsOn(all));
+        QVERIFY(std::ranges::none_of(all, [](const auto &x) { return x.w->overs || x.w->wrong; }));
+        QVERIFY(d.begun == 6 && d.stopped == 2 && d.connections == 1);
+        // Again and again is too much, and so is one that doesn't come back.
+        d.stick(1);
+        QTRY_COMPARE_WITH_TIMEOUT(d.begun, 7, 1000);
+        QVERIFY(playsOn(all));
+        d.stick(1);
+        QTRY_COMPARE_WITH_TIMEOUT(int(all[1].w->overs), 1, 1000);
+        QVERIFY(!liveline::ready(d.ep, camera(1)));
+        d.mute = {2};
+        QTRY_COMPARE_WITH_TIMEOUT(int(all[2].w->overs), 1, 2000);
+        QVERIFY(playsOn(all, {1, 2}));
+    }
+    void twoCamerasDoNotSilenceEachOther()
+    {
+        // Neither on a recorder where one of them got stuck, which isn't taken for one that shows a single camera
+        Device9000 good;
+        std::vector<Watching> two;
+        two.emplace_back(good, 0);
+        two.emplace_back(good, 1);
+        QVERIFY(QTest::qWaitFor([&] { return two[1].w->frames > 120; }, 5000));
+        good.stick(0);
+        QTRY_COMPARE_WITH_TIMEOUT(good.begun, 3, 1000);
+        QVERIFY(playsOn(two));
+        QVERIFY(!two[0].w->overs && !two[1].w->overs && liveline::ready(good.ep, camera(5)));
+        // nor where one never shows anything
+        Device9000 half;
+        half.mute = {0};
+        std::vector<Watching> one;
+        one.emplace_back(half, 0);
+        one.emplace_back(half, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(int(one[0].w->overs), 1, 3000);
+        QVERIFY(playsOn(one, {0}));
+        QVERIFY(liveline::ready(half.ep, camera(5)));
+        // nor on one that really shows only one: that is settled after at most one more try.
+        Device9000 bad;
+        bad.handles = false;
+        std::vector<Watching> both;
+        both.emplace_back(bad, 0);
+        both.emplace_back(bad, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(both[0].w->overs + both[1].w->overs, 1, 3000);
+        QVERIFY(!liveline::ready(bad.ep, camera(5)));
+        const int begun = bad.begun;
+        QVERIFY(playsOn(both, {both[0].w->overs ? 0 : 1}));
+        QVERIFY(bad.begun == begun && begun <= 3);
+    }
+    void withoutANetworkItWaits()
+    {
+        Device9000 d;
+        d.openRtsp();
+        std::vector<Watching> all;
         for (int i = 0; i < 7; ++i)
             all.emplace_back(d, i);
-        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->frames > 0; }));
+        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->frames > 5; }));
+        d.leave();
+        QTest::qWait(3000);
+        QVERIFY(std::ranges::none_of(all, [](const auto &x) { return x.w->overs > 0; })); // neither way would help
+        QVERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->waits == 1; }));
+        d.comeBack();
+        QTRY_VERIFY_WITH_TIMEOUT(std::ranges::all_of(all, [](const auto &x) { return x.w->waits == 0; }), 1000);
+        QVERIFY(playsOn(all));
         QVERIFY(d.connections == 2 && d.signIns == 2);
+        // A pause that the connection survives isn't even noticed.
+        d.leave();
+        QTest::qWait(700);
+        d.comeBack();
+        QTest::qWait(700);
+        QVERIFY(playsOn(all));
+        QVERIFY(d.connections == 2 && std::ranges::none_of(all, [](const auto &x) { return x.w->overs || x.w->waits; }));
+        // Nobody left: it doesn't go on trying.
+        d.leave();
+        QTest::qWait(1600);
+        all.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(QThreadPool::globalInstance()->waitForDone(0), 1000);
+    }
+    void theOtherWayAndBack()
+    {
+        Device9000 d;
+        d.openRtsp();
+        std::vector<Watching> all;
+        for (int i = 0; i < 3; ++i)
+            all.emplace_back(d, i);
+        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->frames > 0; }));
+        QVERIFY(playsOn(all));
+        d.close(); // only this protocol
+        d.drop();
+        QTRY_VERIFY_WITH_TIMEOUT(std::ranges::all_of(all, [](const auto &x) { return x.w->overs == 1; }), 2000);
+        QVERIFY(!liveline::ready(d.ep, camera(0)) && !liveline::invites(d.ep, camera(0)));
+        // One camera tries for all of them, after pauses that grow.
+        QList<qint64> tries;
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 2000) {
+            if (liveline::invites(d.ep, camera(0))) {
+                tries << t.elapsed();
+                QVERIFY(!liveline::invites(d.ep, camera(1)));
+                Watching w(d, 0);
+                QTRY_COMPARE_WITH_TIMEOUT(int(w.w->overs), 1, 1000);
+            }
+            QTest::qWait(10);
+        }
+        QVERIFY2(tries.size() == 3, qPrintable(QString::number(tries.size())));
+        QVERIFY(tries[2] - tries[1] > 1.5 * double(tries[1] - tries[0]));
+        d.listen(QHostAddress::LocalHost, d.ep.port);
+        QVERIFY(QTest::qWaitFor([&] { return liveline::invites(d.ep, camera(0)); }, 4000));
+        all.clear();
+        all.emplace_back(d, 0);
+        QVERIFY(!liveline::invites(d.ep, camera(1))); // not before that one has a picture
+        QTRY_VERIFY(all[0].w->frames > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(liveline::invites(d.ep, camera(1)), 1000);
+        QVERIFY(liveline::ready(d.ep, camera(2)));
+    }
+    void aConnectionThatKeepsBreakingIsLeft()
+    {
+        Device9000 d;
+        d.openRtsp();
+        std::vector<Watching> all;
+        all.emplace_back(d, 0);
+        all.emplace_back(d, 1);
+        for (int i = 0; i < 2; ++i) { // twice nobody has to do anything
+            QTRY_VERIFY(d.streams() == 2);
+            QVERIFY(playsOn(all));
+            d.drop();
+        }
+        QTRY_VERIFY(d.streams() == 2);
+        QVERIFY(playsOn(all));
+        QVERIFY(all[0].w->overs == 0 && d.connections == 3);
+        d.drop();
+        QTRY_VERIFY(all[0].w->overs && all[1].w->overs);
+        QVERIFY(!liveline::invites(d.ep, camera(0)));
+        QTest::qWait(600);
+        QVERIFY(!liveline::invites(d.ep, camera(0)));
+        QCOMPARE(d.connections, 3);
     }
     void aWrongPasswordIsTriedOnceForAll()
     {

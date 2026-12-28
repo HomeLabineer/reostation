@@ -85,6 +85,7 @@ public:
     bool handles = true; // several live streams go side by side on one connection; if not, only the newest does
     bool oneStream = false; // a connection with a live stream gets no other
     QSet<int> mute;   // cameras that show nothing live, without a word about it. Native protocol only
+    bool gone = false; // as without a network: nothing comes or goes, but nobody is told
     QSet<int> offline;
     QSet<int> full; // no place left to play recordings of these cameras
     QString password = QStringLiteral("demo");
@@ -164,6 +165,8 @@ public:
     }
 
 signals:
+    void stick(int camera); // its live streams show nothing any more, until someone asks for them again
+    void back();            // from being gone
     void event(int channel, const QByteArray &status, const QByteArray &ai, const QByteArray &smart = {});
 
 private:
@@ -192,6 +195,11 @@ public:
                       + "</channelId>\n<status>" + status + "</status>\n<AItype>" + ai + "</AItype>\n"
                       + (smart.isEmpty() ? QByteArray() : "<smartAiTypeList>\n<smartAiType>\n<type>" + smart + "</type>\n<index>1</index>\n</smartAiType>\n</smartAiTypeList>\n") + "</AlarmEvent>\n</AlarmEventList>\n</body>\n");
         });
+        connect(&stage, &Stage::back, this, &Viewer::read);
+        connect(&stage, &Stage::stick, this, [this](int cam) {
+            for (auto &[handle, p] : m_playing)
+                p.stuck |= p.live && p.cam == cam && p.stream == 1;
+        });
         m_tick.setInterval(1000 / m.fps / 2);
         connect(&m_tick, &QTimer::timeout, this, &Viewer::pump);
     }
@@ -210,10 +218,13 @@ private:
         int part = 0, frame = 0; // recorded: where in the recordings
         QDateTime end;
         int sent = 0; // messages
+        bool stuck = false;
     };
 
     void read()
     {
+        if (m_stage.gone)
+            return;
         m_in += m_socket->readAll();
         bc::Header h;
         for (;;) {
@@ -425,7 +436,7 @@ private:
 
     void pump()
     {
-        for (bool more = true; more;) { // a picture of each in turn
+        for (bool more = !m_stage.gone; more;) { // a picture of each in turn
             more = false;
             for (auto i = m_playing.begin(); i != m_playing.end();) {
                 if (m_socket->bytesToWrite() >= 1'500'000) {
@@ -452,7 +463,7 @@ private:
         if (p.live) {
             if (p.next > m_stage.now())
                 return Step::Waiting;
-            if (m_stage.mute.contains(p.cam)) {
+            if (p.stuck || m_stage.mute.contains(p.cam)) {
                 p.next = m_stage.now() / Footage::kGroup * Footage::kGroup + Footage::kGroup; // goes on with a whole one
                 return Step::Waiting;
             }
@@ -515,6 +526,7 @@ public:
     {
         connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
         connect(s, &QTcpSocket::readyRead, this, &Rtsp::read);
+        connect(&stage, &Stage::back, this, &Rtsp::read);
         m_tick.setInterval(1000 / m.fps / 2);
         connect(&m_tick, &QTimer::timeout, this, &Rtsp::pump);
     }
@@ -522,6 +534,8 @@ public:
 private:
     void read()
     {
+        if (m_stage.gone)
+            return;
         m_in += m_socket->readAll();
         for (;;) {
             if (m_in.startsWith('$')) { // the viewer's reports; nobody reads them
@@ -637,7 +651,7 @@ private:
 
     void pump()
     {
-        for (; m_next <= m_stage.now(); ++m_next) {
+        for (; !m_stage.gone && m_next <= m_stage.now(); ++m_next) {
             if (m_socket->bytesToWrite() > 8'000'000)
                 return m_socket->abort(); // it stopped listening
             const auto s = m_stage.at(m_cam, m_next);
@@ -1224,13 +1238,33 @@ int main(int argc, char **argv)
                 stage.broken << rest;
                 for (QTcpSocket *s : (rest == u"rtsp" ? rtsp : native).findChildren<QTcpSocket *>())
                     s->abort();
+            } else if (what == u"stick") {
+                emit stage.stick(rest.toInt() - 1);
+            } else if (what == u"gone") { // live video, for so many seconds; settings still work, so that tests can go on
+                stage.gone = true;
+                native.close();
+                rtsp.close();
+                QTimer::singleShot(rest.toInt() * 1000, &app, [&] {
+                    stage.gone = false;
+                    if (!native.isListening())
+                        listen(native, "port");
+                    if (!rtsp.isListening())
+                        listen(rtsp, "rtsp-port");
+                    emit stage.back();
+                });
+            } else if (what == u"shut") { // nobody gets in on the native protocol any more, and those inside are thrown out
+                native.close();
+                for (QTcpSocket *s : native.findChildren<QTcpSocket *>())
+                    s->abort();
             } else if (what == u"drop") { // hangs up on everyone, once
                 for (QTcpServer *server : {&native, &rtsp})
                     for (QTcpSocket *s : server->findChildren<QTcpSocket *>())
                         s->abort();
-            } else if (what == u"mend") // and all of what follows
+            } else if (what == u"mend") { // and all of what follows
+                if (!native.isListening() && !stage.gone)
+                    listen(native, "port");
                 stage.broken.clear(), stage.mute.clear(), stage.handles = true, stage.oneStream = false;
-            else if (what == u"mute")
+            } else if (what == u"mute")
                 stage.mute << rest.toInt() - 1;
             else if (what == u"newest") // it doesn't look at the handles of live streams
                 stage.handles = false;
