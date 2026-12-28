@@ -2,6 +2,12 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.40.0 (2026-12-27)
+
+### Changed
+
+- In Fluent, the live pictures of all cameras come over one connection to the recorder instead of one for each camera. They appear sooner, and the recorder has more room for other apps. If that fails, ReoStation switches to RTSP by itself
+
 ## 0.39.0 (2026-12-27)
 
 ### Added
