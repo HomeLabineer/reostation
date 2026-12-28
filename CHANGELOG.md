@@ -2,6 +2,12 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.44.1 (2026-12-28)
+
+### Added
+
+- Help on how updates arrive, and what to do if they don't
+
 ## 0.44.0 (2026-12-28)
 
 ### Added

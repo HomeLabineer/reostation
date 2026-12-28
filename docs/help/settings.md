@@ -27,7 +27,7 @@ These settings only change ReoStation on this computer, not your cameras.
 - **Doorbell and Alerts:** what ReoStation tells you about. See [Alerts](alerts.md).
 - **Grouped alerts:** when a camera keeps seeing the same kind of activity, show that as one row. Choose which kinds, and how long a break starts a new row. **Advanced** has choices for each camera. See [Events](events.md).
 - **Background:** keep running in the tray, start when you sign in, and open in full screen.
-- **Updates:** check for a new version once a day. This is off until you turn it on.
+- **Updates:** let ReoStation tell you about a new version once a day. This is off until you turn it on. New versions come with your system's other updates either way, see [Problems and fixes](problems.md).
 - **Floodlights and sirens:** which buttons work, and which ask for your PIN.
 
 ## A screen that only shows cameras
