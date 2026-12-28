@@ -4,6 +4,7 @@
 // Use a session from the thread that created it; cancel() may be called from any thread.
 #pragma once
 #include <QByteArray>
+#include <QHash>
 #include <QString>
 #include <QTcpSocket>
 #include <atomic>
@@ -20,6 +21,10 @@ struct Busy : Error {
     using Error::Error;
 };
 struct Timeout : Error {
+    using Error::Error;
+};
+// There isn't even a connection.
+struct Unreachable : Error {
     using Error::Error;
 };
 struct Refused : Error {
@@ -74,6 +79,17 @@ public:
     // the device ends it. sink returns false to stop early.
     void stream(quint32 command, quint32 stopCommand, int channel, const QByteArray &body,
                 const std::function<bool(const QByteArray &)> &sink);
+    // Several streams at once, for whoever does the waiting: open() only asks for one, and next() hands over the next
+    // message of any of them, and answers to ask(). False if there was none in time.
+    struct Piece {
+        quint32 command = 0, id = 0;
+        quint16 status = 0;
+        QByteArray data; // of a stream
+    };
+    quint32 open(quint32 command, int channel, const QByteArray &body);
+    quint32 ask(quint32 command, int channel, const QByteArray &body);
+    bool next(Piece &out, int timeoutMs);
+    void hangUp(); // once nothing is open any more. Never throws.
     // Sends binary data without waiting for an answer. Throws once the device has said no to an earlier piece.
     void sendBinary(quint32 command, int channel, const QByteArray &data);
     // Asks for the device's own messages and hands them to sink until cancelled.
@@ -93,7 +109,8 @@ private:
     quint32 nextId(int channel);
     void send(quint32 command, quint32 id, int channel, const QByteArray &body, bool aes, int timeoutMs = 5000);
     void write(const QByteArray &data, int timeoutMs = 5000);
-    Message receive(int timeoutMs, quint32 streamId = 0);
+    bool arrived(int timeoutMs); // a whole message
+    Message receive(int timeoutMs);
     QByteArray decrypt(const QByteArray &data, quint8 offset, quint16 type, int headerSize) const;
 
     Endpoint m_ep;
@@ -101,6 +118,7 @@ private:
     QByteArray m_buffer;
     QByteArray m_aesKey;
     quint32 m_counter = 0;
+    QHash<quint32, bool> m_streams; // asked for, and answered: from then on their media may come without an extension
     std::atomic<bool> m_cancelled{false};
     bool m_holdOn = false; // cancelled or not
 };

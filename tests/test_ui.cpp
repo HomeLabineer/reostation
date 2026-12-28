@@ -118,7 +118,7 @@ static QList<std::pair<const char *, std::function<std::shared_ptr<void>(const b
         {"load", [](const auto &ep) { auto m = std::make_shared<RecorderMonitor>(); m->start(ep); return m; }},
         {"events", [](const auto &ep) { auto d = std::make_shared<DoorWatch>(); d->start(ep); return d; }},
         {"talk", [](const auto &ep) { auto t = std::make_shared<Talker>(); t->start(ep, 0); return t; }},
-        {"video", [](const auto &ep) { auto f = std::make_shared<RecordingFeed>(); f->startLive(ep, Camera{0, "Door", {}, true}, false); return f; }},
+        {"video", [](const auto &ep) { auto f = std::make_shared<RecordingFeed>(); f->startLive(ep, Camera{0, "Door", {}, true}); return f; }},
     };
 }
 

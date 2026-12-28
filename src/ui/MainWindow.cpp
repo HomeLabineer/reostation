@@ -19,6 +19,7 @@
 #include "EventsPage.h"
 #include "Help.h"
 #include "LayoutEditor.h"
+#include "LiveLine.h"
 #include "LiveView.h"
 #include "MpvWidget.h"
 #include "PinLock.h"
@@ -2304,6 +2305,8 @@ void MainWindow::connectTo(Settings::Recorder r, const QString &password, bool a
             c.channel += devices::base(r.number);
         if (DoorWatch *door = m_doors.value(r.number))
             door->stop(); // it may have listened to another one
+        if (const bc::Endpoint old = devices::get(r.number).ep; old.host != ep.host || old.port != ep.port || old.user != ep.user || old.password != ep.password)
+            liveline::hurry(old);
         devices::set({r.number, ep, f.cert, r.name.isEmpty() ? f.model : r.name, f.single});
         if (f.single && !r.name.isEmpty() && l.cams.size() == 1)
             l.cams.first().name = r.name;
@@ -2628,6 +2631,7 @@ void MainWindow::removeDevice(int number)
     for (auto i = m_windows.cbegin(); i != m_windows.cend(); ++i)
         if (*i && devices::numberOf(i.key()) == number)
             delete *i;
+    liveline::hurry(devices::get(number).ep);
     devices::remove(number);
     apply();
 }

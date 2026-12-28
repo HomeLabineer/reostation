@@ -82,9 +82,11 @@ public:
     void setBoxes(bool on); // what the camera recognised, on a single camera
     MpvWidget *view(int channel) const;
     void answer(int channel); // that camera alone, with its sound on
-    // Which way Fluent is tried first; the other one takes over by itself. RTSP needs no sign-in on Reolink's own
-    // protocol, and that one takes one for every camera shown, while recorders only let so many in at a time.
-    static inline bool nativeFirst = false;
+    // Fluent comes over Reolink's own protocol, all cameras of a device on one connection. RTSP takes a connection for
+    // each, so it only steps in where that fails, and for second lenses. For tests: off tries RTSP first.
+    static inline bool nativeFirst = true;
+    static constexpr int stillMs = 8000; // without a new picture RTSP is taken for dead
+    static inline int steadyMs = 3000; // RTSP has to have played for so long before a camera tries to come back from it
     bool native(int channel) const; // how that camera's Fluent comes now
     void setTalking(bool on); // to the camera that is open alone
     Talker *talker() const { return m_talker; }
@@ -139,6 +141,8 @@ private:
     void sync();   // starts and stops streams to match what should be on screen
     void arrange();
     void play(Tile &t);
+    void lookAfter(); // Fluent: messages while a device is away, and the way back from RTSP
+    bool busy(const Tile &t) const; // someone listens to it or talks to it
     void fillLayouts();
     void fillGroups();
     const CameraGroup *groupNow() const; // none with a layout of one's own, or if its cameras aren't there
@@ -191,7 +195,7 @@ private:
     double m_editShape = 0;
     QList<QList<Placement>> m_editFrom, m_editPages; // as it was before editing, and now
     int m_editAt = 0, m_page = 0;
-    QTimer *m_turnTimer;
+    QTimer *m_turnTimer, *m_fluentTimer;
     Pager *m_pager, *m_pagerOver, *m_editPager;
     QToolButton *m_addPage, *m_removePage;
     QString m_editName;

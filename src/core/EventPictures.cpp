@@ -240,7 +240,7 @@ movie::Picture glance(bc::Session &s, const Camera &cam, int width, int kinds)
             }
         known |= f.us - first.us > 700'000;
     });
-    recordings::live(s, cam, true, [&](const QByteArray &data) {
+    recordings::live(s, cam, [&](const QByteArray &data) {
         parser.feed(data);
         return first.data.isEmpty() || !known;
     });

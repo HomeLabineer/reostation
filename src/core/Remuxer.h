@@ -21,6 +21,7 @@ public:
     Remuxer &operator=(const Remuxer &) = delete;
 
     void add(MediaFrame &&f); // throws std::runtime_error
+    void noSound(); // don't wait for any before the first picture goes out
     void finish();
     qint64 durationUs() const { return m_lastUs; }
     bool hasAudio() const { return m_audio != nullptr; }

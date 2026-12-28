@@ -21,6 +21,7 @@
 #include "EventsPage.h"
 #include "DayCalendar.h"
 #include "Help.h"
+#include "LiveLine.h"
 #include "LiveView.h"
 #include "LayoutEditor.h"
 #include "MainWindow.h"
@@ -2655,24 +2656,30 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     n += !devices::secondLens(c.channel) && live->native(c.channel);
                 return live->playing() < w->cameras().size() ? -1 : n == 4 ? 1 : n == 0 ? 0 : -1;
             };
-            const auto moving = [&] { // not a picture that stands still
+            const auto moving = [&](bool lens = true) { // not a picture that stands still
                 QHash<int, double> at;
                 for (const Camera &c : w->cameras())
                     at[c.channel] = live->view(c.channel)->position();
                 waitFor([] { return false; }, 1500);
-                return std::ranges::all_of(w->cameras(), [&](const Camera &c) { return live->view(c.channel)->position() > at[c.channel] + 0.5; });
+                return std::ranges::all_of(w->cameras(), [&](const Camera &c) { return (!lens && devices::secondLens(c.channel)) || live->view(c.channel)->position() > at[c.channel] + 0.5; });
             };
+            const int cams = int(w->cameras().size()), lenses = int(std::ranges::count_if(w->cameras(), [](const Camera &c) { return devices::secondLens(c.channel); }));
+            const bc::Endpoint ep = devices::all().first().ep;
+            const auto count = [&](const char *what) { return order(QStringLiteral("look"))[QLatin1StringView(what)].toInt(); };
+            QElapsedTimer t;
             const auto restart = [&](bool native) {
                 LiveView::nativeFirst = native;
                 live->setCameras({});
-                waitFor([] { return false; }, 2500);
+                liveline::hurry(ep);
+                waitFor([&] { return count("streams") == 0 && count("rtsp") == 0; }, 5000);
+                waitFor([] { return false; }, 500);
+                liveline::forget();
                 order(QStringLiteral("recount"));
+                t.start();
                 live->setCameras(w->cameras());
             };
             for (const bool native : {false, true}) {
                 restart(native);
-                QElapsedTimer t;
-                t.start();
                 qint64 one = 0;
                 while (live->playing() < w->cameras().size() && t.elapsed() < 15000) {
                     QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 5);
@@ -2692,7 +2699,60 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 for (const Camera &c : w->cameras())
                     if (devices::secondLens(c.channel))
                         check("a second lens keeps to RTSP", !live->native(c.channel));
+                if (native)
+                    check("on one connection, with a stream for each", n["nativeAll"].toInt() == 1 && n["signIns"].toInt() == 1 && n["streams"].toInt() == 4 && n["rtspAll"].toInt() == lenses && n["held"].toInt() == 0);
                 shot(native ? QStringLiteral("fluent-native") : QStringLiteral("fluent-rtsp"));
+            }
+            { // still the native way: coming and going
+                const int front = w->cameras()[0].channel, back = w->cameras()[1].channel;
+                order(QStringLiteral("recount"));
+                const QString layout = live->layoutKey();
+                live->setClear(false);
+                live->maximise(front);
+                check("one camera leaves only its stream", waitFor([&] { return count("streams") == 1; }, 3000) && live->view(front)->hasPicture());
+                live->maximise(-1);
+                check("and the others come back", waitFor([&] { return way() == 1; }, 5000) && count("streams") == 4);
+                live->setLayoutKey(QStringLiteral("pages-1"));
+                live->setPage(1);
+                check("pages, too", waitFor([&] { return live->pageCount() == cams && live->playing() == 1; }, 5000) && moving());
+                live->setLayoutKey(layout);
+                live->setActive(false);
+                check("another page of the app stops all streams", waitFor([&] { return count("streams") == 0; }, 3000));
+                live->setActive(true);
+                check("and coming back starts them", waitFor([&] { return way() == 1; }, 5000));
+                live->setSound(front);
+                check("sound can be turned on later", waitFor([&] { return live->view(front)->audible(); }, 5000) && moving());
+                live->setSound(-1);
+                QPointer<CameraWindow> own = w->openWindow(back);
+                check("a camera is watched twice", waitFor([&] { return own->live()->view(back)->hasPicture() && own->live()->native(back); }, 5000));
+                waitFor([] { return false; }, 2000);
+                check("with one stream", count("streams") == 4 && moving());
+                own->grab().save(dir + QStringLiteral("/fluent-twice-window.png")); // the times in both pictures should agree
+                shot(QStringLiteral("fluent-twice"));
+                own->close();
+                waitFor([] { return false; }, 500);
+                check("and closing one leaves the other", way() == 1 && count("streams") == 4 && moving());
+                check("all that without another sign-in", count("nativeAll") == 0 && count("rtsp") == lenses);
+
+                waitFor([] { return false; }, 6000); // long enough to count as working
+                order(QStringLiteral("recount"));
+                order(QStringLiteral("drop"));
+                check("one new connection takes the place of a lost one", waitFor([&] { return count("signIns") >= 1 && way() == 1 && count("streams") == 4; }, 5000) && moving(false));
+                check("and a second lens comes back its own way", waitFor([&] { return count("rtsp") == lenses; }, 8000));
+                order(QStringLiteral("mute 2"));
+                check("a silent camera comes over RTSP", waitFor([&] { return !live->native(back) && live->view(back)->hasPicture() && live->playing() == cams; }, 15000) && moving());
+                check("and only that one", live->native(front) && count("streams") == 3 && count("rtsp") == 1 + lenses);
+                order(QStringLiteral("mend"));
+            }
+            for (const bool newest : {true, false}) {
+                order(newest ? QStringLiteral("newest") : QStringLiteral("single"));
+                restart(true);
+                check(newest ? "a device that shows only the newest stream: all play" : "one that refuses a second stream: all play", waitFor([&] { return live->playing() == cams && count("rtsp") == 3 + lenses && count("streams") == 1; }, 15000) && moving());
+                live->setActive(false);
+                waitFor([] { return false; }, 300);
+                live->setActive(true);
+                check("the next time at once", waitFor([&] { return live->playing() == cams; }, 5000) && count("streams") == !newest && moving());
+                order(QStringLiteral("mend"));
             }
             for (const bool native : {true, false}) {
                 const QString first = native ? QStringLiteral("native") : QStringLiteral("rtsp");
@@ -2700,15 +2760,104 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 check("starts the usual way", waitFor([&] { return way() == int(native); }, 15000));
                 order(QStringLiteral("break ") + first);
                 check("the other way takes over", waitFor([&] { return way() == int(!native); }, 20000));
-                check("and goes on moving", moving());
+                check("and goes on moving", moving(native)); // a second lens has no other way than RTSP
                 if (!native)
                     break;
                 order(QStringLiteral("mend"));
                 order(QStringLiteral("break ") + (native ? QStringLiteral("rtsp") : QStringLiteral("native")));
-                check("and back when that one fails", waitFor([&] { return way() == int(native); }, 20000) && moving());
+                check("and back when that one fails", waitFor([&] { return way() == int(native); }, 20000) && moving(false));
                 order(QStringLiteral("mend"));
             }
-            LiveView::nativeFirst = false;
+            LiveView::nativeFirst = true;
+        }
+        if (part == u"outage") { // the network, the recorder or a single stream goes away for a while and comes back
+            const auto count = [&](const char *what) { return order(QStringLiteral("look"))[QLatin1StringView(what)].toInt(); };
+            const auto native = [&] { return int(std::ranges::count_if(w->cameras(), [&](const Camera &c) { return live->native(c.channel); })); };
+            const int all = int(w->cameras().size()), front = w->cameras()[0].channel, second = w->cameras()[1].channel;
+            const QString away = LiveView::tr("No video. Reconnecting…");
+            // Until it's done, looks at every picture all the time: is one ever black, and what is written on it?
+            QSet<QString> said;
+            int darkest = 255;
+            const auto watching = [&](const std::function<bool()> &done, int ms) {
+                said.clear();
+                darkest = 255;
+                QElapsedTimer t, asked;
+                t.start();
+                asked.start();
+                for (;;) {
+                    for (const Camera &c : w->cameras()) {
+                        const QImage i = live->view(c.channel)->grabFramebuffer().scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+                        darkest = qMin(darkest, qGray(i.pixel(0, 0)));
+                        if (const QString m = live->view(c.channel)->message(); !m.isEmpty())
+                            said << m;
+                    }
+                    if (asked.elapsed() > 200) {
+                        if (done())
+                            return true;
+                        asked.start();
+                    }
+                    if (t.elapsed() > ms || qApp->property("ending").toBool())
+                        return false;
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                    QThread::msleep(10);
+                }
+            };
+            const auto moving = [&] {
+                QHash<int, double> at;
+                for (const Camera &c : w->cameras())
+                    at[c.channel] = live->view(c.channel)->position();
+                watching([] { return false; }, 1200);
+                return std::ranges::all_of(w->cameras(), [&](const Camera &c) { return live->view(c.channel)->position() > at[c.channel] + 0.5; });
+            };
+            const auto quiet = [&] {
+                std::printf("      darkest picture %d, on screen: %s\n", darkest, qPrintable(QStringList(said.values()).join(QStringLiteral(", "))));
+                return darkest > 40 && said.isEmpty();
+            };
+            liveline::times.alone = liveline::times.step = 3000; // the first pause before coming back
+            check("all on the shared connection", waitFor([&] { return native() == all && live->playing() == all; }, 10000));
+            waitFor([] { return false; }, 3500);
+            order(QStringLiteral("recount"));
+            check("and every picture is bright", moving() && quiet());
+
+            order(QStringLiteral("stick 2"));
+            waitFor([] { return false; }, 1500);
+            const double stuck = live->view(second)->position();
+            waitFor([] { return false; }, 700);
+            check("one camera stands still", live->view(second)->position() < stuck + 0.3 && count("streams") == all);
+            check("and goes on by itself", watching([&] { return live->view(second)->position() > stuck + 2; }, 6000) && quiet());
+            check("the same way as before", moving() && quiet() && native() == all && count("nativeAll") == 0 && count("rtspAll") == 0);
+
+            order(QStringLiteral("gone 14"));
+            check("without a network it says so", watching([&] { return std::ranges::all_of(w->cameras(), [&](const Camera &c) { return live->view(c.channel)->message() == away; }); }, 15000));
+            shot(QStringLiteral("outage-gone"));
+            check("over the last pictures", darkest > 40 && said == QSet<QString>{away});
+            waitFor([] { return false; }, 1000);
+            const int before = count("streams");
+            check("when it is back, all are, on one connection", watching([&] { return native() == all && std::ranges::all_of(w->cameras(), [&](const Camera &c) { return live->view(c.channel)->message().isEmpty(); }); }, 10000));
+            std::printf("      streams meanwhile %d, opened %d native and %d RTSP connections\n", before, count("nativeAll"), count("rtspAll"));
+            check("without RTSP", moving() && quiet() && count("streams") == all && count("rtspAll") == 0);
+
+            live->setSound(front);
+            waitFor([&] { return live->view(front)->audible(); }, 5000);
+            order(QStringLiteral("shut"));
+            check("RTSP steps in", waitFor([&] { return native() == 0 && live->playing() == all; }, 15000) && moving());
+            order(QStringLiteral("mend"));
+            order(QStringLiteral("recount"));
+            check("they come back from it by themselves", watching([&] { return native() == all - 1; }, 20000));
+            check("without a black picture or a message", quiet());
+            check("except the one with its sound on", moving() && quiet() && !live->native(front) && count("rtsp") == 1 && count("streams") == all - 1);
+            live->setSound(-1);
+            check("which follows once that is off", watching([&] { return native() == all && count("rtsp") == 0; }, 8000) && moving() && quiet());
+            check("all on one connection", count("nativeAll") <= 2 && count("streams") == all); // the alerts have their own
+
+            order(QStringLiteral("shut"));
+            check("RTSP once more", waitFor([&] { return native() == 0 && live->playing() == all; }, 15000) && moving());
+            order(QStringLiteral("mend"));
+            order(QStringLiteral("gone 14"));
+            order(QStringLiteral("recount"));
+            check("and the network goes away", waitFor([&] { return native() == all && std::ranges::all_of(w->cameras(), [&](const Camera &c) { return live->view(c.channel)->message() == away; }); }, 13000));
+            check("back on the shared connection", watching([&] { return native() == all && count("streams") == all && std::ranges::all_of(w->cameras(), [&](const Camera &c) { return live->view(c.channel)->message().isEmpty(); }); }, 12000) && darkest > 40 && moving());
+            std::printf("      opened %d native and %d RTSP connections\n", count("nativeAll"), count("rtspAll"));
         }
         if (part == u"clock") { // AHEAD=300, alone and with RECORDERS=2: recorders that don't know what time it is
             const bool two = devices::all().size() == 2;

@@ -33,10 +33,10 @@ std::shared_ptr<ByteQueue> RecordingFeed::start(const bc::Endpoint &ep, const Ca
     return run(QStringLiteral("recording %1").arg(quintptr(this)), ep, from, to, [=](bc::Session &s, const auto &sink) { recordings::fetch(s, cam, from, to, mainStream, sink); });
 }
 
-std::shared_ptr<ByteQueue> RecordingFeed::startLive(const bc::Endpoint &ep, const Camera &cam, bool mainStream)
+std::shared_ptr<ByteQueue> RecordingFeed::startLive(const bc::Endpoint &ep, const Camera &cam)
 {
     const QDateTime now = QDateTime::currentDateTime();
-    return run(QStringLiteral("live %1:%2 %3").arg(ep.host).arg(ep.port).arg(cam.channel), ep, now, now.addYears(1), [=](bc::Session &s, const auto &sink) { recordings::live(s, cam, mainStream, sink); });
+    return run(QStringLiteral("live %1:%2 %3").arg(ep.host).arg(ep.port).arg(cam.channel), ep, now, now.addYears(1), [=](bc::Session &s, const auto &sink) { recordings::live(s, cam, sink); });
 }
 
 std::shared_ptr<ByteQueue> RecordingFeed::run(const QString &place, const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, const Source &source)

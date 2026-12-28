@@ -3,6 +3,7 @@
 #include "CutPage.h"
 #include "Diagnostics.h"
 #include "EventsPage.h"
+#include "LiveLine.h"
 #include "LiveView.h"
 #include "MainWindow.h"
 #include "MpvWidget.h"
@@ -123,6 +124,7 @@ int main(int argc, char **argv)
         one.release(); // the window is about to go
     }
     NvrHttp::closing = true;
+    liveline::hurry();
     const bool done = QThreadPool::globalInstance()->waitForDone(5000);
     NvrHttp::signOut();
     logbook::close(QStringLiteral("quit"));
