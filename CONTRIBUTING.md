@@ -28,7 +28,7 @@ cmake --install build --prefix ~/.local
 
 Then open ReoStation from your app menu, or run `reostation`.
 
-Add `-DREOSTATION_SANITIZE=ON` to the first `cmake` command for memory checks. If you package ReoStation, set `-DREOSTATION_CHANNEL=dnf`, `apt`, `file` (something people download by hand, such as our Flatpak and .deb) or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
+Add `-DREOSTATION_SANITIZE=ON` to the first `cmake` command for memory checks. If you package ReoStation, set `-DREOSTATION_CHANNEL=dnf`, `apt`, `file` (something people download by hand) or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
 
 ## Test
 
@@ -92,6 +92,10 @@ flatpak run org.flatpak.Builder --user --force-clean --state-dir=build/flatpak-s
 ```bash
 flatpak build-bundle build/flatpak-repo ReoStation.flatpak io.github.homelabineer.ReoStation --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
+
+## Publish updates
+
+People get new versions from our own apt and Flatpak repositories. How they are made, how a release works and what to do about a lost or stolen key: [docs/updates.md](docs/updates.md).
 
 ## The README's clip
 

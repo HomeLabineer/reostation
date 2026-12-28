@@ -35,6 +35,7 @@ add_library(reostation_core STATIC
   src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp src/core/Talk.cpp src/core/Ptz.cpp src/core/EventPictures.cpp src/core/Alerts.cpp src/core/Follow.cpp src/core/Care.cpp src/core/Devices.cpp src/core/Report.cpp src/core/Deter.cpp src/core/Find.cpp src/core/Updates.cpp)
 target_include_directories(reostation_core PUBLIC src/core)
 # Packagers: dnf, apt, file for something people download by hand, or anything else for another package manager.
+# deb is our own package, which looks whether its update source is on.
 # Flatpak is noticed by itself.
 set(REOSTATION_CHANNEL "source" CACHE STRING "How this build is installed, so the update check can say how to update it")
 set_source_files_properties(src/core/Updates.cpp PROPERTIES COMPILE_DEFINITIONS "REOSTATION_CHANNEL=\"${REOSTATION_CHANNEL}\"")
@@ -77,6 +78,7 @@ endif()
 
 enable_testing()
 add_executable(test_core tests/test_core.cpp)
+target_compile_definitions(test_core PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(test_core PRIVATE reostation_core Qt6::Test PkgConfig::AV)
 add_test(NAME core COMMAND test_core)
 

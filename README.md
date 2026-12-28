@@ -48,13 +48,15 @@ Click a picture to see it larger.
 
 ## Install
 
-Download the file for your system from the [latest release](https://github.com/HomeLabineer/reostation/releases/latest), then run the command in the folder you saved it to. For PCs with a 64-bit Intel or AMD processor.
+For PCs with a 64-bit Intel or AMD processor. On Ubuntu and Debian, download the file from the [latest release](https://github.com/HomeLabineer/reostation/releases/latest) and run the command in the folder you saved it to.
 
 | System | File | Command |
 |---|---|---|
 | **Ubuntu 26.04 or newer** | `reostation-…-ubuntu26.04.deb` | `sudo apt install ./reostation-*-ubuntu26.04.deb` |
 | **Debian 13** | `reostation-…-debian13.deb` | `sudo apt install ./reostation-*-debian13.deb` |
-| **Fedora and others** | `reostation-….flatpak` | `flatpak install --user ./reostation-*.flatpak` |
+| **Fedora and others** | Flatpak, nothing to download first | `flatpak install --user https://homelabineer.github.io/reostation/reostation.flatpakref` |
+
+You only do this once: new versions come with your system's other updates. If you don't want that, see [Updates](docs/features.md#updates).
 
 Or build it from source: five commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build).
 
@@ -86,10 +88,12 @@ Newer battery cameras may do better. If you have one on a recorder or a Home Hub
 
 ## Privacy
 
-ReoStation talks to your own devices, and to nothing outside your network unless you ask it to. Two things can reach out, both your choice:
+ReoStation talks to your own devices, and to nothing outside your network unless you ask it to. Two things in it can reach out, both your choice:
 
 - **Checking for updates** asks GitHub for the latest version number. It happens when you click the button, or once a day if you turn that on. It's off by default.
 - **Reporting a problem** opens GitHub in your browser. You post the report yourself, after reading it. It leaves out names, addresses and passwords.
+
+Installing ReoStation adds its update source to your system. The system then looks there for new versions, on GitHub, as it does for all its software. You can [turn that off](docs/features.md#updates).
 
 Your password stays in your desktop's keyring, and nothing on a device changes unless you tell it to.
 

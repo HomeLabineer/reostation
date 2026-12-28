@@ -1258,10 +1258,29 @@ private slots:
         QCOMPARE(int(updates::channelOf("file", true)), int(Channel::File));
         QCOMPARE(int(updates::channelOf("file", false)), int(Channel::File)); // a .deb
         QVERIFY(updates::command(Channel::File).isEmpty());
+        QCOMPARE(int(updates::channelOf("deb", false, true)), int(Channel::Apt)); // our .deb with its source
+        QCOMPARE(int(updates::channelOf("deb", false, false)), int(Channel::File)); // and without
+        QCOMPARE(int(updates::channelOf("file", false, true)), int(Channel::File));
+        QCOMPARE(int(updates::channelOf("apt", false, false)), int(Channel::Apt)); // a distribution's own
+        QVERIFY(updates::command(Channel::Apt).contains("reostation"));
         QCOMPARE(int(updates::channelOf("dnf", false)), int(Channel::Dnf));
         QCOMPARE(int(updates::channelOf("aur", false)), int(Channel::Package));
         QVERIFY(updates::command(Channel::Source).isEmpty());
         QVERIFY(updates::command(Channel::Flatpak).contains("io.github.homelabineer.ReoStation"));
+    }
+    void updateSource()
+    {
+        QFile file(SOURCE_DIR "/packaging/deb/reostation.sources.in");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray ours = file.readAll();
+        QVERIFY(ours.contains("\nEnabled: yes\n"));
+        QVERIFY(updates::sourceOn(ours));
+        for (const char *no : {"no", "No", "false", "off", " 0 "})
+            QVERIFY2(!updates::sourceOn(QByteArray(ours).replace("Enabled: yes", QByteArray("Enabled: ") + no)), no);
+        QVERIFY(updates::sourceOn(QByteArray(ours).replace("Enabled: yes\n", ""))); // yes, unless it says no
+        QVERIFY(updates::sourceOn(QByteArray(ours).replace("Enabled: yes", "# Enabled: no")));
+        QVERIFY(!updates::sourceOn(QByteArray(ours).replace("\nURIs", "\n#URIs")));
+        QVERIFY(!updates::sourceOn({})); // deleted
     }
     void networksToSearch()
     {

@@ -80,16 +80,36 @@ Release latest()
     return read(reply->read(1 << 20));
 }
 
-Channel channelOf(const QString &built, bool flatpak)
+bool sourceOn(const QByteArray &source)
 {
-    if (built == u"file") // a Flatpak or a package from the releases page
+    bool there = false;
+    for (const QByteArray &line : source.split('\n')) {
+        const QByteArray field = line.left(line.indexOf(':')).toLower(), value = line.mid(line.indexOf(':') + 1).trimmed().toLower();
+        if (field == "uris")
+            there = !value.isEmpty();
+        else if (field == "enabled" && QList<QByteArray>{"no", "false", "without", "off", "disable", "0"}.contains(value)) // what apt takes for a no
+            return false;
+    }
+    return there;
+}
+
+Channel channelOf(const QString &built, bool flatpak, bool source)
+{
+    if (built == u"deb") // ours: it brings the source, but anyone may turn that off
+        return source ? Channel::Apt : Channel::File;
+    if (built == u"file") // something people download by hand
         return Channel::File;
     if (flatpak)
         return Channel::Flatpak;
     return built == u"dnf" ? Channel::Dnf : built == u"apt" ? Channel::Apt : built == u"source" || built.isEmpty() ? Channel::Source : Channel::Package;
 }
 
-Channel channel() { return channelOf(QStringLiteral(REOSTATION_CHANNEL), QFile::exists(QStringLiteral("/.flatpak-info"))); }
+Channel channel()
+{
+    QFile source(QStringLiteral("/etc/apt/sources.list.d/reostation.sources"));
+    return channelOf(QStringLiteral(REOSTATION_CHANNEL), QFile::exists(QStringLiteral("/.flatpak-info")),
+                     source.open(QIODevice::ReadOnly) && sourceOn(source.read(1 << 16)));
+}
 
 QString command(Channel c)
 {

@@ -1,4 +1,4 @@
-# Builds the Flatpak file for the releases page. See CONTRIBUTING.md.
+# Builds the Flatpak for our repository. See CONTRIBUTING.md and docs/updates.md.
 id: io.github.homelabineer.ReoStation
 runtime: org.kde.Platform
 runtime-version: '6.11'
@@ -56,7 +56,7 @@ modules:
   - name: reostation
     buildsystem: cmake-ninja
     builddir: true
-    config-opts: [-DCMAKE_BUILD_TYPE=RelWithDebInfo, -DREOSTATION_CHANNEL=file]
+    config-opts: [-DCMAKE_BUILD_TYPE=RelWithDebInfo]
     sources:
       - type: dir
         path: ..
