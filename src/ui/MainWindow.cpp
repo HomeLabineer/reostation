@@ -66,6 +66,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QThread>
+#include <QStyleHints>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -293,6 +294,8 @@ MainWindow::MainWindow()
         group->addAction(a);
     }
     m_look->setMenu(themes);
+    m_look->setObjectName(QStringLiteral("look"));
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &MainWindow::showLook, Qt::QueuedConnection); // once the theme has changed
 
     auto *side = new QWidget;
     side->setObjectName(QStringLiteral("sidebar"));
@@ -937,10 +940,13 @@ void MainWindow::setTheme(const QString &name)
     m_settings.theme = theme::name(m);
     if (theme::mode() != m)
         theme::setMode(m);
-    m_look->setIcon(theme::icon(m_settings.theme));
+    showLook();
     for (QAction *a : m_look->menu()->actions())
         a->setChecked(a->data().toString() == m_settings.theme);
 }
+
+// A moon while it is dark and a sun while it is light, whoever decided that.
+void MainWindow::showLook() { m_look->setIcon(theme::icon(theme::now().dark ? QStringLiteral("dark") : QStringLiteral("light"))); }
 
 void MainWindow::setNames(bool on)
 {

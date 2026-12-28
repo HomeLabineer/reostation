@@ -11,7 +11,7 @@ Every version lists what was **added**, **changed**, **fixed** or **removed**, a
 ### Changed
 
 - The buttons that show and hide the sidebars say that a right-click swaps them
-- The theme button shows a sun and a moon when ReoStation matches your system, instead of a monitor
+- The theme button shows a moon while ReoStation is dark and a sun while it's light, also when it matches your system
 - New pictures in the help
 
 ## 0.40.0 (2026-12-27)
