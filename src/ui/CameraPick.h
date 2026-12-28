@@ -15,6 +15,8 @@ public:
     void offerOnScreen() { m_offers = true; } // "Cameras on screen", whichever those are
     void offerKinds(const QList<std::pair<int, QString>> &kinds); // Detection::Kind and what it is called
     void setKinds(int on);
+    void offerGrouping() { m_groupable = true; } // "Group repeated alerts", before whose they are
+    void setGrouped(bool on);
     // What is chosen is what is on screen: each camera has its check mark, also when it's all of them, and a click on
     // one is toggleWanted(). chosen() is only for groups, by first lens, and for all.
     void setExact() { m_exact = true; }
@@ -28,6 +30,7 @@ signals:
     void toggleWanted(int camera);
     void onScreenChosen();
     void kindToggled(int kind, bool on);
+    void groupedToggled(bool on);
     void groupWanted(const QSet<int> &cameras, const QString &name); // to be saved under a name; `name` is a suggestion
     void groupsWanted(); // to be edited
 
@@ -44,7 +47,7 @@ private:
     QList<CameraGroup> m_groups;
     QSet<int> m_chosen;
     QString m_picked; // the last group picked
-    bool m_offers = false, m_onScreen = false, m_exact = false;
+    bool m_offers = false, m_onScreen = false, m_exact = false, m_groupable = false, m_grouped = true;
     QList<std::pair<int, QString>> m_kinds;
     int m_on = 0;
     QString m_what, m_whose; // for the tooltip: shown now, and from which

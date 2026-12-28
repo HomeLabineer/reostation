@@ -33,6 +33,7 @@ struct Settings {
     bool swapped = false; // the sidebars: this one on the right, recent alerts on the left
     bool doorbell = true; // say when someone rings
     alerts::Rules alerts;
+    alerts::Grouping grouping;
     bool alertPictures = true; // a small one in each alert on the desktop
     int returnAfter = 0; // minutes without anyone touching anything until all cameras are back; 0 for never
     bool ownVolume = false; // per camera, on top of the system's

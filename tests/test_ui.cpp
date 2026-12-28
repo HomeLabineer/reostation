@@ -22,6 +22,7 @@
 #include "Theme.h"
 #include "Timeline.h"
 #include "Autostart.h"
+#include "GroupingSettings.h"
 #include "Groups.h"
 #include "Settings.h"
 #include "Devices.h"
@@ -849,6 +850,16 @@ private slots:
         QCOMPARE(rows(recent::Usual), QStringList({"Yard Person 00:38 1", "Yard Doorbell 00:33 1", "Yard Person 00:30–00:32 2", "Yard Animal 00:20–00:25 2", "Yard Vehicle 00:08–00:09 2", "Porch Animal 00:06 1", "Yard Person 00:05–00:06 2", "Yard Animal Yesterday 23:51–00:07 5"}));
         QCOMPARE(rows(D::Person).size(), 4);
         QCOMPARE(rows(recent::Usual, 2).size(), 2);
+        // As someone wants it: not at all, not these, or after another break.
+        const auto how = [&](const alerts::Grouping &g) { QStringList out; for (const auto &i : recent::latest(store, {yard}, D::Animal, now, recent::Most, g)) out << QStringLiteral("%1 %2").arg(i.what.start.toString("HH:mm")).arg(qMax(1, int(i.each.size()))); return out; };
+        QCOMPARE(how({}), QStringList({"00:20 2", "00:06 1", "23:51 5"}));
+        QCOMPARE(how({.on = false}).size(), 8);
+        QCOMPARE(how({.kinds = D::Person | D::Motion}).size(), 8);
+        QCOMPARE(how({.pause = 30}), QStringList({"00:06 1", "23:51 7"}));
+        QCOMPARE(how({.pause = 1}).size(), 8);
+        QCOMPARE(how({.cameras = {{0, D::Person}}}).size(), 8); // this camera has its own choices
+        QCOMPARE(how({.kinds = 0, .cameras = {{0, D::Animal}}}).size(), 3);
+        QCOMPARE(how({.cameras = {{1, 0}}}).size(), 3); // and this is another
         // One that has just begun, and one that goes on: the same row with the same picture.
         AlertList list(&store);
         list.resize(220, 500);
@@ -864,6 +875,42 @@ private slots:
         QVERIFY(list.count() == 1 && list.item(0) == row && !list.picture(0).isNull());
         QCOMPARE(row->data(Qt::AccessibleTextRole).toString(), QString("Animal, Yard, 00:38–00:39, 2 sightings, closed"));
         QVERIFY(row->toolTip().contains("00:38:00–00:39:20") && row->toolTip().contains("2 sightings"));
+    }
+    void groupingCanDifferByCamera()
+    {
+        using D = Detection;
+        GroupingSettings set({});
+        QSignalSpy changed(&set, &GroupingSettings::changed);
+        Camera a, b;
+        a.name = "Porch";
+        b.channel = 1;
+        b.name = "Yard";
+        set.setCameras({a, b}, {{0, D::Person | D::Vehicle}}); // the porch can't tell animals
+        QVERIFY(!set.box(0, D::Animal) && set.box(0, D::Motion) && set.box(1, D::Animal)->isChecked() && set.reset(1)->isHidden());
+        set.box(0, D::Person)->click();
+        QCOMPARE(set.grouping().of(0), D::Vehicle | D::Animal | D::Motion);
+        QCOMPARE(set.grouping().of(1), alerts::Grouping::All);
+        QVERIFY(!set.reset(0)->isHidden() && set.box(D::Person)->isChecked() && set.note().startsWith("1 camera"));
+        // The others follow what is chosen for all; the one with its own doesn't.
+        set.box(D::Vehicle)->click();
+        QVERIFY(!set.box(1, D::Vehicle)->isChecked() && set.box(0, D::Vehicle)->isChecked());
+        // One that is as all others again has none of its own, whatever it has no box for.
+        set.box(D::Animal)->click();
+        set.box(0, D::Vehicle)->click();
+        set.box(0, D::Person)->click();
+        QVERIFY(set.grouping().cameras.isEmpty() && set.reset(0)->isHidden() && set.note().isEmpty());
+        set.box(0, D::Person)->click();
+        set.box(1, D::Person)->click();
+        QVERIFY(set.note().startsWith("2 cameras"));
+        set.reset(1)->click();
+        QVERIFY(set.box(1, D::Person)->isChecked() && set.grouping().cameras.keys() == QList<int>{0});
+        set.findChild<QPushButton *>(QStringLiteral("groupingResetAll"))->click();
+        QVERIFY(set.grouping().cameras.isEmpty() && set.box(0, D::Person)->isChecked());
+        QCOMPARE(changed.size(), 9);
+        // It stays when the cameras are listed anew.
+        set.box(1, D::Motion)->click();
+        set.setCameras({a, b}, {});
+        QVERIFY(!set.box(1, D::Motion)->isChecked() && set.box(0, D::Motion)->isChecked());
     }
     void aVisitIsOneEvent()
     {
@@ -956,6 +1003,17 @@ private slots:
         list->setCurrentRow(1);
         QTest::keyClick(list, Qt::Key_Return);
         QCOMPARE(list->count(), 2);
+        side.setGrouping({.on = false});
+        QCOMPARE(texts(), QStringList({"20 min ago", "10:10", "10:06", "10:03", "10:00"}));
+        side.setGrouping({});
+        QCOMPARE(list->count(), 2);
+        for (auto *a : side.findChild<QMenu *>(QStringLiteral("recentCameras"))->actions())
+            if (a->text() == u"Group repeated alerts") { // for now, whatever is set
+                a->trigger();
+                QVERIFY(!a->isChecked() && list->count() == 5);
+                side.setGrouping({});
+                QVERIFY(a->isChecked() && list->count() == 2);
+            }
         RecentAlerts::clock = {};
     }
     void alertListKeepsItsPlace()
@@ -1088,6 +1146,12 @@ private slots:
         QVERIFY(Settings::load().swapped);
         QVERIFY(!Settings::load().recentOnScreen && Settings::load().recentCameras == s.recentCameras);
         QVERIFY(Settings::load().recent && Settings::load().recentKinds == s.recentKinds);
+        QVERIFY(Settings::load().grouping == alerts::Grouping{} && s.grouping.wants(0, Detection::Motion));
+        s.grouping = {.on = false, .kinds = Detection::Animal, .pause = 30, .cameras = {{0, 0}, {1003, Detection::Person | Detection::Motion}}};
+        s.groups = {{1, QStringLiteral("Front"), {0, 1}}}; // both are saved
+        s.save();
+        s.save();
+        QVERIFY(Settings::load().grouping == s.grouping && Settings::load().groups.size() == 1);
 
         EventStore store;
         RecentAlerts side(&store);
