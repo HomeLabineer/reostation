@@ -144,6 +144,13 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     m_layouts->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     connect(m_layouts, &QComboBox::activated, this, [this] { setLayoutKey(m_layouts->currentData().toString()); });
     bar->addWidget(m_layouts);
+    m_trash = button({}, tr("Delete this custom layout")); // the same next to the list, where people look for it
+    m_trash->setObjectName(QStringLiteral("trashLayout"));
+    m_trash->setAccessibleName(tr("Delete layout"));
+    m_trash->setIcon(theme::icon(QStringLiteral("trash")));
+    m_trash->setIconSize({20, 20});
+    connect(m_trash, &QToolButton::clicked, this, &LiveView::deleteLayout);
+    bar->addWidget(m_trash);
     m_groupButton = button(tr("All cameras"), tr("Show all cameras or only a group"));
     m_groupButton->setObjectName(QStringLiteral("liveGroup"));
     m_groupButton->setIcon(theme::icon(QStringLiteral("camera")));
@@ -160,13 +167,7 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     m_delete->setIcon(theme::icon(QStringLiteral("trash")));
     m_delete->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_delete->setObjectName(QStringLiteral("deleteLayout"));
-    connect(m_delete, &QToolButton::clicked, this, [this] {
-        const QString name = m_state.current.mid(kCustom.size());
-        if (QMessageBox::question(this, tr("Delete layout"), tr("Delete the layout “%1”?").arg(name)) != QMessageBox::Yes)
-            return;
-        m_state.custom.removeIf([&](const Layout &l) { return l.name == name; });
-        setLayoutKey(layouts::key(Preset::Fitted));
-    });
+    connect(m_delete, &QToolButton::clicked, this, &LiveView::deleteLayout);
     m_followButton = button(tr("Follow"), tr("Show the camera with activity in the largest view. Priority: doorbell, people, vehicles, animals, motion (A)"));
     m_followButton->setIcon(theme::icon(QStringLiteral("follow")));
     m_followButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -1038,7 +1039,7 @@ void LiveView::updateBar()
 {
     const bool single = m_single >= 0;
     // What goes, goes first: with both kinds in the bar for a moment, the window would grow and stay so.
-    for (QWidget *w : single ? QList<QWidget *>{m_layouts, m_groupButton, m_edit, m_followButton, m_followText, m_pager} : QList<QWidget *>{m_back, m_own, m_stripButton, m_keep, m_quality})
+    for (QWidget *w : single ? QList<QWidget *>{m_layouts, m_trash, m_groupButton, m_edit, m_followButton, m_followText, m_pager} : QList<QWidget *>{m_back, m_own, m_stripButton, m_keep, m_quality})
         w->hide();
     m_quality->setVisible(single);
     m_boxButton->setEnabled(single);
@@ -1073,7 +1074,9 @@ void LiveView::updateBar()
     const bool editing = !m_editor->isHidden();
     m_layouts->setEnabled(m_single < 0 && !editing);
     m_edit->setEnabled(m_single < 0 && !editing && !m_tiles.isEmpty());
-    m_delete->setVisible(m_state.current.startsWith(kCustom)); // among the editing tools: only one that is saved can go
+    // Only one that is saved can go. While editing, the button is among the editing tools.
+    m_delete->setVisible(m_state.current.startsWith(kCustom));
+    m_trash->setVisible(!single && !editing && m_state.current.startsWith(kCustom));
     const Tile *s = tile(m_sound);
     m_quiet->setVisible(s);
     if (s)
@@ -2032,6 +2035,17 @@ QString LiveView::freeName() const
     for (int i = 2; m_state.find(name); ++i)
         name = tr("My layout %1").arg(i);
     return name;
+}
+
+void LiveView::deleteLayout()
+{
+    if (!m_state.current.startsWith(kCustom)) // the ready-made ones stay
+        return;
+    const QString name = m_state.current.mid(kCustom.size());
+    if (QMessageBox::question(this, tr("Delete layout"), tr("Delete the layout “%1”?").arg(name)) != QMessageBox::Yes)
+        return;
+    m_state.custom.removeIf([&](const Layout &l) { return l.name == name; });
+    setLayoutKey(layouts::key(Preset::Fitted));
 }
 
 void LiveView::updateLabels()

@@ -3182,8 +3182,35 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("own layouts say so", list->findText(QStringLiteral("Custom: Front of the house")) > 0);
             auto *gone = live->findChild<QToolButton *>(QStringLiteral("deleteLayout"));
             live->setLayoutKey(QStringLiteral("custom:Front of the house"));
-            check("no deleting outside of Customise", !gone->isVisible());
+            auto *trash = live->findChild<QToolButton *>(QStringLiteral("trashLayout"));
+            check("a layout of one's own can be deleted next to the list", waitFor([&] { return trash->isVisible(); }, 1000) && !gone->isVisible() && trash->mapTo(w, QPoint()).x() > list->mapTo(w, QPoint()).x() + list->width() && trash->mapTo(w, QPoint()).x() < list->mapTo(w, QPoint()).x() + list->width() + 20);
+            for (const auto &[t, mode] : {std::pair("light", theme::Mode::Light), {"dark", theme::Mode::Dark}}) {
+                theme::setMode(mode);
+                waitFor([] { return false; }, 700);
+                shot(QStringLiteral("look-own-%1").arg(QLatin1StringView(t)));
+            }
+            const auto answers = [&](QMessageBox::StandardButton b) { // to the question; false if there was none
+                bool asked = false;
+                QTimer::singleShot(600, w, [&asked, b] {
+                    if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                        asked = box->text().contains(QStringLiteral("Front of the house"));
+                        box->button(b)->click();
+                    }
+                });
+                trash->click();
+                return asked;
+            };
+            check("saying no keeps it", answers(QMessageBox::No) && list->findText(QStringLiteral("Custom: Front of the house")) > 0 && live->layoutKey() == u"custom:Front of the house");
+            check("saying yes doesn't", answers(QMessageBox::Yes) && list->findText(QStringLiteral("Custom: Front of the house")) < 0 && live->layoutKey() == u"fitted");
+            check("and ready-made ones have no such button", !trash->isVisible());
             live->edit();
+            live->saveEdit(QStringLiteral("Front of the house"));
+            live->maximise(first);
+            check("nor has an open camera", !trash->isVisible());
+            live->maximise(-1);
+            check("which goes back to it", trash->isVisible());
+            live->edit();
+            check("while customizing there's only one", !trash->isVisible());
             waitFor([] { return false; }, 500);
             check("but in there", gone->isVisible() && w->rect().contains(QRect(gone->mapTo(w, QPoint()), gone->size())));
             shot(QStringLiteral("look-editing"));

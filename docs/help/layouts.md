@@ -13,6 +13,7 @@ Choose how your cameras are arranged on the Live page, or make your own arrangem
 
 - **Black bars?** Leave **Keep video proportions** on while you resize, or pick **Fit to video proportions** from the list.
 - **Snapping gets in the way?** Hold `Alt` while you drag.
+- **Don't need a layout anymore?** Pick it, then click the trash button next to the list.
 - **Too many cameras for one screen?** Click **Add page** while customizing, or pick one of the **Pages** layouts.
 
 ## Shortcuts
@@ -45,4 +46,4 @@ The ready-made layouts can show only a [group of cameras](live.md). Your own lay
 
 ## Delete a layout
 
-Pick the layout, click **Customize…**, then **Delete layout**.
+Pick the layout from the list, then click the trash button next to it. While you customize a layout, **Delete layout** does the same. ReoStation asks first, and the ready-made layouts can't be deleted.
