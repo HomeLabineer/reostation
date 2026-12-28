@@ -50,6 +50,7 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `alerts` | Desktop alerts and the tray | |
 | `groups` | Camera groups on the Events and Live pages | |
 | `full` | Starting in full screen before the recorder is there | `LATE=10`, and `--full-screen` before `--self-test` |
+| `awake` | The screen stays on in full screen, with a stand-in for the desktop | |
 | `extras` | Own windows, volumes, default zoom, doorbell messages, finding devices | `BATTERY=2` |
 | `buttons`, `zones`, `care`, `guard` | Lights, sirens and the PIN, zones, maintenance, and what goes wrong sooner or later | `care` wants `CAMERA=3` |
 | `two` | Several recorders | `RECORDERS=2` |

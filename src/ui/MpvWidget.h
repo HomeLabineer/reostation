@@ -36,6 +36,7 @@ public:
     bool saveSnapshot(const QString &path);
     double position() const { return m_position; }
     bool hasPicture() const { return m_picture; }
+    bool running() const { return m_picture && !m_paused && !m_over; }
 
     void setAudioTrack(bool on); // live streams only fetch sound while it is wanted
     bool hasSoundTrack() const;
@@ -116,5 +117,5 @@ private:
     QPointF m_pressed, m_last;
     QPointF m_aimAt, m_aim; // where the wheel is zooming, and the spot of the picture there
     bool m_zoomable = true, m_down = false, m_dragging = false;
-    bool m_paused = false, m_picture = false, m_seeking = false;
+    bool m_paused = false, m_picture = false, m_seeking = false, m_over = false;
 };

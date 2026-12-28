@@ -33,6 +33,7 @@
 #include "RecentAlerts.h"
 #include "Sidebar.h"
 #include "Talker.h"
+#include "KeepAwake.h"
 #include "Theme.h"
 #include "RecorderPage.h"
 #include "SaveDialog.h"
@@ -2447,6 +2448,120 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 press(d, QDialogButtonBox::Save);
             }
             check("without the group all are back", button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000) && !entry(cameras, change));
+        }
+        if (part == u"awake") { // the screen stays on in full screen; tools/pretend-recorder/desktop.py is the desktop
+            QDBusInterface desk(QStringLiteral("io.github.homelabineer.Test"), QStringLiteral("/Test"), QStringLiteral("io.github.homelabineer.Test"));
+            const auto services = [&](const char *who) { desk.call(QStringLiteral("Screen"), QString::fromLatin1(who)); };
+            const auto kept = [&] { return QDBusReply<QString>(desk.call(QStringLiteral("Kept"))).value().section(QStringLiteral(" ("), 0, 0); };
+            const auto asked = [&] { return QDBusReply<QString>(desk.call(QStringLiteral("Kept"))).value().section(QStringLiteral(" ("), 1).chopped(1).toInt(); };
+            const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
+            const QString portal = QStringLiteral("portal: 8, Showing cameras in full screen"), saver = QStringLiteral("screensaver: ReoStation, Showing cameras in full screen");
+            const auto becomes = [&](const QString &what, int ms = 3000) {
+                const bool ok = waitFor([&] { return kept() == what; }, ms);
+                if (!ok)
+                    std::printf("      kept on by: “%s”\n", qPrintable(kept()));
+                return ok;
+            };
+            const auto full = [&](QWidget *of, bool on) {
+                of->setWindowState(of->windowState().setFlag(Qt::WindowFullScreen, on));
+                return waitFor([&] { return of->isFullScreen() == on; }, 3000);
+            };
+            if (!desk.isValid()) {
+                check("this is the hidden desktop", false);
+                QApplication::exit(1);
+                return;
+            }
+            services("portal screensaver");
+            rest(1500);
+            check("in a window the screen may go off", kept().isEmpty() && asked() == 0);
+            check("in full screen it stays on", full(w, true) && becomes(portal));
+            rest(3000);
+            check("asked for once", asked() == 1 && kept() == portal);
+            live->maximise(first);
+            rest(1500);
+            check("one camera is the same", asked() == 1 && kept() == portal);
+            live->maximise(-1);
+            w->showSettings();
+            check("not for the settings", becomes({}));
+            w->showPlayback(first);
+            pb->goTo(when);
+            check("but for a recording that plays", waitFor([&] { return pb->playing() == 1; }, 15000) && becomes(portal));
+            QTest::keyClick(pb, Qt::Key_Space);
+            check("not one that is paused", becomes({}));
+            QTest::keyClick(pb, Qt::Key_Space);
+            check("until it goes on", becomes(portal));
+            w->showLive();
+            rest(1500);
+            check("and live again", becomes(portal));
+            w->hide();
+            check("a hidden window lets it go off", becomes({}, 1000));
+            w->show();
+            check("and back again it doesn't", waitFor([&] { return w->isFullScreen(); }, 3000) && becomes(portal));
+            w->showMinimized();
+            check("nor does a minimized one", becomes({}, 5000));
+            w->setWindowState(Qt::WindowFullScreen);
+            w->activateWindow();
+            if (!waitFor([&] { return w->windowHandle()->isExposed(); }, 3000)) { // here no program may bring itself back
+                w->hide();
+                w->show();
+            }
+            check("back once more", becomes(portal, 5000));
+            check("leaving full screen ends it", full(w, false) && becomes({}, 1000));
+            // A camera in a window of its own
+            QPointer<CameraWindow> own = w->openWindow(second);
+            waitFor([&] { return own->live()->playing() == 1; }, 15000);
+            check("a camera window isn't enough", !waitFor([&] { return !kept().isEmpty(); }, 1500));
+            check("but in full screen", full(own, true) && becomes(portal));
+            full(w, true);
+            const int before = asked();
+            rest(1500);
+            check("two are kept on once", kept() == portal && asked() == before);
+            own->close();
+            rest(1500);
+            check("and until the last one ends", kept() == portal && asked() == before);
+            full(w, false);
+            check("which it does", becomes({}, 1000));
+            // Other desktops
+            services("screensaver");
+            check("without a portal the screen saver is asked", full(w, true) && becomes(saver));
+            full(w, false);
+            check("and told", becomes({}, 1000));
+            services("refusing-portal screensaver");
+            full(w, true);
+            check("also when the portal can't", becomes(saver));
+            services("portal");
+            check("a service that comes back is asked again", becomes(portal, 6000));
+            full(w, false);
+            becomes({});
+            services("");
+            full(w, true);
+            rest(1500);
+            check("without any it goes on, and says so in the log", live->playing() == 4 && kept().isEmpty() && logbook::last(20).join(u' ').contains(QStringLiteral("screen: org.freedesktop.ScreenSaver doesn't keep it on")) && !w->toastShown());
+            services("screensaver");
+            check("one that starts late is found", becomes(saver, 6000));
+            services("refusing-portal");
+            rest(4000);
+            check("and a no is a no", kept().isEmpty());
+            full(w, false);
+            // On the way out
+            services("portal");
+            {
+                QWidget one;
+                MpvWidget film(MpvWidget::Mode::File, &one);
+                KeepAwake awake;
+                awake.watch(&one);
+                one.showFullScreen();
+                rest(1500);
+                check("a window without a playing video isn't kept on", kept().isEmpty() && !awake.wanted());
+            }
+            full(w, true);
+            QPointer<KeepAwake> awake = w->findChild<KeepAwake *>();
+            check("on for the last time", becomes(portal) && waitFor([&] { return awake->on(); }, 1000));
+            delete awake; // as when it quits; nothing is asked of the main window after this
+            check("quitting lets it go off", becomes({}, 1000));
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
         }
         if (part == u"extras") { // BATTERY=2 tools/pretend-recorder/try.sh
             check("this is the pretend recorder", !NvrHttp::readOnly);

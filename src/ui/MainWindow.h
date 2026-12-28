@@ -15,6 +15,7 @@ class HelpPage;
 class HelpPanel;
 class CameraList;
 class CameraWindow;
+class KeepAwake;
 class QImage;
 class QFormLayout;
 class QLineEdit;
@@ -251,6 +252,7 @@ private:
     QHash<int, Notice> m_notices;
     int m_serial = 0;
     QMap<int, QPointer<CameraWindow>> m_windows;
+    KeepAwake *m_awake;
     alerts::Judge m_judge;
     AlertSettings *m_alertSettings;
     QSystemTrayIcon *m_tray = nullptr;
