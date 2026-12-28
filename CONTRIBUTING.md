@@ -93,7 +93,11 @@ flatpak build-bundle build/flatpak-repo ReoStation.flatpak io.github.homelabinee
 
 ## The README's clip
 
-`demo` is a part that films the clip at the top of the README, and `tools/demo-set/clip.py` adds the pointer and captions:
+`demo` is a part that films the clip at the top of the README, and `tools/demo-set/clip.py` adds the pointer and captions. Its live view has a layout of its own:
+
+```bash
+mkdir -p /tmp/clip && cp tools/demo-set/clip-layout.json /tmp/clip/layouts.json
+```
 
 ```bash
 LINGER=8 CLOCK=2026-12-25T11:19:50 tools/pretend-recorder/try.sh -- --self-test /tmp/clip 2026-12-24T14:32:05 demo

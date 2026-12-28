@@ -1,0 +1,15 @@
+{
+    "current": "custom:Front door",
+    "custom": [
+        {
+            "name": "Front door",
+            "shape": 1.461,
+            "tiles": [
+                {"channel": 0, "x": 0, "y": 0, "w": 0.5133, "h": 1},
+                {"channel": 1, "x": 0.5133, "y": 0, "w": 0.4867, "h": 0.4},
+                {"channel": 2, "x": 0.5133, "y": 0.4, "w": 0.4867, "h": 0.2},
+                {"channel": 3, "x": 0.5133, "y": 0.6, "w": 0.4867, "h": 0.4}
+            ]
+        }
+    ]
+}

@@ -1,6 +1,7 @@
 <p align="center"><img src="packaging/icon-128.png" width="96" alt=""></p>
 <h1 align="center">ReoStation</h1>
-<p align="center">A native Linux app for Reolink cameras and recorders.<br><sub>Not affiliated with Reolink.</sub></p>
+<p align="center"><b>Your Reolink cameras and recorders on Linux, in a native app.</b><br>Live view, recordings, events, alerts and settings. Free and open source.<br><sub>Not affiliated with Reolink.</sub></p>
+<p align="center"><b><a href="https://github.com/HomeLabineer/reostation/releases/latest">Download</a></b> for Ubuntu 26.04 and Debian 13, or as a Flatpak for Fedora and others · <a href="#install">How to install</a> · <a href="docs/help/README.md">Help</a></p>
 <p align="center">
 <a href="https://github.com/HomeLabineer/reostation/releases/latest"><img src="docs/images/badges/version.svg" alt="Latest version"></a>
 <a href="LICENSE"><img src="docs/images/badges/license.svg" alt="License: GPL 3.0 or later"></a>
@@ -8,9 +9,8 @@
 <a href="https://github.com/HomeLabineer/reostation/actions/workflows/gitleaks.yml"><img src="https://github.com/HomeLabineer/reostation/actions/workflows/gitleaks.yml/badge.svg?branch=main" alt="Secret scan"></a>
 <a href="https://ko-fi.com/homelabineer"><img src="docs/images/badges/ko-fi.svg" alt="Leave a tip on Ko-fi"></a>
 </p>
-<p align="center"><a href="docs/help/README.md">Help</a> · <a href="../../issues">Report a problem</a></p>
 
-![Demo: a courier rings the doorbell and is answered, the events of a day and a night are looked through, and a recording of the dog is trimmed](docs/images/demo.gif)
+![Demo: live video with the latest alerts beside it, a courier rings the doorbell and is answered, the events of a day and a night are looked through, and a recording of the dog is trimmed](docs/images/demo.gif)
 
 > **Early beta.** So far it has only been tried with one recorder and five camera models. [Tell us about yours.](../../issues/new?template=it_works.yml)
 
