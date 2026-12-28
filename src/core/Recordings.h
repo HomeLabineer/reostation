@@ -24,8 +24,11 @@ QList<Detection> detections(bc::Session &s, const Camera &cam, const QDateTime &
 void fetch(bc::Session &s, const Camera &cam, const QDateTime &start, const QDateTime &end, bool mainStream,
            const std::function<bool(const QByteArray &)> &sink);
 
-// The same for what the camera sees now; runs until sink returns false.
-void live(bc::Session &s, const Camera &cam, bool mainStream, const std::function<bool(const QByteArray &)> &sink);
+// The same for what the camera sees now, in full quality; runs until sink returns false.
+void live(bc::Session &s, const Camera &cam, const std::function<bool(const QByteArray &)> &sink);
+// Asks for live video, and names it when it is to stop. Fluent streams of several cameras go side by side on one
+// connection, but only with a handle each: a new one with the same handle takes the place of the old one.
+QByteArray preview(const Camera &cam, bool mainStream);
 
 struct Clip {
     QString path;

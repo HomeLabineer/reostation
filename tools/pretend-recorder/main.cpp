@@ -27,7 +27,9 @@
 #include <QTimer>
 #include <QUrlQuery>
 #include <cstdio>
+#include <algorithm>
 #include <functional>
+#include <map>
 #include <utility>
 #include <unistd.h>
 
@@ -78,6 +80,11 @@ public:
         }
     } viewers, rtsp; // connections
     QSet<QString> broken; // ways that show no live video: native, rtsp
+    int signIns = 0, streams = 0; // on the native protocol: so far, and live ones running now
+    int held = 0;     // times a native viewer didn't take its live video fast enough
+    bool handles = true; // several live streams go side by side on one connection; if not, only the newest does
+    bool oneStream = false; // a connection with a live stream gets no other
+    QSet<int> mute;   // cameras that show nothing live, without a word about it. Native protocol only
     QSet<int> offline;
     QSet<int> full; // no place left to play recordings of these cameras
     QString password = QStringLiteral("demo");
@@ -188,6 +195,11 @@ public:
         m_tick.setInterval(1000 / m.fps / 2);
         connect(&m_tick, &QTimer::timeout, this, &Viewer::pump);
     }
+    ~Viewer() override
+    {
+        m_playing.clear();
+        tally();
+    }
 
 private:
     struct Playing {
@@ -197,6 +209,7 @@ private:
         qint64 next = 0;     // live: which picture; recorded: how many were sent
         int part = 0, frame = 0; // recorded: where in the recordings
         QDateTime end;
+        int sent = 0; // messages
     };
 
     void read()
@@ -224,12 +237,23 @@ private:
         m_socket->write(f);
     }
 
-    void media(const QByteArray &data)
+    void media(Playing &p, const QByteArray &data)
     {
         static const QByteArray ext = kXml + "<Extension version=\"1.1\">\n<binaryData>1</binaryData>\n</Extension>\n";
-        QByteArray f = bc::frame(m_playing->command, m_playing->id, bc::aesCrypt(ext, m_key, true), data);
-        f[16] = char(200);
-        m_socket->write(f);
+        constexpr qsizetype most = 40'000;
+        for (qsizetype at = 0; at < data.size(); at += most) { // what goes on from the message before has no extension, and now and then others don't
+            const bool bare = at || (p.live && p.sent % 3 == 2);
+            QByteArray f = bc::frame(p.command, p.id, bare ? QByteArray() : bc::aesCrypt(ext, m_key, true), data.mid(at, most));
+            f[16] = char(200);
+            m_socket->write(f);
+            ++p.sent;
+        }
+    }
+
+    void tally()
+    {
+        const int now = int(std::ranges::count_if(m_playing, [](const auto &i) { return i.second.live; }));
+        m_stage.streams += now - std::exchange(m_tallied, now);
     }
 
     void handle(const bc::Header &h, const QByteArray &body)
@@ -255,6 +279,7 @@ private:
                 return reply(1, id, 401, {});
             reply(1, id, 200, kXml + "<body>\n<DeviceInfo version=\"1.1\">\n<channelNum>" + QByteArray::number(m.cams.size()) + "</channelNum>\n</DeviceInfo>\n</body>\n");
             m_key = bc::hashString(m_nonce + u'-' + m_stage.password).left(16).toLatin1();
+            ++m_stage.signIns;
             return;
         }
         if (m_key.isEmpty())
@@ -269,11 +294,21 @@ private:
         case 3:
         case 143:
             return known ? begin(cmd, id, ch, xml) : reply(cmd, id, 400, {});
-        case 4:
         case 144:
-            m_playing.reset();
-            m_tick.stop();
+            m_playing.erase(kRecorded);
             return reply(cmd, id, 200, {});
+        case 4: {
+            const QByteArray handle = tag(xml, "handle"); // without one, all of them
+            std::map<int, Playing> over;
+            for (auto i = m_playing.begin(); i != m_playing.end();)
+                if (const auto it = i++; it->second.live && (handle.isEmpty() || !m_stage.handles || it->first == handle.toInt()))
+                    over.insert(m_playing.extract(it));
+            tally();
+            reply(cmd, id, 200, {});
+            for (auto &[key, p] : over) // was on its way
+                media(p, packFrame(QByteArray(200, 'x'), false, 0, 0, nullptr));
+            return;
+        }
         case 10:
             return reply(cmd, id, 200, kXml + "<body>\n<TalkAbility version=\"1.1\">\n<duplexList>\n<duplex>FDX</duplex>\n</duplexList>\n<audioStreamModeList>\n"
                          "<audioStreamMode>followVideoStream</audioStreamMode>\n</audioStreamModeList>\n<audioConfigList>\n<audioConfig>\n<audioType>adpcm</audioType>\n"
@@ -352,6 +387,8 @@ private:
                 return reply(cmd, id, 400, {});
             ch = 0;
         }
+        if (cmd == 3 && m_stage.oneStream && std::ranges::any_of(m_playing, [](const auto &i) { return i.second.live; }))
+            return reply(cmd, id, 400, {});
         auto p = std::make_unique<Playing>();
         p->command = cmd;
         p->id = id;
@@ -372,67 +409,90 @@ private:
                 return reply(cmd, id, 400, {});
             p->frame = int(qMax<qint64>(0, all[p->part].start.secsTo(from)) * m.fps) / Footage::kGroup * Footage::kGroup;
         }
-        m_playing = std::move(p);
+        // A new stream silently takes the place of the one with the same handle.
+        Playing &now = m_playing[cmd == 143 ? kRecorded : m_stage.handles ? tag(xml, "handle").toInt() : 0] = std::move(*p);
+        tally();
         reply(cmd, id, 200, {});
         QByteArray head = "1002";
-        const QSize size = m.cams[ch].size[m_playing->stream];
+        const QSize size = m.cams[ch].size[now.stream];
         const quint32 rest[] = {32, quint32(size.width()), quint32(size.height()), quint32(m.fps) << 8, 0, 0, 0};
         head.append(reinterpret_cast<const char *>(rest), sizeof rest);
-        media(head);
-        if (m_playing->live)
+        media(now, head);
+        if (now.live)
             m_tick.start();
         pump();
     }
 
     void pump()
     {
-        while (m_playing && m_socket->bytesToWrite() < 1'500'000) {
-            Playing &p = *m_playing;
-            const Cam &c = m.cams[p.cam];
-            const Take *take;
-            int frame;
-            QString daytime;
-            QDateTime when;
-            if (p.live) {
-                if (p.next > m_stage.now())
-                    return;
-                const auto s = m_stage.at(p.cam, p.next);
-                take = s.take;
-                frame = s.frame;
-                daytime = s.time;
-                when = QDateTime::currentDateTime().addSecs(m_stage.ahead);
-            } else {
-                if (p.part < c.recordings.size() && p.frame >= c.recordings[p.part].take.frames) {
-                    ++p.part;
-                    p.frame = 0;
-                }
-                if (p.part < c.recordings.size())
-                    when = c.recordings[p.part].start.addMSecs(qint64(p.frame) * 1000 / m.fps);
-                if (!when.isValid() || when >= p.end) {
-                    reply(p.command, p.id, 200, {}); // nothing more to come
-                    m_playing.reset();
+        for (bool more = true; more;) { // a picture of each in turn
+            more = false;
+            for (auto i = m_playing.begin(); i != m_playing.end();) {
+                if (m_socket->bytesToWrite() >= 1'500'000) {
+                    m_stage.held += i->second.live;
                     return;
                 }
-                take = &c.recordings[p.part].take;
-                frame = p.frame++;
-                daytime = c.recordings[p.part].time;
+                const auto it = i++;
+                const Step s = step(it->second);
+                more |= s == Step::Sent;
+                if (s == Step::Over)
+                    m_playing.erase(it);
             }
-            const Track &t = *take->track[p.stream];
-            const auto &pic = t.pictures[frame];
-            const QList<Seen> none, seen = take->seen.value(frame);
-            // Only Clear carries boxes, and only now and then, like the cameras do it.
-            const bool tell = p.stream == 0 && frame % 2 == 0;
-            const QByteArray data = p.live ? m_stage.picture(p.cam, p.stream, p.next) : t.data.sliced(pic.at, pic.size).toByteArray();
-            media(packFrame(data, pic.key, quint32(p.next * 1'000'000 / m.fps), quint32(when.toSecsSinceEpoch()), tell ? (seen.isEmpty() ? &none : &seen) : nullptr));
-            ++p.next;
-            // Sound comes in its own pieces, 15.625 a second.
-            const auto piece = [&](qint64 picture) { return picture * 16000 / 1024 / m.fps; };
-            if (const auto &sound = c.sound.value(daytime); !sound.isEmpty())
-                for (qint64 s = piece(p.next - 1); s < piece(p.next); ++s)
-                    media(packSound(sound[s % sound.size()]));
         }
     }
 
+    enum class Step { Sent, Waiting, Over };
+    Step step(Playing &p)
+    {
+        const Cam &c = m.cams[p.cam];
+        const Take *take;
+        int frame;
+        QString daytime;
+        QDateTime when;
+        if (p.live) {
+            if (p.next > m_stage.now())
+                return Step::Waiting;
+            if (m_stage.mute.contains(p.cam)) {
+                p.next = m_stage.now() / Footage::kGroup * Footage::kGroup + Footage::kGroup; // goes on with a whole one
+                return Step::Waiting;
+            }
+            const auto s = m_stage.at(p.cam, p.next);
+            take = s.take;
+            frame = s.frame;
+            daytime = s.time;
+            when = QDateTime::currentDateTime().addSecs(m_stage.ahead);
+        } else {
+            if (p.part < c.recordings.size() && p.frame >= c.recordings[p.part].take.frames) {
+                ++p.part;
+                p.frame = 0;
+            }
+            if (p.part < c.recordings.size())
+                when = c.recordings[p.part].start.addMSecs(qint64(p.frame) * 1000 / m.fps);
+            if (!when.isValid() || when >= p.end) {
+                reply(p.command, p.id, 200, {}); // nothing more to come
+                return Step::Over;
+            }
+            take = &c.recordings[p.part].take;
+            frame = p.frame++;
+            daytime = c.recordings[p.part].time;
+        }
+        const Track &t = *take->track[p.stream];
+        const auto &pic = t.pictures[frame];
+        const QList<Seen> none, seen = take->seen.value(frame);
+        // Only Clear carries boxes, and only now and then, like the cameras do it.
+        const bool tell = p.stream == 0 && frame % 2 == 0;
+        const QByteArray data = p.live ? m_stage.picture(p.cam, p.stream, p.next) : t.data.sliced(pic.at, pic.size).toByteArray();
+        media(p, packFrame(data, pic.key, quint32(p.next * 1'000'000 / m.fps), quint32(when.toSecsSinceEpoch()), tell ? (seen.isEmpty() ? &none : &seen) : nullptr));
+        ++p.next;
+        // Sound comes in its own pieces, 15.625 a second.
+        const auto piece = [&](qint64 picture) { return picture * 16000 / 1024 / m.fps; };
+        if (const auto &sound = c.sound.value(daytime); !sound.isEmpty())
+            for (qint64 s = piece(p.next - 1); s < piece(p.next); ++s)
+                media(p, packSound(sound[s % sound.size()]));
+        return Step::Sent;
+    }
+
+    static constexpr int kRecorded = -1;
     QTcpSocket *m_socket;
     Footage &m;
     Stage &m_stage;
@@ -441,7 +501,8 @@ private:
     QByteArray m_in, m_key;
     quint32 m_listening = 0;
     QDateTime m_from, m_to;
-    std::unique_ptr<Playing> m_playing;
+    std::map<int, Playing> m_playing; // by handle
+    int m_tallied = 0;
     QTimer m_tick;
 };
 
@@ -760,7 +821,7 @@ private:
             m_tokens.clear();
         if (cmd == u"DemoOrder")
             return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}, {"clocks", stage->clocks},
-                {"native", stage->viewers.now}, {"nativeMost", stage->viewers.most}, {"nativeAll", stage->viewers.all}, {"rtsp", stage->rtsp.now}, {"rtspMost", stage->rtsp.most}, {"rtspAll", stage->rtsp.all}}) : no("param error", -4);
+                {"native", stage->viewers.now}, {"nativeMost", stage->viewers.most}, {"nativeAll", stage->viewers.all}, {"signIns", stage->signIns}, {"streams", stage->streams}, {"held", stage->held}, {"rtsp", stage->rtsp.now}, {"rtspMost", stage->rtsp.most}, {"rtspAll", stage->rtsp.all}}) : no("param error", -4);
         if (cmd == u"QuickReplyPlay") {
             ++stage->said;
             say(QStringLiteral("Camera %1 plays message %2").arg(p["channel"].toInt() + 1).arg(p["id"].toInt()));
@@ -1158,13 +1219,23 @@ int main(int argc, char **argv)
             else if (what == u"online")
                 stage.offline.remove(rest.toInt() - 1);
             else if (what == u"recount")
-                stage.viewers.most = stage.viewers.now, stage.viewers.all = 0, stage.rtsp.most = stage.rtsp.now, stage.rtsp.all = 0;
+                stage.viewers.most = stage.viewers.now, stage.viewers.all = 0, stage.rtsp.most = stage.rtsp.now, stage.rtsp.all = 0, stage.signIns = stage.held = 0;
             else if (what == u"break") { // native or rtsp shows no more live video, and hangs up on whoever watches
                 stage.broken << rest;
                 for (QTcpSocket *s : (rest == u"rtsp" ? rtsp : native).findChildren<QTcpSocket *>())
                     s->abort();
-            } else if (what == u"mend")
-                stage.broken.clear();
+            } else if (what == u"drop") { // hangs up on everyone, once
+                for (QTcpServer *server : {&native, &rtsp})
+                    for (QTcpSocket *s : server->findChildren<QTcpSocket *>())
+                        s->abort();
+            } else if (what == u"mend") // and all of what follows
+                stage.broken.clear(), stage.mute.clear(), stage.handles = true, stage.oneStream = false;
+            else if (what == u"mute")
+                stage.mute << rest.toInt() - 1;
+            else if (what == u"newest") // it doesn't look at the handles of live streams
+                stage.handles = false;
+            else if (what == u"single")
+                stage.oneStream = true;
             else if (what == u"zone") // someone crosses a line in front of that camera
                 emit stage.event(rest.toInt() - 1, "none", "none", "crossline");
             else if (what == u"password") { // and everyone is thrown out
@@ -1172,6 +1243,7 @@ int main(int argc, char **argv)
                 for (QTcpServer *server : {&native, &rtsp})
                     for (QTcpSocket *s : server->findChildren<QTcpSocket *>())
                         s->abort();
+            } else if (line == u"look") { // the counts are in every answer to a web command
             } else if (what == u"count")
                 say(QStringLiteral("Searches left open: %1, wrong sign-ins: %2").arg(stage.searches).arg(stage.wrong));
             else

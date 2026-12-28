@@ -4,6 +4,7 @@
 #include "Async.h"
 #include "Devices.h"
 #include "LayoutEditor.h"
+#include "LiveLine.h"
 #include "MpvWidget.h"
 #include "RecordingFeed.h"
 #include "Report.h"
@@ -78,7 +79,8 @@ public:
 struct LiveView::Tile {
     Camera cam;
     MpvWidget *view = nullptr;
-    RecordingFeed *feed = nullptr; // full quality comes over the native protocol, with detection boxes
+    RecordingFeed *feed = nullptr; // Clear comes over a connection of its own, with detection boxes
+    std::unique_ptr<liveline::Playing> fluent;
     QWidget *bar = nullptr;
     QToolButton *speaker = nullptr, *large = nullptr, *own = nullptr;
     QSlider *volume = nullptr;
@@ -89,7 +91,12 @@ struct LiveView::Tile {
     bool native = false; // Fluent comes over Reolink's own protocol, not RTSP
     QElapsedTimer since; // the picture has been there
     // Only RTSP is known to have the second lens live.
-    bool nativeFirst() const { return LiveView::nativeFirst && !devices::secondLens(cam.channel); }
+    bool nativeFirst() const { return LiveView::nativeFirst && !devices::secondLens(cam.channel) && liveline::ready(devices::of(cam.channel).ep, cam); }
+    void halt()
+    {
+        fluent.reset();
+        feed->stop();
+    }
     Stream stream = Stream::None;
 };
 
@@ -503,7 +510,7 @@ void LiveView::clearTiles()
     for (Tile *t : old) {
         t->view->removeEventFilter(this);
         t->view->disconnect(this);
-        t->feed->stop();
+        t->halt();
         delete t->view;
         delete t;
     }
@@ -614,7 +621,6 @@ void LiveView::setCameras(const QList<Camera> &cams)
             m_state.order << c.channel;
         auto *t = new Tile;
         t->cam = c;
-        t->native = t->nativeFirst();
         t->view = new MpvWidget(MpvWidget::Mode::Live, m_canvas);
         t->view->setMinimumSize(0, 0);
         t->view->setTitle(c.name, c.channel);
@@ -668,8 +674,10 @@ void LiveView::setCameras(const QList<Camera> &cams)
         connect(t->large, &QToolButton::clicked, this, [this, ch] { makeLarge(ch); });
         connect(t->speaker, &QToolButton::clicked, this, [this, ch] { setSound(m_sound == ch ? -1 : ch); });
         connect(t->retry, &QTimer::timeout, this, [this, t] {
-            if (t->stream != Stream::None)
-                play(*t);
+            if (t->stream == Stream::None)
+                return;
+            t->native = t->nativeFirst(); // both ways again
+            play(*t);
         });
         connect(t->view, &MpvWidget::started, this, [this, t] {
             t->failures = 0;
@@ -686,6 +694,7 @@ void LiveView::setCameras(const QList<Camera> &cams)
             // What has worked for a while was only cut off, so it goes on the same way.
             const bool worked = t->since.isValid() && t->since.hasExpired(10000);
             if (t->stream == Stream::Fluent && worked) {
+                t->native = t->native && t->nativeFirst(); // unless it's only this camera that doesn't come that way any more
                 play(*t);
                 return;
             }
@@ -695,7 +704,6 @@ void LiveView::setCameras(const QList<Camera> &cams)
                 play(*t);
                 return;
             }
-            t->native = t->nativeFirst(); // and both again after a while
             t->view->setMessage(tr("No video. Reconnecting…"));
             t->retry->start(qMin(30, 2 << qMin(t->failures++, 4)) * 1000);
         });
@@ -731,7 +739,7 @@ void LiveView::play(Tile &t)
 {
     t.retry->stop();
     t.since.invalidate();
-    t.feed->stop();
+    t.halt();
     t.view->setBoxes({});
     const bc::Endpoint ep = devices::of(t.cam.channel).ep;
     if (bc::rejected(ep)) { // asking again and again would only lock us out
@@ -742,13 +750,14 @@ void LiveView::play(Tile &t)
     if (t.stream == Stream::Clear) {
         t.view->setMessage(t.view->hasPicture() ? QString() : tr("Connecting…"));
         t.view->setAudioTrack(t.cam.channel == m_sound);
-        t.view->playQueue(t.feed->startLive(ep, t.cam, true));
+        t.view->playQueue(t.feed->startLive(ep, t.cam));
         return;
     }
     if (t.native) {
         t.view->setMessage(tr("Connecting…"));
         t.view->setAudioTrack(t.cam.channel == m_sound);
-        t.view->playQueue(t.feed->startLive(ep, t.cam, false));
+        t.fluent = liveline::play(ep, t.cam);
+        t.view->playQueue(t.fluent->queue);
         return;
     }
     QUrl url;
@@ -851,10 +860,11 @@ void LiveView::sync()
             t->failures = 0;
             if (s == Stream::None) {
                 t->retry->stop();
-                t->feed->stop();
+                t->halt();
                 t->view->setBoxes({});
                 t->view->stop();
             } else {
+                t->native = t->nativeFirst();
                 play(*t);
             }
         }

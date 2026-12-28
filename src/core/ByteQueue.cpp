@@ -9,6 +9,17 @@ bool ByteQueue::push(const QByteArray &data)
     QMutexLocker lock(&m_mutex);
     while (!m_aborted && m_data.size() - m_at > m_limit)
         m_changed.wait(&m_mutex);
+    return add(data);
+}
+
+bool ByteQueue::offer(const QByteArray &data)
+{
+    QMutexLocker lock(&m_mutex);
+    return m_data.size() - m_at <= m_limit && add(data);
+}
+
+bool ByteQueue::add(const QByteArray &data)
+{
     if (m_aborted)
         return false;
     if (m_at > (1 << 20)) {

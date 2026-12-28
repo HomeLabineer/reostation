@@ -147,14 +147,18 @@ void fetch(bc::Session &s, const Camera &cam, const QDateTime &start, const QDat
                  + timeXml("endTime", end) + "</FileInfo>\n</FileInfoList>\n</body>", sink);
 }
 
-void live(bc::Session &s, const Camera &cam, bool mainStream, const std::function<bool(const QByteArray &)> &sink)
+QByteArray preview(const Camera &cam, bool mainStream)
 {
-    s.stream(3, 4, cam.channel,
-             kHead + "<Preview version=\"1.1\">\n<channelId>" + QByteArray::number(devices::wire(cam.channel)) + "</channelId>\n<handle>"
-                 + (devices::secondLens(cam.channel) ? "1024" : mainStream ? "0" : "256") + "</handle>\n<streamType>"
-                 + (devices::secondLens(cam.channel) ? "externStream" : streamName(cam, mainStream)) // only this one is known to come live
-                 
-                 + "</streamType>\n</Preview>\n</body>", sink);
+    const bool lens = devices::secondLens(cam.channel); // only its full quality is known to come live
+    const int wire = devices::wire(cam.channel);
+    return kHead + "<Preview version=\"1.1\">\n<channelId>" + QByteArray::number(wire) + "</channelId>\n<handle>"
+        + QByteArray::number(lens ? 1024 : mainStream ? 0 : 256 + wire) + "</handle>\n<streamType>"
+        + (lens ? "externStream" : streamName(cam, mainStream)) + "</streamType>\n</Preview>\n</body>";
+}
+
+void live(bc::Session &s, const Camera &cam, const std::function<bool(const QByteArray &)> &sink)
+{
+    s.stream(3, 4, cam.channel, preview(cam, true), sink);
 }
 
 Clip save(const bc::Endpoint &ep, const Camera &cam, const QDateTime &start, const QDateTime &end, bool mainStream,

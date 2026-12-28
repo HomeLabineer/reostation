@@ -53,7 +53,7 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `extras` | Own windows, volumes, default zoom, doorbell messages, finding devices | `BATTERY=2` |
 | `buttons`, `zones`, `care`, `guard` | Lights, sirens and the PIN, zones, maintenance, and what goes wrong sooner or later | `care` wants `CAMERA=3` |
 | `two` | Several recorders | `RECORDERS=2` |
-| `fluent` | Fluent over RTSP and over Reolink's own protocol, compared, and one standing in for the other | |
+| `fluent` | Fluent over one connection of Reolink's own protocol and over RTSP, compared; layouts, a camera watched twice, silent cameras, lost connections, devices that only show one camera at a time | |
 | `clock` | A recorder whose clock is wrong | `AHEAD=300`, also with `RECORDERS=2` |
 | `single` | A camera without a recorder | `SINGLE=3` |
 | `ptz` | PTZ and a second lens | `PTZ=1` |

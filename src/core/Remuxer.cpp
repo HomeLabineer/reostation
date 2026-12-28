@@ -241,6 +241,12 @@ void Remuxer::add(MediaFrame &&f)
         begin();
 }
 
+void Remuxer::noSound()
+{
+    if (!m_started && !m_waiting.empty())
+        begin();
+}
+
 void Remuxer::finish()
 {
     if (m_finished)

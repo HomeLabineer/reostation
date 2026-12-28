@@ -18,8 +18,15 @@
 #include "Talk.h"
 #include "BcSession.h"
 #include "BcCodec.h"
+#include "LiveLine.h"
 #include "MediaParser.h"
 #include "Recordings.h"
+#include <QMutex>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QThreadPool>
+#include <map>
+#include <set>
 #include <QRandomGenerator>
 #include <QtEndian>
 #include <QtTest>
@@ -43,6 +50,174 @@ static void fill(AVFrame *a, int y)
         memset(a->data[p], p ? 128 : y, size_t(a->linesize[p]) * size_t(p ? a->height / 2 : a->height));
 }
 static int middle(const AVFrame *a, int x = 160, int y = 90) { return a->data[0][y * a->linesize[0] + x]; }
+
+// A device that speaks just enough of the native protocol to show live video of as many cameras as anyone wants.
+class Device9000 : public QTcpServer
+{
+public:
+    bool handles = true, oneStream = false, pings = true;
+    std::set<int> mute;
+    QString password = "demo";
+    int connections = 0, signIns = 0, begun = 0, stopped = 0, leftOpen = 0;
+    bc::Endpoint ep;
+    Device9000()
+    {
+        listen(QHostAddress::LocalHost);
+        ep = {"127.0.0.1", serverPort(), "admin", "demo"};
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket *s = nextPendingConnection()) {
+                ++connections;
+                auto *v = new Visit(s);
+                connect(s, &QTcpSocket::readyRead, v, [this, v] { read(*v); });
+                connect(s, &QTcpSocket::disconnected, this, [this, s, v] {
+                    leftOpen += int(v->streams.size());
+                    visits.removeOne(v);
+                    s->deleteLater();
+                });
+                visits << v;
+            }
+        });
+        connect(&m_tick, &QTimer::timeout, this, [this] {
+            for (Visit *v : std::as_const(visits))
+                for (auto &[handle, x] : v->streams)
+                    if (!mute.contains(x.camera))
+                        picture(*v, x);
+        });
+        m_tick.start(20);
+    }
+    int streams() const
+    {
+        int n = 0;
+        for (const Visit *v : visits)
+            n += int(v->streams.size());
+        return n;
+    }
+    void drop()
+    {
+        const auto all = visits;
+        for (Visit *v : all)
+            v->socket->abort();
+    }
+
+private:
+    struct Stream {
+        quint32 id = 0;
+        int camera = 0, count = 0;
+    };
+    struct Visit : QObject {
+        explicit Visit(QTcpSocket *s) : QObject(s), socket(s) {}
+        QTcpSocket *socket;
+        QByteArray in, key;
+        std::map<int, Stream> streams;
+    };
+    void reply(Visit &v, quint32 command, quint32 id, quint16 status, const QByteArray &xml = {})
+    {
+        QByteArray f = bc::frame(command, id, {}, v.key.isEmpty() ? bc::xorCrypt(xml, quint8(id)) : bc::aesCrypt(xml, v.key, true));
+        f[16] = char(status & 0xff);
+        f[17] = char(status >> 8);
+        v.socket->write(f);
+    }
+    void picture(Visit &v, Stream &x)
+    {
+        const bool key = x.count % 25 == 0;
+        const QByteArray f = videoFrame(key, quint32(x.count) * 20000, QByteArray("\0\0\0\1", 4) + (key ? "\x65" : "\x41") + char(x.camera) + QByteArray(1000, 'v'));
+        static const QByteArray ext = "<?xml version=\"1.0\"?><Extension><binaryData>1</binaryData></Extension>";
+        v.socket->write(bc::frame(3, x.id, x.count++ % 2 ? QByteArray() : bc::aesCrypt(ext, v.key, true), f)); // some without an extension
+    }
+    void read(Visit &v)
+    {
+        v.in += v.socket->readAll();
+        const auto tag = [](const QByteArray &xml, const QByteArray &name) {
+            const auto a = xml.indexOf('<' + name + '>') + name.size() + 2;
+            return xml.mid(a, xml.indexOf("</" + name + '>') - a);
+        };
+        for (bc::Header h; bc::parseHeader(v.in, h) == bc::Parse::Ok && v.in.size() >= qsizetype(h.size) + h.bodyLength;) {
+            const QByteArray body = v.in.mid(h.size + h.payloadOffset, h.bodyLength - h.payloadOffset);
+            v.in.remove(0, h.size + h.bodyLength);
+            const quint32 id = h.messageId;
+            if (h.command == 1 && h.size == 20) {
+                reply(v, 1, id, 200, "<?xml version=\"1.0\"?><body><nonce>abc</nonce></body>");
+            } else if (h.command == 1) {
+                ++signIns;
+                const bool ok = tag(bc::xorCrypt(body, quint8(id)), "password") == bc::hashString(password + "abc").toLatin1();
+                reply(v, 1, id, ok ? 200 : 401);
+                v.key = bc::hashString("abc-" + password).left(16).toLatin1();
+            } else if (h.command == 3) {
+                const QByteArray xml = bc::aesCrypt(body, v.key, false);
+                if (oneStream && !v.streams.empty()) {
+                    reply(v, 3, id, 400);
+                    continue;
+                }
+                ++begun;
+                reply(v, 3, id, 200);
+                v.streams[handles ? tag(xml, "handle").toInt() : 0] = {id, tag(xml, "channelId").toInt()};
+            } else if (h.command == 4) {
+                const auto x = v.streams.find(handles ? tag(bc::aesCrypt(body, v.key, false), "handle").toInt() : 0);
+                reply(v, 4, id, 200);
+                if (x != v.streams.end()) {
+                    picture(v, x->second); // was on its way
+                    v.streams.erase(x);
+                    ++stopped;
+                }
+            } else if (h.command != 93 || pings) {
+                reply(v, h.command, id, 200);
+            }
+        }
+    }
+    QList<Visit *> visits;
+    QTimer m_tick;
+};
+
+class Watcher : public liveline::Viewer
+{
+public:
+    std::atomic<int> frames = 0, keys = 0, overs = 0, wrong = 0, last = -1;
+    std::atomic<qint64> us = -1;
+    explicit Watcher(int camera) : m_camera(camera) {}
+    bool frame(const MediaFrame &f) override
+    {
+        const int before = frames++;
+        keys += f.key;
+        last = int(f.us / 1000);
+        wrong += overs || f.data[5] != char(m_camera) || (!before && (!f.key || f.us)) || f.us <= us;
+        us = f.us;
+        return true;
+    }
+    void over() override { ++overs; }
+
+private:
+    int m_camera;
+};
+
+// Live video of several cameras over one connection.
+struct Watching {
+    std::shared_ptr<Watcher> w;
+    liveline::Seat seat;
+    Watching(const Device9000 &d, int camera, bool battery = false) : w(std::make_shared<Watcher>(camera))
+    {
+        Camera c;
+        c.channel = camera;
+        c.battery = battery;
+        seat = liveline::watch(d.ep, c, w);
+    }
+};
+static bool playsOn(const std::vector<Watching> &all, const std::set<int> &except = {})
+{
+    std::vector<int> before;
+    for (const auto &x : all)
+        before.push_back(x.w->frames);
+    QTest::qWait(300);
+    for (size_t i = 0; i < all.size(); ++i)
+        if ((all[i].w->frames > before[i] + 3) == except.contains(int(i)) || all[i].w->wrong)
+            return false;
+    return true;
+}
+static Camera camera(int channel)
+{
+    Camera c;
+    c.channel = channel;
+    return c;
+}
 
 class TestCore : public QObject
 {
@@ -573,6 +748,218 @@ private slots:
         QCOMPARE(tries, 2);
         bc::setRejected(ep, false);
         QVERIFY(!bc::rejected(ep));
+    }
+    void init()
+    {
+        liveline::forget();
+        liveline::times = {.linger = 400, .silence = 600, .patience = 1800, .alone = 60000, .most = 4 * 1024 * 1024};
+    }
+    void cleanup()
+    {
+        liveline::hurry();
+        const auto pool = QThreadPool::globalInstance();
+        for (int i = 0; i < 300 && !pool->waitForDone(0); ++i)
+            QTest::qWait(10);
+        QVERIFY(pool->waitForDone(0)); // no connection outlives its viewers
+    }
+    void manyCamerasOnOneConnection()
+    {
+        Device9000 d;
+        std::vector<Watching> all;
+        for (int i = 0; i < 7; ++i)
+            all.emplace_back(d, i);
+        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->frames > 0; }));
+        QVERIFY(playsOn(all));
+        QVERIFY(d.connections == 1 && d.signIns == 1 && d.streams() == 7);
+        // One goes, and the others don't notice. It comes back.
+        all[2].seat.reset();
+        QTRY_COMPARE(d.streams(), 6);
+        const int before = all[2].w->frames;
+        QVERIFY(playsOn(all, {2}));
+        QCOMPARE(int(all[2].w->frames), before);
+        all[2] = Watching(d, 2);
+        QTRY_COMPARE(d.streams(), 7);
+        QVERIFY(playsOn(all));
+        // Another page: all go, others come, with no new sign-in.
+        all.clear();
+        QTRY_COMPARE(d.streams(), 0);
+        QTest::qWait(150);
+        for (int i = 7; i < 12; ++i)
+            all.emplace_back(d, i);
+        QTRY_COMPARE(d.streams(), 5);
+        QVERIFY(playsOn(all));
+        QCOMPARE(d.connections, 1);
+        // It ends a while after the last one, and only once each stream was stopped.
+        all.clear();
+        QTRY_COMPARE(d.streams(), 0);
+        QTRY_VERIFY(QThreadPool::globalInstance()->waitForDone(0));
+        QTest::qWait(50);
+        QVERIFY(d.stopped == 13 && d.begun == 13 && d.leftOpen == 0);
+        QVERIFY(liveline::ready(d.ep, camera(0)));
+    }
+    void oneCameraWatchedTwice()
+    {
+        Device9000 d;
+        std::vector<Watching> all;
+        all.emplace_back(d, 0);
+        QTRY_VERIFY(all[0].w->frames > 40 && all[0].w->frames % 25 > 15); // well after a full picture
+        QElapsedTimer t;
+        t.start();
+        all.emplace_back(d, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(all[1].w->frames > 10, 200);
+        QVERIFY(all[1].w->us < 200000); // it is up to date, not behind by what came at once
+        QVERIFY(playsOn(all));
+        QVERIFY(d.begun == 1 && d.streams() == 1);
+        all[0].seat.reset();
+        QVERIFY(playsOn(all, {0}));
+        QCOMPARE(d.streams(), 1);
+    }
+    void aPlayerThatLagsIsAlone()
+    {
+        liveline::times.most = 100'000; // more than what comes at once at the start, about 1.5 seconds
+        Device9000 d;
+        std::vector<Watching> all;
+        all.emplace_back(d, 0);
+        all.emplace_back(d, 1);
+        auto lazy = liveline::play(d.ep, camera(1)), good = liveline::play(d.ep, camera(1));
+        const auto got = std::make_shared<std::atomic<qint64>>(0);
+        QThreadPool::globalInstance()->start([queue = good->queue, got] {
+            char b[4096];
+            for (qint64 n; (n = queue->read(b, sizeof b)) > 0;)
+                *got += n;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(*got > 160'000, 10000); // the lazy one is full long before that
+        QVERIFY(playsOn(all));
+        char b[4096];
+        qint64 kept = 0;
+        for (qint64 n; (n = lazy->queue->read(b, sizeof b)) > 0;) // it doesn't wait for more, so it has ended
+            kept += n;
+        QVERIFY(kept > 50'000 && kept < 200'000);
+        QVERIFY(d.connections == 1 && d.streams() == 2);
+        QVERIFY(liveline::ready(d.ep, camera(1))); // that was the player, not the camera
+        good.reset();
+        lazy.reset();
+    }
+    void aSilentCamera()
+    {
+        Device9000 d;
+        std::vector<Watching> all;
+        for (int i = 0; i < 4; ++i)
+            all.emplace_back(d, i);
+        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->frames > 0; }));
+        d.mute = {1};
+        QTRY_COMPARE_WITH_TIMEOUT(int(all[1].w->overs), 1, 1500);
+        QVERIFY(playsOn(all, {1}));
+        QVERIFY(!liveline::ready(d.ep, camera(1)) && liveline::ready(d.ep, camera(0)));
+        QVERIFY(d.streams() == 3 && d.connections == 1);
+        // One that never shows anything, but may need a while to wake up.
+        d.mute = {5, 6};
+        all.emplace_back(d, 5);
+        all.emplace_back(d, 6, true);
+        QTRY_COMPARE_WITH_TIMEOUT(int(all[4].w->overs), 1, 1500);
+        QCOMPARE(int(all[5].w->overs), 0);
+        d.mute.clear();
+        QTRY_VERIFY(all[5].w->frames > 0);
+        QVERIFY(playsOn(all, {1, 4}));
+    }
+    void allCamerasSilent()
+    {
+        Device9000 d;
+        std::vector<Watching> all;
+        all.emplace_back(d, 0);
+        all.emplace_back(d, 1);
+        QTRY_VERIFY(all[0].w->frames > 0 && all[1].w->frames > 0);
+        d.mute = {0, 1};
+        QTRY_VERIFY_WITH_TIMEOUT(all[0].w->overs && all[1].w->overs, 1500); // the device is there, so it's them
+        QVERIFY(!liveline::ready(d.ep, camera(0)) && !liveline::ready(d.ep, camera(1)) && liveline::ready(d.ep, camera(2)));
+        // Nor does the device say anything: the connection is dead, as after a night asleep.
+        d.mute = {2};
+        d.pings = false;
+        all.clear();
+        all.emplace_back(d, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(all[0].w->overs, 3000);
+        QVERIFY(!liveline::ready(d.ep, camera(3))); // for a moment
+    }
+    void onlyTheNewestIsShown()
+    {
+        Device9000 d;
+        d.handles = false;
+        std::vector<Watching> all;
+        for (int i = 0; i < 4; ++i)
+            all.emplace_back(d, i);
+        QTRY_VERIFY_WITH_TIMEOUT(all[0].w->overs && all[1].w->overs && all[2].w->overs, 2500);
+        QVERIFY(!liveline::ready(d.ep, camera(3)) && !liveline::ready(d.ep, camera(9)));
+        // Trying it anyway doesn't take the picture from the one that has it.
+        all.emplace_back(d, 0);
+        QTRY_COMPARE(int(all[4].w->overs), 1);
+        QVERIFY(playsOn(all, {0, 1, 2, 4}));
+    }
+    void aSecondStreamIsRefused()
+    {
+        Device9000 d;
+        d.oneStream = true;
+        std::vector<Watching> all;
+        for (int i = 0; i < 3; ++i)
+            all.emplace_back(d, i);
+        QTRY_VERIFY_WITH_TIMEOUT(all[1].w->overs && all[2].w->overs, 500);
+        QVERIFY(playsOn(all, {1, 2}));
+        QVERIFY(!liveline::ready(d.ep, camera(1)) && !liveline::ready(d.ep, camera(2)) && liveline::ready(d.ep, camera(0)));
+    }
+    void aLostConnectionComesBackOnce()
+    {
+        Device9000 d;
+        std::vector<Watching> all;
+        for (int i = 0; i < 7; ++i)
+            all.emplace_back(d, i);
+        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->frames > 0; }));
+        d.drop();
+        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->overs == 1; }));
+        // It hadn't worked for long, so nobody gets through for a moment, however often they try.
+        QVERIFY(!liveline::ready(d.ep, camera(0)));
+        for (int i = 0; i < 20; ++i)
+            QCOMPARE(int(Watching(d, 0).w->overs), 1);
+        QCOMPARE(d.connections, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(liveline::ready(d.ep, camera(0)), 4000);
+        all.clear();
+        for (int i = 0; i < 7; ++i)
+            all.emplace_back(d, i);
+        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->frames > 0; }));
+        QVERIFY(d.connections == 2 && d.signIns == 2);
+    }
+    void aWrongPasswordIsTriedOnceForAll()
+    {
+        Device9000 d;
+        d.password = "other";
+        std::vector<Watching> all;
+        for (int i = 0; i < 7; ++i)
+            all.emplace_back(d, i);
+        QTRY_VERIFY(std::ranges::all_of(all, [](const auto &x) { return x.w->overs == 1; }));
+        all.clear();
+        all.emplace_back(d, 0);
+        QTRY_COMPARE(int(all[0].w->overs), 1);
+        QCOMPARE(d.signIns, 1);
+        // The right one gets in at once.
+        d.ep.password = "other";
+        all.emplace_back(d, 0);
+        QTRY_VERIFY(all[1].w->frames > 0);
+        bc::setRejected({"127.0.0.1", d.ep.port, "admin", "demo"}, false);
+    }
+    void quittingDoesNotWait()
+    {
+        liveline::times.linger = 60000;
+        Device9000 d;
+        std::vector<Watching> all;
+        for (int i = 0; i < 7; ++i)
+            all.emplace_back(d, i);
+        QTRY_COMPARE(d.streams(), 7);
+        QElapsedTimer t;
+        t.start();
+        all.clear();
+        liveline::hurry();
+        QTRY_VERIFY(QThreadPool::globalInstance()->waitForDone(0));
+        QVERIFY2(t.elapsed() < 500, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(d.stopped, 7);
+        QCOMPARE(int(Watching(d, 0).w->overs), 1); // and nothing new begins
     }
     void answersAreNotTrusted()
     {

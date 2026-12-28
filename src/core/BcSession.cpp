@@ -5,6 +5,7 @@
 #include "BcCodec.h"
 
 #include <memory>
+#include <utility>
 #include <QScopeGuard>
 #include <QMutex>
 #include <QHash>
@@ -98,25 +99,33 @@ QByteArray Session::decrypt(const QByteArray &data, quint8 offset, quint16 type,
     return {};
 }
 
-Session::Message Session::receive(int timeoutMs, quint32 streamId)
+bool Session::arrived(int timeoutMs)
 {
-    QDeadlineTimer deadline(timeoutMs);
-    Header h;
+    const QDeadlineTimer deadline(timeoutMs);
     for (;;) {
+        Header h;
         const Parse p = parseHeader(m_buffer, h);
         if (p == Parse::Invalid)
             throw Error(QStringLiteral("Couldn't read the response from %1. Try again").arg(m_ep.host));
         if (p == Parse::Ok && m_buffer.size() >= qsizetype(h.size) + h.bodyLength)
-            break;
+            return true;
         if (m_cancelled && !m_holdOn)
             throw Cancelled();
         if (deadline.hasExpired())
-            throw Timeout(QStringLiteral("%1 took too long to respond. Check the connection and try again").arg(m_ep.host));
-        if (m_socket.bytesAvailable() == 0 && !m_socket.waitForReadyRead(200)
+            return false;
+        if (m_socket.bytesAvailable() == 0 && !m_socket.waitForReadyRead(int(qBound(qint64(1), deadline.remainingTime(), qint64(200))))
             && m_socket.state() != QAbstractSocket::ConnectedState)
             throw Busy(QStringLiteral("%1 disconnected. Try again in a moment").arg(m_ep.host));
         m_buffer += m_socket.read(1 << 20);
     }
+}
+
+Session::Message Session::receive(int timeoutMs)
+{
+    if (!arrived(timeoutMs))
+        throw Timeout(QStringLiteral("%1 took too long to respond. Check the connection and try again").arg(m_ep.host));
+    Header h;
+    parseHeader(m_buffer, h);
     const QByteArray body = m_buffer.mid(h.size, h.bodyLength);
     m_buffer.remove(0, h.size + h.bodyLength);
 
@@ -126,8 +135,10 @@ Session::Message Session::receive(int timeoutMs, quint32 streamId)
     m.status = h.size == 24 ? h.status : 200;
     m.offered = h.size == 20 ? h.status : 0;
     const quint8 offset = quint8(h.messageId & 0xff);
+    const auto stream = m_streams.find(h.messageId);
+    const bool answered = stream != m_streams.end() && std::exchange(*stream, true);
     if (h.payloadOffset == 0) {
-        if (streamId && h.messageId == streamId) {
+        if (answered) {
             m.payload = body; // media continuing without an extension
             m.rawBody = true;
         } else {
@@ -343,10 +354,41 @@ void Session::listen(const std::function<void(const QByteArray &)> &sink)
     }
 }
 
+quint32 Session::ask(quint32 command, int channel, const QByteArray &body)
+{
+    const quint32 id = nextId(channel);
+    send(command, id, channel, body, true);
+    return id;
+}
+
+quint32 Session::open(quint32 command, int channel, const QByteArray &body)
+{
+    const quint32 id = ask(command, channel, body);
+    m_streams[id] = false;
+    return id;
+}
+
+bool Session::next(Piece &out, int timeoutMs)
+{
+    if (!arrived(timeoutMs))
+        return false;
+    Message m = receive(0);
+    out = {m.command, m.id, m.status, std::move(m.payload)};
+    return true;
+}
+
+void Session::hangUp()
+{
+    m_socket.disconnectFromHost();
+    if (m_socket.state() != QAbstractSocket::UnconnectedState)
+        m_socket.waitForDisconnected(500);
+}
+
 void Session::stream(quint32 command, quint32 stopCommand, int channel, const QByteArray &body,
                      const std::function<bool(const QByteArray &)> &sink)
 {
     const quint32 id = nextId(channel);
+    m_streams[id] = false;
     // However this ends early, the device must hear of it and get to act on it. It has few places
     // for playback, and one whose connection merely vanished can stay taken: in the end it then
     // refuses all playback, for everyone.
@@ -360,18 +402,16 @@ void Session::stream(quint32 command, quint32 stopCommand, int channel, const QB
             send(stopCommand, bye, channel, {}, true, 1000);
             // Take in what is still on its way, up to the answer.
             for (QDeadlineTimer deadline(2000); !deadline.hasExpired();)
-                if (const Message m = receive(int(qMax<qint64>(1, deadline.remainingTime())), id); m.command == stopCommand && m.id == bye)
+                if (const Message m = receive(int(qMax<qint64>(1, deadline.remainingTime()))); m.command == stopCommand && m.id == bye)
                     break;
-            m_socket.disconnectFromHost();
-            if (m_socket.state() != QAbstractSocket::UnconnectedState)
-                m_socket.waitForDisconnected(500);
+            hangUp();
         } catch (const std::exception &) {
         }
     }};
     send(command, id, channel, body, true);
     bool first = true;
     for (;;) {
-        const Message m = receive(15000, first ? 0 : id);
+        const Message m = receive(15000);
         if (m.command != command || m.id != id)
             continue;
         // 331 announces that the video starts in a new recording file; it isn't a refusal.
