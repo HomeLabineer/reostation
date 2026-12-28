@@ -15,7 +15,8 @@ Sidebar::Sidebar(QWidget *panel, QHBoxLayout *head, const QString &show, const Q
     m_hide = new QToolButton;
     m_hide->setObjectName(panel->objectName() + QStringLiteral("Hide"));
     m_hide->setIconSize({18, 18});
-    m_hide->setToolTip(hide);
+    const auto tip = [](const QString &what) { return what + QLatin1Char('\n') + tr("Right-click to swap the sidebars"); };
+    m_hide->setToolTip(tip(hide));
     m_hide->setAccessibleName(hide);
     m_hide->setFocusPolicy(Qt::NoFocus); // or the window would open with it lit up
     m_hide->setFixedSize(34, 28);
@@ -23,7 +24,7 @@ Sidebar::Sidebar(QWidget *panel, QHBoxLayout *head, const QString &show, const Q
     head->addWidget(m_hide);
     m_handle = new QPushButton(page);
     m_handle->setObjectName(panel->objectName() + QStringLiteral("Handle"));
-    m_handle->setToolTip(show);
+    m_handle->setToolTip(tip(show));
     m_handle->setAccessibleName(show);
     m_handle->setFocusPolicy(Qt::TabFocus);
     connect(m_handle, &QPushButton::clicked, this, [this] { emit wanted(true); });

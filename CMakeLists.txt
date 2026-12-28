@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(reostation VERSION 0.40.0 LANGUAGES CXX)
+project(reostation VERSION 0.40.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

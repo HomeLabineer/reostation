@@ -6,7 +6,7 @@ What to try when something doesn't work.
 
 - **Can't connect?** Check that the recorder is on and that its address hasn't changed. Your router may give it a new one after a restart. To enter it, open **Settings**, choose **ReoStation**, and click **Change…** next to the device.
 - **The password is rejected?** Click **Enter password…** in the message at the bottom of the window. If it's gone, open **Settings**, choose **ReoStation**, and click **Change…** next to the device. ReoStation stops trying after a rejection, so you don't get locked out.
-- **A camera has no picture?** Wait a moment, since ReoStation reconnects by itself. If that doesn't help, see [Restart a camera](camera-settings.md).
+- **The pictures stand still, or a camera has none?** Wait a moment. When the connection drops, the last pictures stay, and ReoStation reconnects by itself. If that doesn't help, see [Restart a camera](camera-settings.md).
 
 <!-- more -->
 

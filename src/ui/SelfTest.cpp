@@ -1780,6 +1780,16 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 QContextMenuEvent right(QContextMenuEvent::Mouse, middle, ra->list()->viewport()->mapToGlobal(middle));
                 QCoreApplication::sendEvent(ra->list()->viewport(), &right);
                 check("also over an alert", right.isAccepted());
+                for (const Sidebar *s : {nav, side})
+                    for (QWidget *b : {static_cast<QWidget *>(s->handle()), static_cast<QWidget *>(s->hideButton())}) {
+                        QTimer::singleShot(400, w, [] {
+                            if (QWidget *m = QApplication::activePopupWidget())
+                                m->close();
+                        });
+                        QContextMenuEvent click(QContextMenuEvent::Mouse, b->rect().center(), b->mapToGlobal(b->rect().center()));
+                        QCoreApplication::sendEvent(b, &click);
+                        check("its button says so, and it is true", b->toolTip().contains(QStringLiteral("\nRight-click to swap")) && click.isAccepted());
+                    }
                 // In Recordings the handle of the navigation is where the buttons on the pictures are.
                 PlaybackView *pb = w->playback();
                 for (auto *b : w->findChildren<QPushButton *>())
