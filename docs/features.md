@@ -24,6 +24,7 @@ The long list. It will move to the docs website later.
 - A timeline for each day with the recorder's own detections, at 0.25x to 16x speed.
 - Several cameras side by side, in sync, with sound from all of them or only some. How many play at once depends on the recorder; those that don't fit say so.
 - Boxes around people, vehicles and animals, for a single camera in Clear.
+- Events of one day or of up to 14 at once: pick more in the calendar with `Ctrl` or `Shift`, and each day gets a heading.
 - Events from all cameras or only the ones you pick; the choice is remembered.
 - Camera groups, such as "Front of house": save the cameras you picked on the Events or Recordings page, then show only them there or in live view with one click. A group can have cameras of several recorders.
 - Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reostation/events`, 500 MB at most.

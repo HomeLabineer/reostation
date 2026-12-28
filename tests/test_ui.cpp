@@ -341,6 +341,120 @@ private slots:
         QCOMPARE(c.maximumDate(), QDate::currentDate());
         QVERIFY(!asked.isEmpty());
     }
+    void daysAreChosen()
+    {
+        const QDate d(2026, 12, 10);
+        const auto days = [&](std::initializer_list<int> of) { QList<QDate> out; for (int i : of) out << d.addDays(i); return out; };
+        constexpr auto ctrl = Qt::ControlModifier, shift = Qt::ShiftModifier;
+        DayChoice c({d});
+        QVERIFY(c.click(d.addDays(2), ctrl) && c.click(d.addDays(-3), ctrl));
+        QCOMPARE(c.days, days({2, 0, -3}));
+        QVERIFY(c.click(d, ctrl));
+        QCOMPARE(c.days, days({2, -3}));
+        QVERIFY(c.click(d.addDays(5), {})); // a plain click is that day alone
+        QCOMPARE(c.days, days({5}));
+        QVERIFY(c.click(d.addDays(5), ctrl)); // one there has to be
+        QCOMPARE(c.days, days({5}));
+        // A range starts at the day clicked last without Shift, either way.
+        QVERIFY(c.click(d.addDays(3), shift));
+        QCOMPARE(c.days, days({5, 4, 3}));
+        QVERIFY(c.click(d.addDays(6), shift));
+        QCOMPARE(c.days, days({6, 5}));
+        QVERIFY(c.click(d, ctrl) && c.click(d.addDays(1), ctrl | shift)); // and with Ctrl it comes on top
+        QCOMPARE(c.days, days({6, 5, 1, 0}));
+        // No more than there can be, and then nothing changes.
+        const auto before = c.days;
+        QVERIFY(!c.click(d.addDays(-DayChoice::Most), shift) && !c.click(d.addDays(-DayChoice::Most + 1), ctrl | shift));
+        QCOMPARE(c.days, before);
+        QVERIFY(c.click(d.addDays(-DayChoice::Most + 1), shift));
+        QCOMPARE(c.days.size(), DayChoice::Most);
+        QVERIFY(!c.click(d.addDays(1), ctrl) && c.days.size() == DayChoice::Most);
+        QVERIFY(c.click(d, ctrl) && c.click(d.addDays(1), ctrl)); // one less, one more
+        QCOMPARE(DayChoice(days({0, 3, 0, 1})).days, days({3, 1, 0}));
+
+        const auto name = [&](std::initializer_list<int> of) { return DayChoice(days(of)).name(d); };
+        QCOMPARE(name({0}), QString("Today"));
+        QCOMPARE(name({-1}), QString("Yesterday"));
+        QCOMPARE(name({-2}), QString("Tue 8 Dec 2026"));
+        QCOMPARE(name({0, -1, -2}), QStringLiteral("8 – 10 Dec"));
+        QCOMPARE(name({-9, -10}), QStringLiteral("30 Nov – 1 Dec"));
+        QCOMPARE(name({0, -2, -3}), QString("3 days"));
+        QCOMPARE(DayChoice({QDate(2025, 12, 31), QDate(2026, 1, 1)}).name(d), QStringLiteral("31 Dec – 1 Jan"));
+        QCOMPARE(DayChoice({QDate(2025, 12, 30), QDate(2025, 12, 31)}).name(d), QStringLiteral("30 – 31 Dec 2025"));
+        QCOMPARE(DayChoice(days({0, -2})).list(), QString("Thu 10 Dec, Tue 8 Dec"));
+    }
+    void calendarPicksDays()
+    {
+        const QDate today = QDate::currentDate(), last = QDate(today.year(), today.month(), 1).addDays(-1); // a month that is over
+        const auto on = [&](int d) { return QDate(last.year(), last.month(), d); };
+        DayCalendar c;
+        auto *view = c.findChild<QAbstractItemView *>();
+        const auto click = [&](int day, Qt::KeyboardModifiers held) {
+            const auto *m = view->model();
+            bool inside = false;
+            for (int r = 1; r < m->rowCount(); ++r)
+                for (int k = 0; k < m->columnCount(); ++k) {
+                    const int d = m->index(r, k).data().toInt();
+                    inside |= d == 1;
+                    if (inside && d == day) {
+                        QTest::mouseClick(view->viewport(), Qt::LeftButton, held, view->visualRect(m->index(r, k)).center());
+                        return;
+                    }
+                }
+        };
+        c.resize(300, 220);
+        c.show();
+        QSignalSpy picked(&c, &DayCalendar::picked), many(&c, &DayCalendar::tooMany), clicked(&c, &QCalendarWidget::clicked);
+        // Without several days it is a plain calendar, as on the Recordings page.
+        c.setSelectedDate(on(3));
+        click(9, Qt::ControlModifier);
+        QVERIFY(clicked.size() == 1 && picked.isEmpty() && c.selectedDate() == on(9));
+        QTest::keyClick(view, Qt::Key_Space);
+        QVERIFY(picked.isEmpty());
+
+        c.setChosen({on(9)});
+        QCOMPARE(c.selectedDate(), on(9));
+        click(12, {});
+        QCOMPARE(picked.takeFirst(), QVariantList({QVariant::fromValue(QList<QDate>{on(12)}), false}));
+        click(10, Qt::ControlModifier);
+        QCOMPARE(picked.takeFirst(), QVariantList({QVariant::fromValue(QList<QDate>{on(12), on(10)}), true}));
+        click(8, Qt::ShiftModifier);
+        QCOMPARE(picked.takeFirst(), QVariantList({QVariant::fromValue(QList<QDate>{on(10), on(9), on(8)}), true}));
+        QVERIFY(view->accessibleDescription().contains(on(9).toString("ddd d MMM")));
+        const auto colour = [&](int day) { // beside the number, inside the cell
+            const auto *m = view->model();
+            for (int r = 2; r < m->rowCount(); ++r)
+                for (int k = 0; k < m->columnCount(); ++k)
+                    if (m->index(r, k).data().toInt() == day && r < 5) {
+                        const QImage seen = view->viewport()->grab().toImage();
+                        return seen.pixelColor((view->visualRect(m->index(r, k)).topLeft() + QPoint(6, 6)) * seen.devicePixelRatio());
+                    }
+            return QColor();
+        };
+        QVERIFY(colour(9) == theme::now().accent && colour(10) == colour(9) && colour(12) != colour(9));
+        // The month stays while days are picked, and what comes back from the page changes nothing.
+        c.showPreviousMonth();
+        c.setChosen(c.chosen().days);
+        QVERIFY(c.monthShown() != last.month());
+        c.showNextMonth();
+        // Too many
+        click(28, Qt::ShiftModifier);
+        QVERIFY(colour(9) == theme::now().accent && colour(12) != theme::now().accent);
+        QVERIFY(many.size() == 1 && picked.isEmpty() && c.chosen().days.size() == 3);
+        // The keyboard does the same.
+        c.setChosen({on(15)});
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_Right);
+        QVERIFY(colour(16) != theme::now().accent); // the keyboard is there, but it isn't picked
+        QVERIFY(picked.isEmpty() && c.selectedDate() == on(16) && c.chosen().days == QList{on(15)});
+        QTest::keyClick(view, Qt::Key_Space, Qt::ControlModifier);
+        QCOMPARE(picked.takeFirst()[0].value<QList<QDate>>(), (QList{on(16), on(15)}));
+        QTest::keyClick(view, Qt::Key_Down);
+        QTest::keyClick(view, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(picked.takeFirst()[0].value<QList<QDate>>().size(), 8);
+        QTest::keyClick(view, Qt::Key_Enter);
+        QCOMPARE(picked.takeFirst(), QVariantList({QVariant::fromValue(QList<QDate>{on(23)}), false}));
+    }
     void tooltipsAreNoHtml()
     {
         QCOMPARE(theme::tip("Porch & yard"), QString("Porch & yard"));
@@ -579,6 +693,52 @@ private slots:
         QTest::keyClick(&list, Qt::Key_Down);
         QCOMPARE(picked.takeFirst(), QVariantList({902, 0}));
     }
+    void eventsHaveHeadings()
+    {
+        EventStore store;
+        EventList list(&store);
+        QList<EventList::Item> items;
+        for (int back : {0, 2})
+            for (int i = 0; i < 20; ++i) {
+                const QDateTime t(day.addDays(-back), QTime(20, 0).addSecs(-i * 60));
+                items << EventList::Item{{t, t.addSecs(20), Detection::Person}, 0, QStringLiteral("Porch")};
+            }
+        list.resize(800, 600);
+        list.show();
+        list.setItems(items);
+        const int plain = list.pictureRect(0, 0).y(), next = list.pictureRect(1, 0).y() - plain;
+        const QList<EventList::Head> heads{{"Today", "20 events", 20}, {"Yesterday", "No events", 0}, {"Tuesday", "20 events", 20}};
+        list.setItems(items, heads);
+        const int head = list.headRect(0).height();
+        QVERIFY(list.headRect(0).y() == 0 && list.pictureRect(0, 0).y() == plain + head && list.pictureRect(1, 0).y() == plain + head + next);
+        QCOMPARE(list.pictureRect(20, 0).y(), plain + 3 * head + 20 * next); // two headings before it, also the empty one
+        // A heading stays while its rows go by, and what it covers can't be clicked.
+        auto *bar = list.verticalScrollBar();
+        bar->setValue(5 * next);
+        QCOMPARE(list.headRect(0).y(), 0);
+        QSignalSpy picked(&list, &EventList::picked);
+        QTest::mouseClick(list.viewport(), Qt::LeftButton, {}, {200, 10});
+        QVERIFY(picked.isEmpty());
+        list.select(3, false); // comes out from below it
+        QVERIFY(list.pictureRect(3, 0).y() >= head);
+        list.select(20, false);
+        QVERIFY(list.viewport()->rect().contains(list.pictureRect(20, 0)));
+        bar->setValue(20 * next + 2 * head + 20);
+        QVERIFY(list.headRect(2).y() == 0 && list.headRect(0).bottom() < 0);
+        const auto w = list.wanted(); // nothing for the day that has gone by
+        QVERIFY(w && w->item.what.start.date() == day.addDays(-2));
+        // An older day that comes in below moves nothing.
+        const int y = list.pictureRect(25, 0).y();
+        auto more = items;
+        const QDateTime t(day.addDays(-3), QTime(20, 0));
+        more << EventList::Item{{t, t.addSecs(20), Detection::Person}, 0, QStringLiteral("Porch")};
+        list.setItems(more, heads + QList<EventList::Head>{{"Monday", "1 event", 1}});
+        QCOMPARE(list.pictureRect(25, 0).y(), y);
+        // A day without any still has its heading.
+        list.setItems({}, {{"Today", "Looking", 0}, {"Yesterday", "Looking", 0}});
+        QVERIFY(list.headRect(1).y() == head && !list.wanted());
+        list.grab();
+    }
     // A row that is selected or open stays so while its event goes on.
     void eventsGrow()
     {
@@ -612,6 +772,16 @@ private slots:
         QVERIFY(!recent::stale(store.found(3, day), day, day.addDays(1).startOfDay().addSecs(50)) && recent::stale(store.found(3, day), day, day.addDays(1).startOfDay().addSecs(95)));
         store.learn(3, day, noon, day.addDays(1).startOfDay().addSecs(95), {});
         QVERIFY(!recent::stale(store.found(3, day), day, noon.addDays(3))); // that day is over
+        // Days long ago go when another one is learnt, unless they are on screen.
+        const QDate old = day.addDays(-40);
+        for (int i : {0, 1, 2}) {
+            store.keep(i ? QList{old, old.addDays(1), old.addDays(2)} : QList<QDate>{});
+            store.learn(3, old.addDays(i), old.addDays(i).startOfDay(), noon, {});
+        }
+        QVERIFY(store.found(3, old) && store.found(3, old.addDays(1)));
+        store.keep({});
+        store.learn(3, day, noon, noon.addDays(4), {});
+        QVERIFY(!store.found(3, old));
         QVERIFY(recent::pause(1) == 15 && recent::pause(2) == 30 && recent::pause(50) == 600);
     }
     void latestAlerts()

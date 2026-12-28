@@ -2045,6 +2045,170 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(failures ? 1 : 0);
             return;
         }
+        if (part == u"days") { // DAYS=3: the same recordings on 22, 23 and 24 December
+            EventsPage *ev = w->events();
+            EventList *list = ev->list();
+            auto *cal = ev->findChild<DayCalendar *>();
+            auto *view = cal->findChild<QAbstractItemView *>();
+            auto *menu = qobject_cast<QMenu *>(cal->window());
+            auto *button = qobject_cast<QToolButton *>(ev->findChild<QWidget *>(QStringLiteral("eventDays")));
+            const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
+            const QDate last = when.date(), before = last.addDays(-1), first3 = last.addDays(-2);
+            const auto click = [&](const QDate &d, Qt::KeyboardModifiers held) { // of the month that is shown
+                bool inside = false;
+                for (int r = 1; r < view->model()->rowCount(); ++r)
+                    for (int c = 0; c < view->model()->columnCount(); ++c) {
+                        const auto i = view->model()->index(r, c);
+                        inside |= i.data().toInt() == 1;
+                        if (inside && i.data().toInt() == d.day()) {
+                            QTest::mouseClick(view->viewport(), Qt::LeftButton, held, view->visualRect(i).center());
+                            return;
+                        }
+                    }
+            };
+            const auto tool = [&](const QString &name) -> QToolButton * {
+                for (auto *b : ev->findChildren<QToolButton *>())
+                    if (b->accessibleName() == name)
+                        return b;
+                return nullptr;
+            };
+            const auto from = [&] {
+                QList<QDate> out;
+                for (const auto &i : list->items())
+                    if (!out.contains(i.what.start.date()))
+                        out << i.what.start.date();
+                return out;
+            };
+            const auto wait = [&] { return waitFor([&] { return ev->loaded(); }, 20000); };
+            const auto known = [&](const QDate &d) {
+                int n = 0;
+                for (const Camera &c : w->cameras())
+                    n += ev->store().found(c.channel, d) != nullptr;
+                return n;
+            };
+            const auto pictures = [&] { return waitFor([&] { return !list->wanted(); }, 40000); };
+            w->showEvents();
+            ev->setDay(last);
+            check("one day has no headings", wait() && list->items().size() == 9 && list->heads().isEmpty() && button->text() == u"Thu 24 Dec 2026");
+            menu->popup(ev->mapToGlobal(QPoint(60, 60)));
+            waitFor([&] { return cal->complete(); }, 8000);
+            check("three days have dots", cal->recorded() == QSet<int>{22, 23, 24});
+            menu->popup(ev->mapToGlobal(QPoint(60, 60))); // a hidden desktop closes menus by itself
+            const bool opens = menu->isVisible();
+            click(before, Qt::ControlModifier);
+            check("Ctrl+click adds a day", ev->days() == QList{last, before});
+            check("the calendar stays", opens && menu->isVisible());
+            check("what was there still is, and the other day is on its way", list->items().size() >= 9 && list->heads().size() == 2 && list->heads()[0].rows == 9);
+            shot(QStringLiteral("days-looking"));
+            check("then both are there, the newest first", wait() && from() == QList{last, before} && list->items().size() == 18);
+            check("the button names them", button->text() == QStringLiteral("23 – 24 Dec"));
+            click(last.addDays(-4), Qt::ControlModifier);
+            check("a day without recordings, too", wait() && list->heads().size() == 3 && list->heads()[2].about == u"No events" && button->text() == u"3 days");
+            rest(200);
+            menu->grab().save(dir + QStringLiteral("/days-calendar-dark.png"));
+            pictures();
+            shot(QStringLiteral("days-dark"));
+            w->setTheme(QStringLiteral("light"));
+            rest(500);
+            menu->grab().save(dir + QStringLiteral("/days-calendar-light.png"));
+            shot(QStringLiteral("days-light"));
+            w->setTheme(QStringLiteral("dark"));
+            click(last.addDays(-20), Qt::ShiftModifier);
+            check("too many are turned down, and nothing changes", ev->days().size() == 3 && cal->parentWidget()->findChild<QLabel *>(QStringLiteral("muted"))->text() == u"Up to 14 days at a time");
+            rest(100);
+            menu->grab().save(dir + QStringLiteral("/days-too-many.png"));
+            menu->popup(ev->mapToGlobal(QPoint(60, 60)));
+            waitFor([&] { return menu->focusWidget() == view; }, 1000);
+            check("the open calendar has the keyboard", menu->isVisible() && menu->focusWidget() == view);
+            const QDate stood = cal->selectedDate();
+            QTest::keyClick(menu->windowHandle(), Qt::Key_Down); // as it comes from the desktop
+            check("an arrow key moves in it", cal->selectedDate() == stood.addDays(7));
+            cal->setSelectedDate(last.addDays(-13));
+            QTest::keyClick(view, Qt::Key_Space, Qt::ControlModifier);
+            check("the keyboard picks, too", ev->days() == QList{last, before, last.addDays(-4), last.addDays(-13)});
+            QTest::keyClick(view, Qt::Key_Space, Qt::ControlModifier);
+            rest(100);
+            menu->grab().save(dir + QStringLiteral("/days-keyboard.png"));
+            click(last.addDays(-4), Qt::ControlModifier);
+            check("another Ctrl+click takes a day out", ev->days() == QList{last, before});
+            menu->popup(ev->mapToGlobal(QPoint(60, 60)));
+            click(last, {});
+            check("a plain click is one day again, and closes it", ev->days() == QList{last} && !menu->isVisible() && list->heads().isEmpty() && list->items().size() == 9);
+            click(first3, Qt::ShiftModifier);
+            check("what was found before is there at once", list->items().size() >= 18 && list->heads().value(1).rows == 9);
+            check("Shift+click takes all in between", ev->days() == QList{last, before, first3} && wait() && list->items().size() == 27);
+
+            // Playing, and what is on screen
+            list->select(9, true);
+            check("an event of the second day plays", waitFor([&] { return ev->video()->hasPicture() && ev->now().date() == before; }, 10000));
+            pictures();
+            shot(QStringLiteral("days-playing"));
+            click(first3, Qt::ControlModifier);
+            rest(500);
+            check("and plays on when another day goes", ev->now().date() == before && list->selected() == 9 && ev->days().size() == 2);
+            click(before, Qt::ControlModifier);
+            check("but not without its own", !ev->now().isValid());
+
+            // The arrows beside the button
+            ev->setDays({last, before, last});
+            tool(QStringLiteral("Previous day"))->click();
+            check("back goes to the day before them", ev->days() == QList{first3});
+            ev->setDays({first3, before});
+            tool(QStringLiteral("Next day"))->click();
+            check("and forward to the day after", ev->days() == QList{last});
+            check("which was reused", ev->loaded() && list->items().size() == 9);
+
+            // Cameras and filters are for all days
+            ev->setDays({last, before});
+            wait();
+            ev->setCamera(3); // only an animal there
+            check("one camera, on every day", list->items().size() == 2 && list->heads().size() == 2 && list->heads()[1].rows == 1);
+            QToolButton *animals = nullptr, *people = nullptr;
+            for (auto *b : ev->findChildren<QToolButton *>()) {
+                animals = b->property("kind").toInt() == Detection::Animal ? b : animals;
+                people = b->property("kind").toInt() == Detection::Person ? b : people;
+            }
+            animals->click();
+            check("filters that hide everything are named", list->items().isEmpty() && list->heads().isEmpty() && list->emptyText().startsWith(QStringLiteral("2 events are hidden")));
+            animals->click();
+            ev->setCamera(-1);
+
+            // From a recent alert
+            EventList::Item dog;
+            for (const auto &i : list->items())
+                if (i.channel == 3 && i.what.start.date() == before)
+                    dog = i;
+            animals->click();
+            const int shown = int(list->items().size());
+            ev->openEvent(dog);
+            check("an alert of one of these days leaves them as they are", ev->days().size() == 2 && list->items().size() == shown + 1 && list->selected() >= 0 && list->items()[list->selected()].what.start == dog.what.start && list->heads()[1].rows == 9);
+            people->click();
+            people->click();
+            check("and touching the filters ends the exception", list->items().size() == shown);
+            animals->click();
+            dog.what.start = dog.what.start.addDays(-1);
+            dog.what.end = dog.what.end.addDays(-1);
+            ev->openEvent(dog);
+            check("one of another day is that day alone", ev->days() == QList{first3} && list->selected() >= 0);
+
+            // One thing at a time, the newest first
+            ev->setDays({first3, last, before});
+            ev->setCameras(w->cameras()); // forgets what was found
+            bool order = true;
+            waitFor([&] {
+                order &= (known(before) == 0 || known(last) == 4) && (known(first3) == 0 || known(before) == 4);
+                return ev->loaded();
+            }, 30000);
+            check("days come one after the other, the newest first", order && known(first3) == 4);
+            w->showLive();
+            w->showEvents();
+            check("they stay while other pages are open", ev->days().size() == 3 && list->items().size() == 27);
+            ev->setDays({QDate::currentDate().addDays(3)});
+            check("there is no day after today", ev->days() == QList{QDate::currentDate()} && !tool(QStringLiteral("Next day"))->isEnabled());
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         if (part == u"groups") {
             EventsPage *ev = w->events();
             auto *button = live->findChild<QToolButton *>(QStringLiteral("liveGroup"));

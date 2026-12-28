@@ -11,6 +11,7 @@
 #include "Theme.h"
 #include "Timeline.h"
 
+#include <QAccessible>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QHBoxLayout>
@@ -70,6 +71,18 @@ private:
     double m_at = 0, m_from = 0, m_to = 1;
 };
 
+// To a screen reader, wherever it is.
+static void say(QWidget *from, const QString &text)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    QAccessibleAnnouncementEvent e(from, text);
+#else
+    from->setAccessibleName(text);
+    QAccessibleEvent e(from, QAccessible::Alert);
+#endif
+    QAccessible::updateAccessibility(&e);
+}
+
 EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus);
@@ -86,9 +99,9 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
 
     auto *bar = new QHBoxLayout;
     bar->setSpacing(6);
-    bar->addWidget(button(QStringLiteral("previous"), tr("Previous day"), [this] { setDay(m_day.addDays(-1)); }));
+    bar->addWidget(button(QStringLiteral("previous"), tr("Previous day"), [this] { setDay(m_days.last().addDays(-1)); }));
     m_dayButton = new QToolButton;
-    m_dayButton->setToolTip(tr("Pick a day"));
+    m_dayButton->setObjectName(QStringLiteral("eventDays"));
     m_dayButton->setPopupMode(QToolButton::InstantPopup);
     m_dayButton->setFocusPolicy(Qt::TabFocus);
     m_dayButton->setMinimumWidth(110);
@@ -96,7 +109,17 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     auto *holder = new QWidgetAction(menu);
     m_calendar = new DayCalendar;
     m_calendar->setMinimumWidth(300);
-    holder->setDefaultWidget(m_calendar);
+    m_hint = new QLabel;
+    m_hint->setObjectName(QStringLiteral("muted"));
+    m_hint->setAlignment(Qt::AlignCenter);
+    auto *sheet = new QWidget;
+    auto *column = new QVBoxLayout(sheet);
+    column->setContentsMargins(0, 0, 0, 6);
+    column->addWidget(m_calendar);
+    column->addWidget(m_hint);
+    sheet->setFocusPolicy(m_calendar->focusPolicy());
+    sheet->setFocusProxy(m_calendar);
+    holder->setDefaultWidget(sheet);
     menu->addAction(holder);
     m_dayButton->setMenu(menu);
     connect(m_calendar, &QCalendarWidget::currentPageChanged, this, [this] {
@@ -107,13 +130,23 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
         m_monthFailed.clear();
         m_monthWanted = true;
         markDays();
+        hint();
+        QTimer::singleShot(0, m_calendar, [this] { m_calendar->setFocus(); }); // for the arrow keys
     });
-    connect(m_calendar, &QCalendarWidget::clicked, this, [this, menu](const QDate &d) {
-        menu->hide();
-        setDay(d);
+    connect(m_calendar, &DayCalendar::picked, this, [this, menu](const QList<QDate> &days, bool more) {
+        if (!more)
+            menu->hide();
+        setDays(days);
+        hint();
+        if (more)
+            say(m_hint, tr("%1: %2").arg(days.size() == 1 ? tr("1 day") : tr("%1 days").arg(days.size()), m_calendar->chosen().list()));
+    });
+    connect(m_calendar, &DayCalendar::tooMany, this, [this] {
+        m_hint->setText(tr("Up to %1 days at a time").arg(DayChoice::Most));
+        say(m_hint, m_hint->text());
     });
     bar->addWidget(m_dayButton);
-    m_later = button(QStringLiteral("next"), tr("Next day"), [this] { setDay(m_day.addDays(1)); });
+    m_later = button(QStringLiteral("next"), tr("Next day"), [this] { setDay(m_days.first().addDays(1)); });
     bar->addWidget(m_later);
     m_cameraButton = new CameraPick(QStringLiteral("eventCameras"));
     connect(m_cameraButton, &CameraPick::chosen, this, [this](const QSet<int> &some) {
@@ -287,7 +320,6 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
             nameDay(); // midnight has passed
         next();
     });
-    m_day = QDate::currentDate();
     showPlayer();
 }
 
@@ -304,7 +336,6 @@ void EventsPage::setCameras(const QList<Camera> &cams)
     stopPlayer();
     m_cams = cams;
     m_found.clear();
-    m_foundAt.clear();
     m_months.clear();
     m_monthFailed.clear();
     // Other recorders have other pictures; their addresses aren't for others to read.
@@ -317,7 +348,9 @@ void EventsPage::setCameras(const QList<Camera> &cams)
     QThreadPool::globalInstance()->start([base] { EventStore::prune(base, 500'000'000); });
     fillCameras();
     m_list->setItems({});
-    setDay(m_day);
+    for (const QDate &d : std::as_const(m_days))
+        m_store.loadDay(d);
+    setDays(m_days);
 }
 
 void EventsPage::setOnline(int channel, bool on)
@@ -338,7 +371,7 @@ void EventsPage::enter()
     m_store.forgetFailures();
     m_again->start();
     if (const QDate today = QDate::currentDate(); m_today != today) // open since yesterday
-        m_day == m_today ? setDay(today) : nameDay();
+        m_days == QList{m_today} ? setDay(today) : nameDay();
     if (takeKnown())
         fill();
     playAsked();
@@ -359,8 +392,9 @@ void EventsPage::leave()
 
 void EventsPage::openEvent(const EventList::Item &event)
 {
-    if (event.what.start.date() != m_day)
-        setDay(event.what.start.date());
+    if (const QDate day = event.what.start.date(); !m_days.contains(day))
+        setDay(day);
+    nameDay(); // so that a midnight since doesn't turn to another day
     m_asked = event;
     m_toPlay = m_inView = true;
     fill();
@@ -393,33 +427,46 @@ int EventsPage::askedAt() const
 bool EventsPage::takeKnown()
 {
     bool any = false;
-    for (const Camera &c : std::as_const(m_cams)) {
-        const auto *known = m_store.found(c.channel, m_day);
-        if (!known || (m_day != QDate::currentDate() && !known->whole(m_day)) || known->until.toMSecsSinceEpoch() <= m_foundAt.value(c.channel))
-            continue;
-        m_found[c.channel] = known->all;
-        m_foundAt[c.channel] = known->until.toMSecsSinceEpoch();
-        any = true;
-    }
+    const QDate today = QDate::currentDate();
+    for (const QDate &day : std::as_const(m_days))
+        for (const Camera &c : std::as_const(m_cams)) {
+            const auto *known = m_store.found(c.channel, day);
+            const auto mine = m_found.constFind({c.channel, day});
+            if (!known || (day != today && !known->whole(day)) || (mine != m_found.constEnd() && known->until <= mine->until))
+                continue;
+            m_found[{c.channel, day}] = *known;
+            any = true;
+        }
     return any;
 }
 
-void EventsPage::setDay(const QDate &day)
+void EventsPage::setDays(const QList<QDate> &some)
 {
-    const QDate today = QDate::currentDate(), d = qMin(day, today);
-    if (d != m_day) {
-        cancel();
-        stopPlayer();
-        m_found.clear();
-        m_foundAt.clear();
+    QList<QDate> days;
+    for (const QDate &d : some)
+        days << qMin(d, QDate::currentDate());
+    days = DayChoice(days).days;
+    if (days.isEmpty())
+        return;
+    if (days != m_days) {
+        // What goes on in a day that stays may go on.
+        if (!days.contains(m_jobDay))
+            cancel();
+        if (m_event && !days.contains(m_event->what.start.date()))
+            stopPlayer();
+        m_found.removeIf([&](const auto &i) { return !days.contains(i.key().second); });
         m_asked.reset();
-        m_list->setItems({});
+        for (const QDate &d : std::as_const(days))
+            if (!m_days.contains(d))
+                m_store.loadDay(d);
+        if (days.size() == 1)
+            m_list->setItems({}); // starts at the top
+        m_days = days;
     }
-    m_day = d;
+    m_store.keep(m_days);
     takeKnown();
     nameDay();
-    m_calendar->setSelectedDate(d);
-    m_store.loadDay(d);
+    m_calendar->setChosen(m_days);
     fill();
     next();
 }
@@ -428,8 +475,16 @@ void EventsPage::nameDay()
 {
     m_today = QDate::currentDate();
     m_calendar->untilToday();
-    m_dayButton->setText(m_day == m_today ? tr("Today") : m_day == m_today.addDays(-1) ? tr("Yesterday") : m_day.toString(QStringLiteral("ddd d MMM yyyy")));
-    m_later->setEnabled(m_day < m_today);
+    const DayChoice all(m_days);
+    m_dayButton->setText(all.name(m_today));
+    m_dayButton->setToolTip(m_days.size() == 1 ? tr("Pick a day") : all.list().replace(QStringLiteral(", "), QStringLiteral("\n")));
+    m_dayButton->setAccessibleDescription(m_days.size() == 1 ? QString() : all.list());
+    m_later->setEnabled(m_days.first() < m_today);
+}
+
+void EventsPage::hint()
+{
+    m_hint->setText(m_days.size() == 1 ? tr("Ctrl+click adds a day, Shift+click a range") : tr("%1 days. Click a day to see only that one").arg(m_days.size()));
 }
 
 QSet<int> EventsPage::chosen() const { return CameraPick::known(m_chosen, m_cams); }
@@ -519,12 +574,17 @@ int EventsPage::kindMask() const
     return k;
 }
 
-bool EventsPage::loaded() const
+bool EventsPage::loaded(const QDate &day) const
 {
     for (const Camera &c : m_cams)
-        if (c.online && shows(c.channel) && !m_found.contains(c.channel))
+        if (c.online && shows(c.channel) && !m_found.contains({c.channel, day}))
             return false;
     return true;
+}
+
+bool EventsPage::loaded() const
+{
+    return std::all_of(m_days.begin(), m_days.end(), [this](const QDate &d) { return loaded(d); });
 }
 
 void EventsPage::setRecognises(const QHash<int, int> &able)
@@ -538,11 +598,12 @@ void EventsPage::fill()
     const int mask = kindMask();
     constexpr int known = Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Visitor | Detection::Special;
     QList<EventList::Item> items;
+    QList<EventList::Head> heads;
     bool special = false;
     int unrecognised = 0, filtered = 0, filteredKinds = 0; // left out by the buttons: plain motion, and all else
     std::optional<EventList::Item> asked = m_asked; // as it is known by now, since it may have gone on
     if (asked)
-        for (const Detection &d : m_found.value(asked->channel))
+        for (const Detection &d : m_found.value({asked->channel, asked->what.start.date()}).all)
             if (d.start == m_asked->what.start) {
                 asked->what = d;
                 if (d.end == m_asked->what.end)
@@ -550,34 +611,51 @@ void EventsPage::fill()
             }
     const auto isAsked = [&](const Detection &d, int channel) { return asked && channel == asked->channel && d.start == asked->what.start && d.end == asked->what.end; };
     const auto left = [&](const Detection &d) { return d.kinds & known ? !(d.kinds & mask & known) : !(mask & Detection::Motion); };
-    for (const Camera &c : std::as_const(m_cams)) {
-        if (!shows(c.channel))
-            continue;
-        for (const Detection &d : m_found.value(c.channel)) {
-            special |= (d.kinds & Detection::Special) != 0;
-            if (isAsked(d, c.channel))
-                continue; // comes below, whatever the buttons say
-            const bool motion = !(d.kinds & known);
-            if (left(d)) {
-                unrecognised += motion;
-                filtered += !motion;
-                filteredKinds |= motion ? 0 : d.kinds & known;
+    // One from tomorrow, by a recorder whose clock is ahead, is with the newest.
+    const QDate askedDay = asked && m_days.contains(asked->what.start.date()) ? asked->what.start.date() : m_days.first();
+    const auto count = [](qsizetype n) { return n == 1 ? tr("1 event") : tr("%1 events").arg(n); };
+    for (const QDate &day : std::as_const(m_days)) {
+        QList<EventList::Item> some;
+        const int before = filtered + unrecognised;
+        for (const Camera &c : std::as_const(m_cams)) {
+            if (!shows(c.channel))
                 continue;
+            for (const Detection &d : m_found.value({c.channel, day}).all) {
+                if (const QDate start = d.start.date(); start != day && m_days.contains(start))
+                    continue; // it went on past midnight, and is in both days
+                special |= (d.kinds & Detection::Special) != 0;
+                if (isAsked(d, c.channel))
+                    continue; // comes below, whatever the buttons say
+                const bool motion = !(d.kinds & known);
+                if (left(d)) {
+                    unrecognised += motion;
+                    filtered += !motion;
+                    filteredKinds |= motion ? 0 : d.kinds & known;
+                    continue;
+                }
+                some << EventList::Item{d, c.channel, c.name};
             }
-            items << EventList::Item{d, c.channel, c.name};
         }
+        if (asked && askedDay == day)
+            some << *asked;
+        std::stable_sort(some.begin(), some.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; }); // latest first
+        items += some;
+        const bool hidden = filtered + unrecognised > before;
+        heads << EventList::Head{DayChoice::name(day, m_today),
+                                 !loaded(day) ? (some.isEmpty() ? tr("Looking for events…") : tr("%1, still looking…").arg(count(some.size())))
+                                 : some.isEmpty() ? (hidden ? tr("None with these filters") : tr("No events")) : count(some.size()),
+                                 int(some.size())};
     }
-    if (asked)
-        items << *asked;
-    std::stable_sort(items.begin(), items.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; }); // latest first
     m_kinds.last()->setVisible(special); // few cameras know them
-    m_list->setItems(items);
-    const bool all = loaded();
+    const bool all = loaded(), several = m_days.size() > 1;
+    if (!several || (all && items.isEmpty())) // then one text says it for all
+        heads.clear();
+    m_list->setItems(items, heads);
     if (m_asked && m_inView && m_list->selected() == askedAt()) // others may have come in above it
         m_list->select(m_list->selected(), false);
-    if (all)
+    if (!m_asked || std::all_of(m_days.begin(), m_days.end(), [&](const QDate &d) { return d < m_asked->what.start.date() || loaded(d); }))
         m_inView = false;
-    QStringList text{items.size() == 1 ? tr("1 event") : tr("%1 events").arg(items.size())};
+    QStringList text{count(items.size())};
     if (!all)
         text = {items.isEmpty() ? tr("Looking for events…") : tr("%1, still looking…").arg(text.first())};
     if (filtered)
@@ -594,7 +672,7 @@ void EventsPage::fill()
     bool blind = !chosen().isEmpty();
     for (int ch : chosen())
         blind &= m_able.value(ch, 1) == 0;
-    m_list->setEmptyText(!all ? QString() : filtered ? (filtered == 1 ? tr("1 event is hidden by your filters. To see it, turn on: %1") : tr("%n events are hidden by your filters. To see them, turn on: %1", nullptr, filtered)).arg(off.join(QStringLiteral(", "))) : unrecognised && blind ? (chosen().size() == 1 ? tr("This camera detects motion but can't identify people, vehicles or animals. Turn on Motion to see these events.") : tr("These cameras detect motion but can't identify people, vehicles or animals. Turn on Motion to see these events.")) : unrecognised ? tr("The cameras detected motion but couldn't identify what moved. Turn on Motion to see these events.") : tr("No events found for this day."));
+    m_list->setEmptyText(!all ? QString() : filtered ? (filtered == 1 ? tr("1 event is hidden by your filters. To see it, turn on: %1") : tr("%n events are hidden by your filters. To see them, turn on: %1", nullptr, filtered)).arg(off.join(QStringLiteral(", "))) : unrecognised && blind ? (chosen().size() == 1 ? tr("This camera detects motion but can't identify people, vehicles or animals. Turn on Motion to see these events.") : tr("These cameras detect motion but can't identify people, vehicles or animals. Turn on Motion to see these events.")) : unrecognised ? tr("The cameras detected motion but couldn't identify what moved. Turn on Motion to see these events.") : several ? tr("No events found for these days.") : tr("No events found for this day."));
 }
 
 // Fetching
@@ -614,40 +692,47 @@ void EventsPage::next()
         m_soon->start();
         return;
     }
-    const qint64 clock = QDateTime::currentMSecsSinceEpoch();
-    const auto missing = [&](const Camera &c) { return c.online && !m_found.contains(c.channel); };
-    for (const bool mine : {true, false}) // those on screen before the others
+    const auto find = [this](const QDate &day, bool any) { // any: also for cameras that aren't chosen
         for (const Camera &c : std::as_const(m_cams))
-            if (missing(c) && (!mine || shows(c.channel))) {
-                findEvents(c);
-                return;
+            if (c.online && (any || shows(c.channel)) && !m_found.contains({c.channel, day})) {
+                findEvents(c, day);
+                return true;
             }
+        return false;
+    };
+    // The newest day comes first, then the pictures in view, since those are looked at, and then the other days.
+    if (find(m_days.first(), false) || (m_days.size() == 1 && find(m_days.first(), true)))
+        return;
     if (const auto w = m_list->wanted()) {
         getPictures(*w);
         return;
     }
-    if (m_day == QDate::currentDate())
+    for (const QDate &d : std::as_const(m_days))
+        if (find(d, false))
+            return;
+    const QDateTime clock = QDateTime::currentDateTime();
+    for (const QDate &d : std::as_const(m_days)) // today, or a day that was today when it was looked up
         for (const Camera &c : std::as_const(m_cams))
-            if (c.online && clock - m_foundAt.value(c.channel) > 110000) {
-                findEvents(c);
+            if (const auto f = m_found.constFind({c.channel, d}); c.online && f != m_found.constEnd() && !f->whole(d) && f->until.secsTo(clock) > 110) {
+                findEvents(c, d);
                 return;
             }
 }
 
-void EventsPage::findEvents(const Camera &cam)
+void EventsPage::findEvents(const Camera &cam, const QDate &day)
 {
     const auto job = m_job = std::make_shared<EventJob>();
+    m_jobDay = day;
     const QDateTime asked = QDateTime::currentDateTime();
-    runAsync(this, [job, ep = devices::of(cam.channel).ep, cam, day = m_day] {
+    runAsync(this, [job, ep = devices::of(cam.channel).ep, cam, day] {
         QList<Detection> found;
         job->run(ep, [&](bc::Session &s) { found = recordings::detections(s, cam, QDateTime(day, QTime(0, 0)), QDateTime(day, QTime(23, 59, 59))); });
         return found;
-    }, [=, this, day = m_day](const QList<Detection> &d) {
+    }, [=, this](const QList<Detection> &d) {
         if (job != m_job)
             return;
         m_job.reset();
-        m_found[cam.channel] = d;
-        m_foundAt[cam.channel] = QDateTime::currentMSecsSinceEpoch();
+        m_found[{cam.channel, day}] = {d, asked};
         m_store.learn(cam.channel, day, day.startOfDay(), asked, d);
         fill();
         next();
@@ -655,11 +740,9 @@ void EventsPage::findEvents(const Camera &cam)
         if (job != m_job)
             return;
         m_job.reset();
-        if (!m_found.contains(cam.channel)) {
-            m_found[cam.channel] = {}; // carry on with the others
+        if (!m_found.contains({cam.channel, day})) // carry on with the others
             emit message(tr("%1: %2").arg(cam.name, e));
-        }
-        m_foundAt[cam.channel] = QDateTime::currentMSecsSinceEpoch();
+        m_found[{cam.channel, day}].until = asked;
         fill();
         next();
     });
@@ -668,6 +751,7 @@ void EventsPage::findEvents(const Camera &cam)
 void EventsPage::getPictures(const EventList::Wanted &w)
 {
     const auto job = m_job = std::make_shared<EventJob>();
+    m_jobDay = w.item.what.start.date();
     const QString key = EventStore::key(w.item.channel, w.item.what), folder = m_store.folder();
     Camera cam;
     for (const Camera &c : std::as_const(m_cams))

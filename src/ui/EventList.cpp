@@ -27,17 +27,17 @@ EventList::EventList(EventStore *store, QWidget *parent) : QAbstractScrollArea(p
     viewport()->setMouseTracking(true);
     viewport()->setAutoFillBackground(false);
     verticalScrollBar()->setSingleStep(40);
-    m_tops = {0};
 }
 
-void EventList::setItems(const QList<Item> &items)
+void EventList::setItems(const QList<Item> &items, const QList<Head> &heads)
 {
     // Remember what is at the top of the view, unless that is the very beginning: then new ones may show.
     const int y = verticalScrollBar()->value();
-    const int first = y > 0 && !m_items.isEmpty() ? rowAt(y) : -1;
+    const int first = y > 0 && !m_items.isEmpty() ? rowAt(top()) : -1;
     const QString anchor = m_keys.value(first);
     const int into = first >= 0 ? y - m_tops[first] : 0;
     m_items = items;
+    m_heads = heads;
     m_keys.clear();
     for (const Item &i : items)
         m_keys << EventStore::key(i.channel, i.what);
@@ -57,7 +57,7 @@ void EventList::setItems(const QList<Item> &items)
             m_open << now(k);
         }
     m_hover = {};
-    setVerticalScrollBarPolicy(items.isEmpty() ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAlwaysOn);
+    setVerticalScrollBarPolicy(items.isEmpty() && heads.isEmpty() ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAlwaysOn);
     measure();
     if (const auto at = m_keys.indexOf(anchor); first >= 0 && at >= 0)
         verticalScrollBar()->setValue(m_tops[at] + into);
@@ -86,9 +86,9 @@ void EventList::setOpen(int index, bool on)
     on ? void(m_open.insert(m_keys[index])) : void(m_open.remove(m_keys[index]));
     measure();
     if (on) { // as much of it in view as fits
-        const int below = m_tops[index + 1] - verticalScrollBar()->value() - viewport()->height();
+        const int below = m_tops[index] + m_high[index] + kGap - verticalScrollBar()->value() - viewport()->height();
         if (below > 0)
-            verticalScrollBar()->setValue(qMin(m_tops[index], verticalScrollBar()->value() + below));
+            verticalScrollBar()->setValue(qMin(m_tops[index] - over(), verticalScrollBar()->value() + below));
     }
     viewport()->update();
     emit viewChanged();
@@ -102,8 +102,8 @@ void EventList::select(int index, bool play)
         m_playing.reset();
     m_selected = m_keys[index];
     const int y = verticalScrollBar()->value(), closed = m_tops[index] + mainSize().height() + 2 * kPad;
-    if (m_tops[index] < y)
-        verticalScrollBar()->setValue(m_tops[index]);
+    if (m_tops[index] < top())
+        verticalScrollBar()->setValue(m_tops[index] - over());
     else if (closed > y + viewport()->height())
         verticalScrollBar()->setValue(closed - viewport()->height());
     viewport()->update();
@@ -160,18 +160,29 @@ int EventList::secondCount(int index) const
 void EventList::measure()
 {
     m_tops.clear();
+    m_high.clear();
+    m_headTops.clear();
     int y = 0;
     const int closed = mainSize().height() + 2 * kPad, line = secondSize().height() + kGap, c = columns();
-    for (int i = 0; i < m_items.size(); ++i) {
-        m_tops << y;
-        y += closed + kGap;
-        if (isOpen(i))
-            y += (secondCount(i) + c - 1) / c * line;
+    const auto rows = [&](qsizetype until) {
+        while (m_tops.size() < until) {
+            const int i = int(m_tops.size());
+            m_tops << y;
+            m_high << closed + (isOpen(i) ? (secondCount(i) + c - 1) / c * line : 0);
+            y += m_high.last() + kGap;
+        }
+    };
+    for (const Head &h : std::as_const(m_heads)) {
+        m_headTops << y;
+        y += kHead;
+        rows(qMin(m_tops.size() + h.rows, m_items.size()));
     }
-    m_tops << y;
-    verticalScrollBar()->setPageStep(viewport()->height());
-    verticalScrollBar()->setRange(0, qMax(0, y - kGap - viewport()->height()));
+    rows(m_items.size());
+    verticalScrollBar()->setPageStep(viewport()->height() - over());
+    verticalScrollBar()->setRange(0, qMax(0, y - (m_heads.isEmpty() || m_heads.last().rows ? kGap : 0) - viewport()->height()));
 }
+
+int EventList::top() const { return verticalScrollBar()->value() + over(); }
 
 int EventList::rowAt(int y) const
 {
@@ -179,9 +190,14 @@ int EventList::rowAt(int y) const
     return qBound(0, int(it - m_tops.begin()) - 1, qMax(0, int(m_items.size()) - 1));
 }
 
-QRect EventList::rowRect(int i) const
+QRect EventList::rowRect(int i) const { return {0, m_tops[i] - verticalScrollBar()->value(), viewport()->width(), m_high[i]}; }
+
+QRect EventList::headRect(int i) const
 {
-    return {0, m_tops[i] - verticalScrollBar()->value(), viewport()->width(), m_tops[i + 1] - m_tops[i] - kGap};
+    const int own = m_headTops[i] - verticalScrollBar()->value();
+    // It stays at the top until the next one pushes it out.
+    const int most = i + 1 < m_headTops.size() ? m_headTops[i + 1] - verticalScrollBar()->value() - kHead : 0;
+    return {0, own < 0 ? qMin(0, qMax(own, most)) : own, viewport()->width(), kHead};
 }
 
 QRect EventList::arrowRect(int i) const
@@ -205,7 +221,7 @@ QRect EventList::secondRect(int i, int which) const
 
 EventList::Spot EventList::spotAt(const QPoint &p) const
 {
-    if (m_items.isEmpty())
+    if (m_items.isEmpty() || p.y() < over())
         return {};
     const int i = rowAt(p.y() + verticalScrollBar()->value());
     if (!rowRect(i).contains(p))
@@ -239,8 +255,11 @@ std::optional<EventList::Wanted> EventList::wanted() const
 {
     if (m_items.isEmpty() || viewport()->height() <= 0)
         return {};
-    const int top = verticalScrollBar()->value();
-    const int first = rowAt(top), last = rowAt(top + viewport()->height());
+    const int bottom = verticalScrollBar()->value() + viewport()->height();
+    int first = rowAt(top());
+    const int last = rowAt(bottom);
+    if (first < last && m_tops[first] + m_high[first] <= top()) // only a heading is left of its day
+        ++first;
     // Someone opened a row to see it, so that comes before the rest.
     for (int i = first; i <= last; ++i)
         if (const auto &e = m_store->entry(m_keys[i]); isOpen(i) && !e.all && !e.failed)
@@ -361,14 +380,36 @@ void EventList::paintEvent(QPaintEvent *)
 {
     QPainter p(viewport());
     p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    if (m_items.isEmpty()) {
+    if (m_items.isEmpty() && m_heads.isEmpty()) {
         p.setPen(theme::now().muted);
         p.drawText(viewport()->rect().adjusted(30, 30, -30, -30), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, m_empty);
         return;
     }
-    const int top = verticalScrollBar()->value();
-    for (int i = rowAt(top), last = rowAt(top + viewport()->height()); i <= last; ++i)
+    const int y = verticalScrollBar()->value();
+    for (int i = rowAt(y), last = rowAt(y + viewport()->height()); i <= last && i < m_items.size(); ++i)
         paintRow(p, i);
+    paintHeads(p);
+}
+
+void EventList::paintHeads(QPainter &p) const
+{
+    const auto &c = theme::now();
+    QFont bold = font();
+    bold.setWeight(QFont::DemiBold);
+    for (int i = 0; i < m_heads.size(); ++i) {
+        const QRect r = headRect(i);
+        if (r.bottom() < 0 || r.y() > viewport()->height())
+            continue;
+        p.fillRect(r, c.window); // rows go by below it
+        const QRect line = r.adjusted(2, 0, -kPad, -4);
+        p.setFont(bold);
+        p.setPen(c.text);
+        QRect used;
+        p.drawText(line, Qt::AlignVCenter | Qt::AlignLeft, m_heads[i].text, &used);
+        p.setFont(font());
+        p.setPen(c.muted);
+        p.drawText(line.adjusted(used.width() + 10, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, m_heads[i].about);
+    }
 }
 
 // Mouse and keyboard
@@ -376,10 +417,10 @@ void EventList::paintEvent(QPaintEvent *)
 void EventList::resizeEvent(QResizeEvent *e)
 {
     QAbstractScrollArea::resizeEvent(e);
-    const int first = rowAt(verticalScrollBar()->value());
+    const int first = rowAt(top());
     measure();
     if (e->oldSize().width() != e->size().width() && verticalScrollBar()->value() > 0 && !m_items.isEmpty())
-        verticalScrollBar()->setValue(m_tops[first]);
+        verticalScrollBar()->setValue(m_tops[first] - over());
     emit viewChanged();
 }
 

@@ -28,6 +28,7 @@
 #include <QUrlQuery>
 #include <cstdio>
 #include <functional>
+#include <utility>
 #include <unistd.h>
 
 static void say(const QString &s)
@@ -1041,6 +1042,7 @@ int main(int argc, char **argv)
     args.addOption({QStringLiteral("battery"), QStringLiteral("This camera, counted from 1, says it runs on a battery."), QStringLiteral("number")});
     args.addOption({QStringLiteral("clock"), QStringLiteral("The time that live pictures say it is at the start."), QStringLiteral("time")});
     args.addOption({QStringLiteral("ahead"), QStringLiteral("Its clock is this much ahead of the computer's."), QStringLiteral("seconds")});
+    args.addOption({QStringLiteral("days"), QStringLiteral("The same recordings on this many days in a row."), QStringLiteral("number"), QStringLiteral("1")});
     args.addOption({QStringLiteral("linger"), QStringLiteral("People stay this much longer at the end of a scene."), QStringLiteral("seconds")});
     args.addOption({QStringLiteral("old"), QStringLiteral("Offer only outdated encryption, as firmware from years ago does.")});
     args.addOption({QStringLiteral("web-off"), QStringLiteral("Start with web access and RTSP off, as new cameras do.")});
@@ -1053,6 +1055,16 @@ int main(int argc, char **argv)
         const bool single = args.isSet(QStringLiteral("single"));
         if (single)
             footage.cams = {footage.cams.value(args.value(QStringLiteral("single")).toInt())};
+        for (Cam &c : footage.cams) {
+            const auto recordings = std::exchange(c.recordings, {});
+            const auto found = std::exchange(c.found, {});
+            for (int back = args.value(QStringLiteral("days")).toInt() - 1; back >= 0; --back) {
+                for (const Recorded &r : recordings)
+                    c.recordings << Recorded{r.start.addDays(-back), r.time, r.take};
+                for (const Found &f : found)
+                    c.found << Found{f.start.addDays(-back), f.end.addDays(-back), f.types};
+            }
+        }
         QFile answers(args.value(QStringLiteral("answers")));
         if (!answers.open(QIODevice::ReadOnly))
             throw std::runtime_error("Could not read " + answers.fileName().toStdString());
