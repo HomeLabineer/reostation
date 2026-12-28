@@ -36,6 +36,12 @@ What to try when something doesn't work.
 - **No alerts?** While you're using ReoStation, alerts appear inside its window, and not for cameras you're already watching. Otherwise, check that ReoStation is running, that alerts are on, that it isn't quiet hours, and that your desktop allows notifications.
 - **No tray icon on GNOME?** Install the AppIndicator extension.
 
+## Updates
+
+- **How do I get a new version?** It comes with your system's other updates, on Ubuntu, Debian and with the Flatpak. Restart ReoStation afterwards. The About page shows which version you have.
+- **Nothing comes?** Click **Check for updates** on the About page. If there's a new version, it shows how to get it. Did you install ReoStation before version 0.44? Then install the latest one by hand once.
+- **After an upgrade to a new Ubuntu version,** ReoStation's updates are off. Open `/etc/apt/sources.list.d/reostation.sources` as an administrator and change `Enabled: no` to `yes`.
+
 ## Still stuck?
 
 1. Open the About page with the button at the bottom of the sidebar.

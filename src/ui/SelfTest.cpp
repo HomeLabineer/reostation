@@ -1580,7 +1580,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     Settings::readOnly = true;
                     QFile::setPermissions(folder, was);
                     check("unsaved settings are told", waitFor([&] { return w->toastText().startsWith(QStringLiteral("Couldn't save your settings")); }, 2000));
-                    check("and logged, once", logbook::last(20).filter(QStringLiteral("settings: couldn't be saved")).size() == 1 && !logbook::last(20).join(u' ').contains(QStringLiteral("(2 times)")));
+                    check("and logged, once", [] { const auto said = logbook::last(20).filter(QStringLiteral("settings: couldn't be saved")); return said.size() == 1 && !said.first().contains(QStringLiteral("times")); }());
                 }
             }
             check("nobody is asked unasked", asked == 0 && !daily->isChecked());
