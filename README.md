@@ -69,7 +69,20 @@ ReoStation runs on Wayland and X11. When it starts, enter your recorder's addres
 | **Desktop** | <ul><li>Fedora 45 with KDE Plasma 6.8, on Wayland</li><li>Ubuntu 26.04 with its GNOME desktop, on Wayland</li></ul> |  |
 | **Graphics** | <ul><li>Intel Arc integrated graphics (Meteor Lake) with Mesa 26.3 and Intel's media driver</li><li>Intel N150 with Mesa 26.0, with and without Intel's media driver</li></ul> |  |
 
-Battery cameras need a recorder or a hub. Not tried at all yet: the Home Hub, and AMD and NVIDIA graphics. If you have one, or anything from the right-hand column, we'd love to [hear how it goes](../../issues/new?template=it_works.yml). It takes a minute.
+Not tried at all yet: the Home Hub, and AMD and NVIDIA graphics. If you have one, or anything from the right-hand column, we'd love to [hear how it goes](../../issues/new?template=it_works.yml). It takes a minute.
+
+### Battery cameras
+
+ReoStation can only show a battery camera through a recorder or hub that accepts it. Not every recorder does, so check Reolink's compatibility list first.
+
+We tried an older Argus Pro, and it didn't work:
+
+- **Through a recorder:** our RLN36 refused it with "The device does not support connection to NVR."
+- **Directly:** the camera sleeps to save power. Even awake, it had none of the network ports open that ReoStation uses to reach other cameras. It did work in Reolink's own phone app.
+
+We left it there. For one older camera, the juice wasn't worth the squeeze.
+
+Newer battery cameras may do better. If you have one on a recorder or a Home Hub, please [tell us how it goes](../../issues/new?template=it_works.yml).
 
 ## Privacy
 
