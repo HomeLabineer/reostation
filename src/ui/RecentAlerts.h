@@ -3,9 +3,9 @@
 // The latest alerts beside live video, with the best picture of each. Everything it finds and every picture it makes
 // goes into the store of the events page, and the other way round, so nothing is asked for twice.
 #pragma once
+#include "AlertList.h"
 #include "Alerts.h"
 #include "Groups.h"
-#include "EventList.h"
 #include "EventStore.h"
 #include <QDate>
 #include <QElapsedTimer>
@@ -15,7 +15,6 @@
 #include <memory>
 #include <optional>
 
-class AlertList;
 class CameraPick;
 class EventJob;
 class QHBoxLayout;
@@ -33,6 +32,7 @@ constexpr int Days = 7;  // to look back, today included
 // and are always there, unless every button is off.
 bool shown(int kinds, int buttons);
 QString when(const QDateTime &at, const QDateTime &now); // "2 min ago", or else the time
+QString during(const QDateTime &from, const QDateTime &to, const QDateTime &now); // the same for a visit
 // The latest first, of these cameras, as far as the store knows.
 QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams, int buttons, const QDateTime &now, int most = Most);
 // Whether to ask for a day again: never asked, or it may have grown since.
@@ -106,7 +106,8 @@ private:
     QSet<int> m_screen, m_chosen;
     bool m_onScreen = true;
     QList<CameraGroup> m_groups;
-    QList<EventList::Item> m_items;
+    QList<EventList::Item> m_items; // with those inside the open ones
+    QSet<QString> m_open;           // visits, by AlertList::id()
     int m_buttons = recent::Usual;
     bool m_active = false;
     std::shared_ptr<EventJob> m_job;

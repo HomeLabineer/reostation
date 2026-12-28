@@ -825,6 +825,139 @@ private slots:
         QCOMPARE(names({porch, drive}, all, 2), QStringList({"Porch 00:09:00", "Drive 00:08:30"}));
         QVERIFY(names({porch, drive}, 0).isEmpty() && names({}, all).isEmpty());
     }
+    void aVisitIsOneAlert()
+    {
+        using D = Detection;
+        const QDateTime now(day, QTime(0, 40));
+        EventStore store;
+        Camera yard, porch;
+        yard.name = "Yard";
+        porch.channel = 1;
+        porch.name = "Porch";
+        const auto at = [&](int minute, int seconds, int kinds) { const auto t = day.startOfDay().addSecs(60 * minute); return D{t, t.addSecs(seconds), kinds}; };
+        // In and out around midnight, a break of more than five minutes, and someone who comes by meanwhile.
+        store.learn(0, day.addDays(-1), day.addDays(-1).startOfDay(), now, {at(-9, 30, D::Animal), at(-5, 30, D::Animal | D::Motion), at(-1, 90, D::Animal)});
+        store.learn(0, day, day.startOfDay(), now, {at(-1, 90, D::Animal), at(4, 20, D::Animal), at(5, 20, D::Person), at(6, 20, D::Animal | D::Person), at(7, 20, D::Animal), at(8, 20, D::Vehicle), at(9, 20, D::Vehicle),
+                                                    at(20, 20, D::Animal), at(25, 20, D::Animal), at(30, 20, D::Person), at(32, 20, D::Person | D::Motion), at(33, 20, D::Visitor | D::Person), at(38, 20, D::Person)});
+        store.learn(1, day, day.startOfDay(), now, {at(6, 20, D::Animal)});
+        const auto rows = [&](int buttons, int most = recent::Most) {
+            QStringList out;
+            for (const auto &i : recent::latest(store, {yard, porch}, buttons, now, most))
+                out << QStringLiteral("%1 %2 %3 %4").arg(i.camera, Timeline::names(i.what.kinds).section(u',', 0, 0), recent::during(i.what.start, i.last, now)).arg(qMax(1, int(i.each.size())));
+            return out;
+        };
+        QCOMPARE(rows(recent::Usual), QStringList({"Yard Person 00:38 1", "Yard Doorbell 00:33 1", "Yard Person 00:30–00:32 2", "Yard Animal 00:20–00:25 2", "Yard Vehicle 00:08–00:09 2", "Porch Animal 00:06 1", "Yard Person 00:05–00:06 2", "Yard Animal Yesterday 23:51–00:07 5"}));
+        QCOMPARE(rows(D::Person).size(), 4);
+        QCOMPARE(rows(recent::Usual, 2).size(), 2);
+        // One that has just begun, and one that goes on: the same row with the same picture.
+        AlertList list(&store);
+        list.resize(220, 500);
+        QList<EventList::Item> items = EventList::visits({{at(38, 20, D::Animal), 0, "Yard"}});
+        list.setItems(items, now);
+        QCOMPARE(list.item(0)->text(), QString("2 min ago"));
+        QImage red(480, 270, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        store.add(EventStore::key(0, items[0].what), EventStore::Role::Best, 5, red);
+        const QListWidgetItem *row = list.item(0);
+        items = EventList::visits({{at(39, 20, D::Animal), 0, "Yard"}, {at(38, 20, D::Animal), 0, "Yard"}});
+        list.setItems(items, now);
+        QVERIFY(list.count() == 1 && list.item(0) == row && !list.picture(0).isNull());
+        QCOMPARE(row->data(Qt::AccessibleTextRole).toString(), QString("Animal, Yard, 00:38–00:39, 2 sightings, closed"));
+        QVERIFY(row->toolTip().contains("00:38:00–00:39:20") && row->toolTip().contains("2 sightings"));
+    }
+    void aVisitIsOneEvent()
+    {
+        using D = Detection;
+        const auto at = [&](int minute, int kinds) { const auto t = day.startOfDay().addSecs(60 * minute); return EventList::Item{{t, t.addSecs(20), kinds}, 0, QStringLiteral("Yard")}; };
+        EventStore store;
+        EventList list(&store);
+        list.resize(800, 700);
+        list.show();
+        const auto rows = [&] { QStringList out; for (const auto &i : list.items()) out << i.what.start.toString("HH:mm") + (i.inside ? "*" : i.each.isEmpty() ? "" : i.open ? "-" : "+"); return out; };
+        const QList<EventList::Item> today = EventList::visits({at(700, D::Animal), at(609, D::Animal), at(606, D::Animal), at(604, D::Person), at(603, D::Animal), at(600, D::Animal)});
+        const QList<EventList::Item> before = EventList::visits({at(500, D::Person), at(499, D::Person)});
+        const QList<EventList::Head> heads{{"Today", "6 events", 3}, {"Yesterday", "2 events", 1}};
+        list.setItems(today + before, heads);
+        QCOMPARE(rows(), QStringList({"11:40", "10:04", "10:00+", "08:19+"}));
+        // The pictures of a visit are those of the first, a middle and the last one, and each is played from its own start.
+        QSignalSpy picked(&list, &EventList::picked);
+        const auto click = [&](const QRect &r) { QTest::mouseClick(list.viewport(), Qt::LeftButton, {}, r.center()); };
+        click(list.pictureRect(2, 1));
+        QCOMPARE(picked.takeFirst(), QVariantList({2, 6 * 600}));
+        click(list.pictureRect(2, 2));
+        QCOMPARE(picked.takeFirst(), QVariantList({2, 9 * 600}));
+        QCOMPARE(list.selected(), 2);
+        click(list.pictureRect(3, 2)); // there were only two
+        QVERIFY(picked.isEmpty() && list.isOpen(3));
+        QCOMPARE(rows(), QStringList({"11:40", "10:04", "10:00+", "08:19-", "08:20*", "08:19*"}));
+        list.setOpen(2, true);
+        QCOMPARE(rows(), QStringList({"11:40", "10:04", "10:00-", "10:09*", "10:06*", "10:03*", "10:00*", "08:19-", "08:20*", "08:19*"}));
+        QCOMPARE(list.heads()[0].rows, 7);
+        QCOMPARE(list.heads()[1].rows, 3);
+        QCOMPARE(list.selected(), 2);
+        // Those inside are rows like any other.
+        list.verticalScrollBar()->setValue(0);
+        list.setOpen(3, true);
+        QVERIFY(list.isOpen(3) && list.secondRect(3, 0).x() > list.arrowRect(2).x() + 20 && list.secondRect(3, list.secondCount(3) - 1).right() < list.viewport()->width());
+        list.setOpen(3, false);
+        list.select(4, false);
+        QTest::keyClick(&list, Qt::Key_Return);
+        QCOMPARE(picked.takeFirst(), QVariantList({4, 0}));
+        // Left goes to the visit, and then closes it.
+        QTest::keyClick(&list, Qt::Key_Left);
+        QCOMPARE(list.selected(), 2);
+        QTest::keyClick(&list, Qt::Key_Left);
+        QCOMPARE(rows(), QStringList({"11:40", "10:04", "10:00+", "08:19-", "08:20*", "08:19*"}));
+        // Closed around the selected one, and opened for one that is asked for.
+        list.reveal(0, at(603, 0).what.start);
+        list.select(5, false);
+        QCOMPARE(list.items()[5].what.start, at(603, 0).what.start);
+        list.setOpen(2, false);
+        QCOMPARE(list.selected(), 2);
+        // One that was seen once comes back: the row stays the selected one.
+        list.select(0, false);
+        list.setItems(EventList::visits({at(703, D::Animal), at(700, D::Animal), at(604, D::Person)}));
+        QCOMPARE(rows(), QStringList({"11:40+", "10:04"}));
+        QCOMPARE(list.selected(), 0);
+    }
+    void aVisitOpens()
+    {
+        using D = Detection;
+        const QDateTime now(day, QTime(12, 0));
+        const auto at = [&](int minute) { const auto t = day.startOfDay().addSecs(60 * minute); return D{t, t.addSecs(20), D::Animal}; };
+        EventStore store;
+        Camera yard;
+        yard.name = "Yard";
+        yard.online = false; // so it isn't asked
+        store.learn(0, day, day.startOfDay(), now, {at(600), at(603), at(606), at(700)});
+        RecentAlerts side(&store);
+        RecentAlerts::clock = [&] { return now; };
+        side.setCameras({yard});
+        side.choose(false, {});
+        side.setActive(true);
+        QSignalSpy picked(&side, &RecentAlerts::picked);
+        AlertList *list = side.list();
+        const auto texts = [&] { QStringList out; for (int i = 0; i < list->count(); ++i) out << list->item(i)->text(); return out; };
+        const QStringList closed{"20 min ago", "10:00–10:06"}, open{"20 min ago", "10:00–10:06", "10:06:00", "10:03:00", "10:00:00"};
+        QCOMPARE(texts(), closed);
+        list->setCurrentRow(1);
+        QTest::keyClick(list, Qt::Key_Return);
+        QCOMPARE(texts(), open);
+        QVERIFY(picked.isEmpty() && list->currentRow() == 1);
+        // It stays open while it goes on, and each one can be played.
+        store.learn(0, day, day.startOfDay(), now, {at(600), at(603), at(606), at(610), at(700)});
+        side.setButtons(recent::Usual);
+        QCOMPARE(texts(), QStringList({"20 min ago", "10:00–10:10", "10:10:00", "10:06:00", "10:03:00", "10:00:00"}));
+        QVERIFY(list->currentRow() == 1);
+        list->setCurrentRow(4);
+        QTest::keyClick(list, Qt::Key_Return);
+        QCOMPARE(picked.size(), 1);
+        QCOMPARE(picked[0][0].value<EventList::Item>().what.start, at(603).start);
+        list->setCurrentRow(1);
+        QTest::keyClick(list, Qt::Key_Return);
+        QCOMPARE(list->count(), 2);
+        RecentAlerts::clock = {};
+    }
     void alertListKeepsItsPlace()
     {
         EventStore store;

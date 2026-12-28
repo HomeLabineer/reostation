@@ -12,7 +12,7 @@
 #include <QScrollBar>
 #include <QStyledItemDelegate>
 
-static constexpr int kGap = 6, kBar = 10, kStrip = 24;
+static constexpr int kGap = 6, kBar = 10, kStrip = 24, kInside = 16;
 
 static QString symbol(int kind)
 {
@@ -35,10 +35,12 @@ public:
     void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &index) const override
     {
         const auto &c = theme::of(m_list);
-        const EventList::Item &item = m_list->at(index.row());
+        const AlertList::Item &item = m_list->at(index.row());
         const int kind = Timeline::mainKind(item.what.kinds);
-        const QRect r(o.rect.topLeft(), QSize(m_list->width() - kBar, o.rect.height() - kGap));
+        const QRect whole(o.rect.topLeft(), QSize(m_list->width() - kBar, o.rect.height() - kGap)), r = whole.adjusted(item.inside ? kInside : 0, 0, 0, 0);
         p->save();
+        if (item.inside) // a line along all of them, up to the row they belong to
+            p->fillRect(QRect(whole.x() + 5, whole.y() - kGap, 3, o.rect.height()), Timeline::colour(kind));
         p->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
         QPainterPath shape;
         shape.addRoundedRect(r, 8, 8);
@@ -74,6 +76,21 @@ public:
         p->setFont(f);
         p->setPen(Qt::white);
         p->drawText(text, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(item.camera, Qt::ElideRight, text.width() - wide - 8));
+        if (!item.each.isEmpty()) {
+            const QString many = QString::number(item.each.size());
+            const int digits = QFontMetrics(f).horizontalAdvance(many);
+            const QRect chip(r.right() - 5 - digits - 30, r.y() + 6, digits + 30, 22);
+            p->setPen(Qt::NoPen);
+            p->setBrush(QColor(0, 0, 0, 165));
+            p->drawRoundedRect(chip, 11, 11);
+            p->setPen(Qt::white);
+            p->drawText(chip.adjusted(9, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, many);
+            const QPointF tip(chip.right() - 11, chip.center().y() + (item.open ? -1.5 : 2.5)); // of the arrow
+            const double up = item.open ? 4 : -4;
+            p->setPen(QPen(Qt::white, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p->setBrush(Qt::NoBrush);
+            p->drawPolyline(QPolygonF({tip + QPointF(-4, up), tip, tip + QPointF(4, up)}));
+        }
         p->setClipping(false);
         const bool focus = (o.state & QStyle::State_HasFocus) && m_list->hasFocus(), hover = o.state & QStyle::State_MouseOver;
         const double line = focus || hover ? 2 : 1; // always one, or a night picture has no edge on a dark page
@@ -123,9 +140,13 @@ QPixmap AlertList::picture(int row) const
     return {};
 }
 
-void AlertList::setItems(const QList<EventList::Item> &items, const QDateTime &now)
+QString AlertList::id(const Item &i)
 {
-    const auto id = [](const EventList::Item &i) { return QStringLiteral("%1 %2").arg(i.channel).arg(i.what.start.toMSecsSinceEpoch()); };
+    return QStringLiteral("%1 %2%3").arg(i.channel).arg(i.what.start.toMSecsSinceEpoch()).arg(i.inside ? QStringLiteral(" inside") : QString());
+}
+
+void AlertList::setItems(const QList<Item> &items, const QDateTime &now)
+{
     QHash<QString, QString> had;
     for (int i = 0; i < m_items.size(); ++i) {
         const QString key = EventStore::key(m_items[i].channel, m_items[i].what);
@@ -157,9 +178,12 @@ void AlertList::setItems(const QList<EventList::Item> &items, const QDateTime &n
         m_items[i] = items[i];
         QListWidgetItem *w = item(i);
         const Detection &d = items[i].what;
-        const QString when = recent::when(d.start, now), what = Timeline::names(d.kinds);
-        const std::pair<int, QString> texts[] = {{Qt::DisplayRole, when}, {Qt::AccessibleTextRole, QStringLiteral("%1, %2, %3").arg(what, items[i].camera, when)},
-                                                 {Qt::ToolTipRole, theme::tip(QStringLiteral("%1  ·  %2  ·  %3").arg(items[i].camera, what, d.start.toString(QStringLiteral("ddd d MMM, HH:mm:ss"))))}};
+        const bool several = !items[i].each.isEmpty();
+        const QString when = several ? recent::during(d.start, items[i].last, now) : items[i].inside ? d.start.toString(QStringLiteral("HH:mm:ss")) : recent::when(d.start, now), what = Timeline::names(d.kinds);
+        const QString exact = d.start.toString(QStringLiteral("ddd d MMM, HH:mm:ss")) + (several ? u'–' + items[i].last.toString(QStringLiteral("HH:mm:ss")) : QString());
+        const QString many = several ? tr("%1 sightings").arg(items[i].each.size()) : QString(), hint = items[i].open ? tr("Click to hide them") : tr("Click to see each one");
+        const std::pair<int, QString> texts[] = {{Qt::DisplayRole, when}, {Qt::AccessibleTextRole, QStringLiteral("%1, %2, %3").arg(what, items[i].camera, when) + (several ? QStringLiteral(", ") + many + QStringLiteral(", ") + (items[i].open ? tr("open") : tr("closed")) : many)},
+                                                 {Qt::ToolTipRole, theme::tip(QStringLiteral("%1  ·  %2  ·  %3").arg(items[i].camera, what, exact) + (several ? QStringLiteral("  ·  %1\n%2").arg(many, hint) : many))}};
         for (const auto &[role, t] : texts)
             if (w->data(role).toString() != t)
                 w->setData(role, t);

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Detections as rows with three pictures each; a row opens up to show one for every few seconds.
+// Detections as rows with three pictures each; a row opens up to show one for every few seconds. Several that are one
+// visit share a row, which opens up to show each of them as a row of its own.
 // Painted rather than made of widgets, since there can be thousands in a day.
 #pragma once
 #include "Recordings.h"
@@ -17,7 +18,18 @@ public:
         Detection what;
         int channel = 0;
         QString camera;
+        // Of a visit, `what` is the first sighting.
+        QDateTime last = {};        // when the last one ended
+        QList<Detection> each = {}; // all of a visit, the first one first; empty if it was seen only once
+        bool open = false;          // each of them follows as a row of its own, which is
+        bool inside = false;
     };
+    static constexpr int Pause = 300; // seconds without anything of a kind, before the next time is a visit of its own
+    // Dogs in the yard, or someone who mows it, are seen again and again and would leave no room for anything else: what a
+    // camera sees of the same kind without a longer break is one row. So whoever comes while the dogs are out still has a
+    // row of their own. The doorbell, packages, lines and zones aren't put together. Takes the latest first and returns them so.
+    static QList<Item> visits(const QList<Item> &all);
+    static QList<Item> inside(const Item &visit); // its rows, the latest first
     struct Wanted {
         Item item;
         bool seconds = false; // or else the three of the closed row
@@ -28,15 +40,16 @@ public:
         bool operator==(const Head &) const = default;
     };
     explicit EventList(EventStore *store, QWidget *parent = nullptr);
-    // What is open, selected and in view stays so.
+    // As they are or as visits(), and heads count them like that. What is open, selected and in view stays so.
     void setItems(const QList<Item> &items, const QList<Head> &heads = {});
     const QList<Head> &heads() const { return m_heads; }
-    const QList<Item> &items() const { return m_items; }
+    const QList<Item> &items() const { return m_items; } // the rows: with those inside the open visits
     void setEmptyText(const QString &t);
     QString emptyText() const { return m_empty; }
     void setStep(int seconds); // between the pictures of an open row
     void setOpen(int index, bool on);
     bool isOpen(int index) const { return m_open.contains(m_keys.value(index)); }
+    void reveal(int channel, const QDateTime &start); // opens the visit it is in
     int selected() const { return int(m_keys.indexOf(m_selected)); }
     void select(int index, bool play);
     // Which moment is playing, in tenths of a second from the start of the selected one.
@@ -51,7 +64,7 @@ public:
     QRect headRect(int which) const;
 
 signals:
-    void picked(int index, int offset); // play it from there
+    void picked(int index, int offset); // play it from there; of a visit, from the start of the first sighting
     void viewChanged();
 
 protected:
@@ -72,6 +85,11 @@ private:
         int which = 0;
         bool operator==(const Spot &) const = default;
     };
+    void build();
+    bool isVisit(int index) const { return !m_items[index].each.isEmpty(); }
+    int inset(int index) const { return index >= 0 && m_items[index].inside ? 22 : 0; }
+    QList<Item> shots(const Item &visit) const; // the sightings whose pictures stand for all: first, middle and last
+    int rowOf(const QString &key) const; // or of the closed visit it is in; -1 if it is gone
     Spot spotAt(const QPoint &p) const;
     std::optional<int> offsetAt(const Spot &s) const;
     QList<int> shown(int index) const; // the offsets of an open row's pictures, as far as known
@@ -79,8 +97,8 @@ private:
     int rowAt(int y) const; // y in the contents
     QRect rowRect(int index) const;
     QSize mainSize() const;
-    int columns() const;
-    QSize secondSize() const;
+    int columns(int index) const;
+    QSize secondSize(int index) const;
     int over() const { return m_heads.isEmpty() ? 0 : kHead; } // what the heading at the top covers
     int top() const; // of what is in view below it, in the contents
     void paintRow(QPainter &p, int index) const;
@@ -88,7 +106,8 @@ private:
     void paintPicture(QPainter &p, const QRect &r, const QPixmap &pic, const QString &label, bool lit, bool playing) const;
 
     EventStore *m_store;
-    QList<Item> m_items;
+    QList<Item> m_given, m_items;
+    QList<Head> m_givenHeads;
     QStringList m_keys;
     QList<int> m_tops, m_high; // of the rows, in the contents
     QList<Head> m_heads;

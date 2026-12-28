@@ -29,18 +29,102 @@ EventList::EventList(EventStore *store, QWidget *parent) : QAbstractScrollArea(p
     verticalScrollBar()->setSingleStep(40);
 }
 
+QList<EventList::Item> EventList::visits(const QList<Item> &all)
+{
+    QList<Item> out;
+    QHash<std::pair<int, int>, qsizetype> visit; // the last one of each camera and kind
+    for (auto i = all.crbegin(); i != all.crend(); ++i) {
+        const int kind = Timeline::mainKind(i->what.kinds);
+        if (!(i->what.kinds & (Detection::Visitor | Detection::Special))) {
+            if (const auto v = visit.constFind({i->channel, kind}); v != visit.constEnd() && out[*v].last.secsTo(i->what.start) <= Pause) {
+                Item &one = out[*v];
+                if (one.each.isEmpty())
+                    one.each << one.what;
+                one.each << i->what;
+                one.last = qMax(one.last, i->what.end);
+                continue;
+            }
+            visit[{i->channel, kind}] = out.size();
+        }
+        out << *i;
+        out.last().last = i->what.end;
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+
+QList<EventList::Item> EventList::inside(const Item &visit)
+{
+    QList<Item> out;
+    for (auto d = visit.each.crbegin(); d != visit.each.crend(); ++d)
+        out << Item{*d, visit.channel, visit.camera, d->end, {}, false, true};
+    return out;
+}
+
+QList<EventList::Item> EventList::shots(const Item &visit) const
+{
+    const auto &e = visit.each;
+    QList<Item> out;
+    for (qsizetype at : e.size() > 2 ? QList<qsizetype>{0, e.size() / 2, e.size() - 1} : QList<qsizetype>{0, 1})
+        out << Item{e[at], visit.channel, visit.camera};
+    return out;
+}
+
+static QString keyOf(const EventList::Item &i) { return (i.each.isEmpty() ? QString() : QStringLiteral("visit ")) + EventStore::key(i.channel, i.what); }
+
+int EventList::rowOf(const QString &key) const
+{
+    if (const auto at = m_keys.indexOf(key); at >= 0 || key.isEmpty())
+        return int(at);
+    for (int i = 0; i < m_items.size(); ++i)
+        for (const Detection &d : m_items[i].each)
+            if (EventStore::key(m_items[i].channel, d) == key)
+                return i;
+    return -1;
+}
+
 void EventList::setItems(const QList<Item> &items, const QList<Head> &heads)
+{
+    m_given = items;
+    m_givenHeads = heads;
+    build();
+}
+
+void EventList::reveal(int channel, const QDateTime &start)
+{
+    for (int i = 0; i < m_items.size(); ++i)
+        if (m_items[i].channel == channel && std::ranges::any_of(m_items[i].each, [&](const Detection &d) { return d.start == start; })) {
+            setOpen(i, true);
+            return;
+        }
+}
+
+void EventList::build()
 {
     // Remember what is at the top of the view, unless that is the very beginning: then new ones may show.
     const int y = verticalScrollBar()->value();
     const int first = y > 0 && !m_items.isEmpty() ? rowAt(top()) : -1;
     const QString anchor = m_keys.value(first);
     const int into = first >= 0 ? y - m_tops[first] : 0;
-    m_items = items;
-    m_heads = heads;
+    m_items.clear();
+    m_heads = m_givenHeads;
     m_keys.clear();
-    for (const Item &i : items)
-        m_keys << EventStore::key(i.channel, i.what);
+    qsizetype head = 0, until = m_heads.isEmpty() ? m_given.size() : m_heads[0].rows; // of the given ones
+    for (qsizetype n = 0; n < m_given.size(); ++n) {
+        while (n >= until && head + 1 < m_heads.size())
+            until += m_givenHeads[++head].rows;
+        m_items << m_given[n];
+        m_keys << keyOf(m_given[n]);
+        if (m_given[n].each.isEmpty() || !m_open.contains(m_keys.last()))
+            continue;
+        m_items.last().open = true;
+        for (const Item &i : inside(m_given[n])) {
+            m_items << i;
+            m_keys << keyOf(i);
+        }
+        if (n < until && head < m_heads.size())
+            m_heads[head].rows += int(m_given[n].each.size());
+    }
     // One that was still going on may be longer now, which gives it another key.
     const auto now = [this](const QString &key) {
         const QString same = key.left(key.lastIndexOf(u'-') + 1);
@@ -51,15 +135,17 @@ void EventList::setItems(const QList<Item> &items, const QList<Head> &heads)
     };
     if (!m_selected.isEmpty() && !m_keys.contains(m_selected))
         m_selected = now(m_selected);
+    if (const int at = rowOf(m_selected); at >= 0) // its visit may have been closed, or it has become one
+        m_selected = m_keys[at];
     for (const QString &k : QSet<QString>(m_open))
         if (!m_keys.contains(k)) {
             m_open.remove(k);
             m_open << now(k);
         }
     m_hover = {};
-    setVerticalScrollBarPolicy(items.isEmpty() && heads.isEmpty() ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAlwaysOn);
+    setVerticalScrollBarPolicy(m_items.isEmpty() && m_heads.isEmpty() ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAlwaysOn);
     measure();
-    if (const auto at = m_keys.indexOf(anchor); first >= 0 && at >= 0)
+    if (const int at = rowOf(anchor); first >= 0 && at >= 0)
         verticalScrollBar()->setValue(m_tops[at] + into);
     viewport()->update();
     emit viewChanged();
@@ -84,9 +170,14 @@ void EventList::setOpen(int index, bool on)
     if (index < 0 || index >= m_items.size() || isOpen(index) == on)
         return;
     on ? void(m_open.insert(m_keys[index])) : void(m_open.remove(m_keys[index]));
-    measure();
+    int last = index;
+    if (isVisit(index)) {
+        build();
+        last += on ? int(m_items[index].each.size()) : 0;
+    } else
+        measure();
     if (on) { // as much of it in view as fits
-        const int below = m_tops[index] + m_high[index] + kGap - verticalScrollBar()->value() - viewport()->height();
+        const int below = m_tops[last] + m_high[last] + kGap - verticalScrollBar()->value() - viewport()->height();
         if (below > 0)
             verticalScrollBar()->setValue(qMin(m_tops[index] - over(), verticalScrollBar()->value() + below));
     }
@@ -127,11 +218,11 @@ QSize EventList::mainSize() const
     return {w, qMax(w * 9 / 16, 82)};
 }
 
-int EventList::columns() const { return qMax(1, (viewport()->width() - 2 * kPad + kGap) / (132 + kGap)); }
+int EventList::columns(int i) const { return qMax(1, (viewport()->width() - inset(i) - 2 * kPad + kGap) / (132 + kGap)); }
 
-QSize EventList::secondSize() const
+QSize EventList::secondSize(int i) const
 {
-    const int c = columns(), w = (viewport()->width() - 2 * kPad - (c - 1) * kGap) / c;
+    const int c = columns(i), w = (viewport()->width() - inset(i) - 2 * kPad - (c - 1) * kGap) / c;
     return {w, w * 9 / 16};
 }
 
@@ -163,12 +254,13 @@ void EventList::measure()
     m_high.clear();
     m_headTops.clear();
     int y = 0;
-    const int closed = mainSize().height() + 2 * kPad, line = secondSize().height() + kGap, c = columns();
+    const int closed = mainSize().height() + 2 * kPad;
     const auto rows = [&](qsizetype until) {
         while (m_tops.size() < until) {
             const int i = int(m_tops.size());
             m_tops << y;
-            m_high << closed + (isOpen(i) ? (secondCount(i) + c - 1) / c * line : 0);
+            const int c = columns(i);
+            m_high << closed + (isOpen(i) && !isVisit(i) ? (secondCount(i) + c - 1) / c * (secondSize(i).height() + kGap) : 0);
             y += m_high.last() + kGap;
         }
     };
@@ -190,7 +282,7 @@ int EventList::rowAt(int y) const
     return qBound(0, int(it - m_tops.begin()) - 1, qMax(0, int(m_items.size()) - 1));
 }
 
-QRect EventList::rowRect(int i) const { return {0, m_tops[i] - verticalScrollBar()->value(), viewport()->width(), m_high[i]}; }
+QRect EventList::rowRect(int i) const { return {inset(i), m_tops[i] - verticalScrollBar()->value(), viewport()->width() - inset(i), m_high[i]}; }
 
 QRect EventList::headRect(int i) const
 {
@@ -214,9 +306,9 @@ QRect EventList::pictureRect(int i, int which) const
 
 QRect EventList::secondRect(int i, int which) const
 {
-    const QSize s = secondSize();
-    const int c = columns();
-    return {QPoint(kPad + which % c * (s.width() + kGap), rowRect(i).y() + kPad + mainSize().height() + kGap + which / c * (s.height() + kGap)), s};
+    const QSize s = secondSize(i);
+    const int c = columns(i);
+    return {QPoint(inset(i) + kPad + which % c * (s.width() + kGap), rowRect(i).y() + kPad + mainSize().height() + kGap + which / c * (s.height() + kGap)), s};
 }
 
 EventList::Spot EventList::spotAt(const QPoint &p) const
@@ -228,10 +320,10 @@ EventList::Spot EventList::spotAt(const QPoint &p) const
         return {};
     if (arrowRect(i).contains(p))
         return {i, Spot::Arrow, 0};
-    for (int k = 0; k < 3; ++k)
+    for (int k = 0; k < (m_items[i].each.size() == 2 ? 2 : 3); ++k)
         if (pictureRect(i, k).contains(p))
             return {i, Spot::Main, k};
-    if (isOpen(i))
+    if (isOpen(i) && !isVisit(i))
         for (int k = 0, n = secondCount(i); k < n; ++k)
             if (secondRect(i, k).contains(p))
                 return {i, Spot::Second, k};
@@ -240,6 +332,11 @@ EventList::Spot EventList::spotAt(const QPoint &p) const
 
 std::optional<int> EventList::offsetAt(const Spot &s) const
 {
+    if (s.what == Spot::Main && isVisit(s.index)) {
+        const Item one = shots(m_items[s.index])[s.which];
+        const int into = m_store->entry(EventStore::key(one.channel, one.what)).main.value(Shot::Best);
+        return int(m_items[s.index].what.start.msecsTo(one.what.start) / 100) + qMax(0, into);
+    }
     if (s.what == Spot::Main) {
         const auto &main = m_store->entry(m_keys[s.index]).main;
         return main.contains(s.which) ? std::optional(main[s.which]) : std::nullopt;
@@ -262,10 +359,14 @@ std::optional<EventList::Wanted> EventList::wanted() const
         ++first;
     // Someone opened a row to see it, so that comes before the rest.
     for (int i = first; i <= last; ++i)
-        if (const auto &e = m_store->entry(m_keys[i]); isOpen(i) && !e.all && !e.failed)
+        if (const auto &e = m_store->entry(m_keys[i]); isOpen(i) && !isVisit(i) && !e.all && !e.failed)
             return Wanted{m_items[i], true};
     for (int i = first; i <= qMin(last + 3, int(m_items.size()) - 1); ++i) // and a few below, for scrolling
-        if (const auto &e = m_store->entry(m_keys[i]); !e.ready() && !e.failed)
+        if (isVisit(i)) {
+            for (const Item &one : shots(m_items[i]))
+                if (const auto &e = m_store->entry(EventStore::key(one.channel, one.what)); !e.ready() && !e.failed)
+                    return Wanted{one, false};
+        } else if (const auto &e = m_store->entry(m_keys[i]); !e.ready() && !e.failed)
             return Wanted{m_items[i], false};
     return {};
 }
@@ -314,6 +415,8 @@ void EventList::paintRow(QPainter &p, int i) const
     const auto &e = m_store->entry(m_keys[i]);
     const bool open = isOpen(i), chosen = m_keys[i] == m_selected;
     const QRect r = rowRect(i);
+    if (item.inside) // a line along all of them, up to the row they belong to
+        p.fillRect(QRect(9, r.y() - kGap, 3, r.height() + kGap), Timeline::colour(Timeline::mainKind(item.what.kinds)));
     p.setPen(chosen ? QPen(c.accent, 1.5) : QPen(c.border, 1));
     p.setBrush(c.surface);
     p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 10, 10);
@@ -326,7 +429,8 @@ void EventList::paintRow(QPainter &p, int i) const
     else
         p.drawPolyline(QPolygonF{a + QPointF(-2.5, -5), a + QPointF(2.5, 0), a + QPointF(-2.5, 5)});
 
-    const int x = kPad + kArrow, wide = kText - 12;
+    const bool visit = isVisit(i);
+    const int x = inset(i) + kPad + kArrow, wide = kText - 12 - inset(i);
     QFont bold = font();
     bold.setWeight(QFont::DemiBold);
     bold.setFeature("tnum", 1);
@@ -340,13 +444,24 @@ void EventList::paintRow(QPainter &p, int i) const
         y += line;
     };
     p.setFont(bold);
-    write(item.what.start.toString(QStringLiteral("HH:mm:ss")), c.text);
+    write(visit ? item.what.start.toString(QStringLiteral("HH:mm")) + u'–' + item.last.toString(QStringLiteral("HH:mm")) : item.what.start.toString(QStringLiteral("HH:mm:ss")), c.text);
     p.setFont(font());
     p.setPen(Qt::NoPen);
     p.setBrush(Timeline::colour(Timeline::mainKind(item.what.kinds)));
     p.drawEllipse(QPointF(x + 5, y + line / 2.0), 4.5, 4.5);
     write(rang ? tr("Doorbell rang") : Timeline::names(item.what.kinds), c.text, 16);
     write(item.camera, c.muted);
+    if (visit) {
+        write(tr("%1 sightings").arg(item.each.size()), c.muted);
+        const auto some = shots(item);
+        for (int k = 0; k < some.size(); ++k) {
+            const QString key = EventStore::key(some[k].channel, some[k].what);
+            const auto &one = m_store->entry(key).main;
+            paintPicture(p, pictureRect(i, k), one.contains(Shot::Best) ? m_store->picture(key, Shot::Best, one[Shot::Best]) : QPixmap(),
+                         some[k].what.start.toString(QStringLiteral("HH:mm:ss")), m_hover == Spot{i, Spot::Main, k}, false);
+        }
+        return;
+    }
     const int length = int(item.what.start.secsTo(item.what.end));
     write(e.failed && !e.ready() ? tr("No pictures") : length < 60 ? tr("%1 s").arg(length) : tr("%1 min %2 s").arg(length / 60).arg(length % 60), c.muted);
 
@@ -435,7 +550,7 @@ void EventList::mousePressEvent(QMouseEvent *e)
     const Spot s = spotAt(e->position().toPoint());
     if (e->button() != Qt::LeftButton || s.what == Spot::Nothing)
         return;
-    if (s.what == Spot::Arrow) {
+    if (s.what == Spot::Arrow || (s.what == Spot::Row && isVisit(s.index))) {
         setOpen(s.index, !isOpen(s.index));
         return;
     }
@@ -447,7 +562,7 @@ void EventList::mousePressEvent(QMouseEvent *e)
 void EventList::mouseDoubleClickEvent(QMouseEvent *e)
 {
     const Spot s = spotAt(e->position().toPoint());
-    if (e->button() == Qt::LeftButton && (s.what == Spot::Arrow || s.what == Spot::Row))
+    if (e->button() == Qt::LeftButton && (s.what == Spot::Arrow || (s.what == Spot::Row && !isVisit(s.index))))
         setOpen(s.index, !isOpen(s.index));
 }
 
@@ -471,7 +586,7 @@ bool EventList::viewportEvent(QEvent *e)
         const Spot s = spotAt(h->pos());
         QString t;
         if (s.what == Spot::Arrow)
-            t = isOpen(s.index) ? tr("Close (Left)") : tr("Show more pictures (Right)");
+            t = isOpen(s.index) ? tr("Close (Left)") : isVisit(s.index) ? tr("Show each one (Right)") : tr("Show more pictures (Right)");
         else if (const auto at = offsetAt(s))
             t = tr("Play from %1").arg(m_items[s.index].what.start.addMSecs(*at * 100).toString(QStringLiteral("HH:mm:ss")));
         t.isEmpty() ? QToolTip::hideText() : QToolTip::showText(h->globalPos(), t, viewport());
@@ -487,7 +602,15 @@ void EventList::keyPressEvent(QKeyEvent *e)
     case Qt::Key_Down: select(at < 0 ? 0 : at + 1, true); break;
     case Qt::Key_Up: select(at < 0 ? 0 : at - 1, true); break;
     case Qt::Key_Right: setOpen(at, true); break;
-    case Qt::Key_Left: setOpen(at, false); break;
+    case Qt::Key_Left:
+        if (at >= 0 && !isOpen(at) && m_items[at].inside) { // to the visit it is in
+            int up = at;
+            while (up > 0 && m_items[up].inside)
+                --up;
+            select(up, false);
+        } else
+            setOpen(at, false);
+        break;
     case Qt::Key_Return:
     case Qt::Key_Enter: select(at, true); break;
     default: e->ignore(); // the page has some of its own; scrolling keys come back from there

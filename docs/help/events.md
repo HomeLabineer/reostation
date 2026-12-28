@@ -27,6 +27,12 @@ Everything your cameras detected on a day, or on several, with pictures.
 
 <!-- more -->
 
+## A row for a whole visit
+
+When a camera sees the same kind of activity again and again, like the dogs in the yard, that's one row, with the time from start to end. Its pictures are from the first time, one in the middle and the last. Click one to play it from there.
+
+Click the arrow, or the text beside it, to see each one in a row of its own. After a break of five minutes, a new row starts. People, vehicles, animals and motion stay separate, and the doorbell, packages, lines and zones always have their own rows.
+
 ## The pictures
 
 A closed row shows how the event started, the best view, and how it ended. An open row shows a picture for every second, for up to three minutes. To see fewer, choose another step at the top right.

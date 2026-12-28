@@ -9,11 +9,13 @@ class AlertList : public QListWidget
 {
     Q_OBJECT
 public:
+    using Item = EventList::Item;
+    static QString id(const Item &i); // stays the same while it goes on
     explicit AlertList(EventStore *store, QWidget *parent = nullptr);
-    void setItems(const QList<EventList::Item> &items, const QDateTime &now); // what is in view stays there
+    void setItems(const QList<Item> &items, const QDateTime &now); // what is in view stays there
     void refresh() { viewport()->update(); } // new pictures
     std::pair<int, int> rowsInView() const; // of the room there is, so the last one may be more than there are
-    const EventList::Item &at(int row) const { return m_items[row]; }
+    const Item &at(int row) const { return m_items[row]; }
     QPixmap picture(int row) const; // null until there is one
 
 signals:
@@ -30,7 +32,7 @@ protected:
 private:
     int rowHeight() const;
     EventStore *m_store;
-    QList<EventList::Item> m_items;
+    QList<Item> m_items;
     QStringList m_ids;             // of the rows; an event that goes on keeps its own
     QHash<QString, QString> m_had; // where its last picture is, by the same
 };
