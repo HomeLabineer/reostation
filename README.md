@@ -20,7 +20,7 @@
 - **Recordings:** a timeline with everything your cameras detected, several cameras side by side and in sync, and an events page with pictures, for one day or several.
 - **Groups:** save cameras you often watch together, such as "Front of house", and show only those with one click.
 - **Clips and cuts:** save a clip exactly as recorded, or trim, zoom and switch between cameras and save one finished video.
-- **Alerts:** desktop alerts for people, vehicles, animals, motion and the doorbell, with a picture. Click one to see it live or watch the recording. The latest ones can also stay next to your live video.
+- **Alerts:** desktop alerts for people, vehicles, animals, motion and the doorbell, with a picture. Click one to see it live or watch the recording. The latest ones can also stay next to your live video. If the dogs are out for an hour, that's one row instead of 60, and you can open it to see each sighting.
 - **Settings:** change your recorder's and cameras' settings, draw detection zones and privacy masks, and lock it all with a PIN.
 - **Built-in help:** press F1 for steps and tips about the screen you're on, or search all topics. It works offline.
 
@@ -37,7 +37,7 @@ Click a picture to see it larger.
 <tr>
 <td align="center" width="33%"><a href="docs/images/cutting.webp"><img src="docs/images/cutting.webp" alt="The cutting page with a lane for each camera"></a><br>Cut several cameras together</td>
 <td align="center" width="33%"><a href="docs/images/light-theme.webp"><img src="docs/images/light-theme.webp" alt="Three cameras playing back in sync, in the light theme"></a><br>Side by side, in light</td>
-<td align="center" width="33%"><a href="docs/images/recent-alerts.webp"><img src="docs/images/recent-alerts.webp" alt="Live video of four cameras with a list of the latest alerts and their pictures on the right"></a><br>Latest alerts beside live video</td>
+<td align="center" width="33%"><a href="docs/images/recent-alerts.webp"><img src="docs/images/recent-alerts.webp" alt="Live video of four cameras with a list of the latest alerts and their pictures on the right"></a><br>Latest alerts, repeated ones in one row</td>
 </tr>
 <tr>
 <td align="center" width="33%"><a href="docs/images/zones.webp"><img src="docs/images/zones.webp" alt="The zone editor, with part of the picture striped"></a><br>Draw detection zones</td>

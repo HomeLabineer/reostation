@@ -9,6 +9,7 @@
 #include "Timeline.h"
 #include "Volumes.h"
 #include "AlertSettings.h"
+#include "GroupingSettings.h"
 #include "CarePanel.h"
 #include "WeekEditor.h"
 #include "CutPage.h"
@@ -74,7 +75,10 @@
 #include <QToolButton>
 #include <QImage>
 #include <QLineF>
+#include <QNativeGestureEvent>
+#include <QPointingDevice>
 #include <QWheelEvent>
+#include <QWindow>
 #include <QtTest>
 #include <cstdio>
 #include <sys/resource.h>
@@ -91,6 +95,22 @@ static bool waitFor(const std::function<bool()> &done, int ms)
         l.exec();
     }
     return done();
+}
+
+// Two fingers on a touchpad, as the desktop reports them to the window.
+static void pinch(QWidget *on, QPointF at, const QList<double> &steps)
+{
+    const auto send = [&](Qt::NativeGestureType t, double by) {
+        const QPointF in = on->mapTo(on->window(), at);
+        QNativeGestureEvent e(t, QPointingDevice::primaryPointingDevice(), 2, in, in, on->mapToGlobal(at), by, {});
+        QCoreApplication::sendEvent(on->window()->windowHandle(), &e);
+    };
+    send(Qt::BeginNativeGesture, 0);
+    for (double by : steps) {
+        send(Qt::RotateNativeGesture, 1); // comes along with it
+        send(Qt::ZoomNativeGesture, by);
+    }
+    send(Qt::EndNativeGesture, 0);
 }
 
 void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QString &part)
@@ -324,6 +344,9 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         };
         scroll(live->view(first));
         check("no zoom with several cameras", live->view(first)->zoom() == 1);
+        const QString arranged = live->layoutKey();
+        pinch(live->view(first), {60, 60}, QList<double>(8, 0.1));
+        check("nor by pinching, and all stay", live->view(first)->zoom() == 1 && live->maximised() < 0 && live->layoutKey() == arranged);
         live->maximise(first);
         check("a single camera opens Clear", waitFor([&] { return live->view(first)->hasPicture() && live->view(first)->videoSize().width() > fluentWidth; }, 10000));
         scroll(live->view(first));
@@ -653,6 +676,58 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("dragging moves it without a click", qAbs(v->pictureToWidget({0, 0}).x() - o1.x() + 120) < 2 && d2 <= 1 && v->isPaused());
             wheel(at, -20);
             check("zooms back out", v->zoom() == 1 && offset() == 0);
+            wheel(at, 1);
+            check("one notch is a quarter more", qAbs(v->zoom() - 1.25) < 1e-9);
+            wheel(at, -1);
+            // Two fingers up on a touchpad: the same as a notch, in small steps
+            for (int i = 0; i < 24; ++i) {
+                QWheelEvent e(at, v->mapToGlobal(at), {0, 1}, {0, 5}, Qt::NoButton, {}, Qt::ScrollUpdate, false);
+                QCoreApplication::sendEvent(v, &e);
+            }
+            std::printf("      small steps zoom %.3f\n", v->zoom());
+            check("small steps add up to the same", qAbs(v->zoom() - 1.25) < 1e-6);
+            wheel(at, -1);
+            check("and back", v->zoom() == 1);
+            // Pinching
+            int steps = 0, ends = 0, clicks = 0;
+            QObject here;
+            QObject::connect(v, &MpvWidget::zoomed, &here, [&](bool done) { ++(done ? ends : steps); });
+            QObject::connect(v, &MpvWidget::clicked, &here, [&] { ++clicks; });
+            QObject::connect(v, &MpvWidget::doubleClicked, &here, [&] { ++clicks; });
+            const QPointF f0 = v->pictureToWidget({0, 0}), f1 = v->pictureToWidget({1, 1});
+            const QPointF aim((at.x() - f0.x()) / (f1.x() - f0.x()), (at.y() - f0.y()) / (f1.y() - f0.y()));
+            pinch(v, at, QList<double>(24, 0.05));
+            const double off = QLineF(v->pictureToWidget(aim), at).length();
+            std::printf("      pinched to %.2f, %.1f px off, %d steps, %d end\n", v->zoom(), off, steps, ends);
+            check("pinching zooms to the pointer", qAbs(v->zoom() - std::pow(1.05, 24)) < 1e-6 && off < 2 && offset() <= 1);
+            check("with one end and no click", steps == 24 && ends == 1 && !clicks && v->isPaused());
+            shot(QStringLiteral("5-pinched"));
+            pinch(v, at, QList<double>(40, -0.1));
+            check("pinching out stops at the full picture", v->zoom() == 1 && offset() == 0);
+            steps = ends = 0;
+            pinch(v, at, {-0.1, -0.1});
+            check("where nothing happens", v->zoom() == 1 && !steps && !ends);
+            pinch(v, at, QList<double>(50, 0.004)); // the least a desktop reports
+            check("a slow pinch works, too", qAbs(v->zoom() - std::pow(1.004, 50)) < 1e-6);
+            pinch(v, at, QList<double>(9, 0.9));
+            check("not further than the wheel", v->zoom() == 16);
+            pinch(v, at, QList<double>(9, -5));
+            check("nor wrong with odd numbers", v->zoom() == 1);
+            v->setZoomable(false);
+            pinch(v, at, QList<double>(9, 0.1));
+            check("nothing where zooming is off", v->zoom() == 1);
+            v->setZoomable(true);
+            {
+                QDialog box(w);
+                box.open();
+                waitFor([] { return false; }, 300);
+                pinch(v, at, QList<double>(9, 0.1));
+                check("nor behind a dialog", v->zoom() == 1);
+            }
+            waitFor([] { return false; }, 300);
+            pinch(v, at, QList<double>(9, 0.1));
+            check("but after it", v->zoom() > 2);
+            v->resetZoom();
             v->setPaused(false);
         }
         check("sound plays", waitFor([&] { return w->playback()->audible(); }, 5000));
@@ -712,6 +787,11 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             std::printf("      asked for %s, now %s\n", qPrintable(there.toString(Qt::ISODateWithMs)), qPrintable(ev->now().toString(Qt::ISODateWithMs)));
             waitFor([] { return false; }, 700);
             shot(QStringLiteral("events-playing"));
+            const int row = list->selected();
+            pinch(ev->video(), {ev->video()->width() * 0.6, ev->video()->height() * 0.4}, QList<double>(8, 0.1));
+            check("pinching zooms here, too", ev->video()->zoom() > 2 && list->selected() == row && !ev->video()->isPaused());
+            pinch(ev->video(), {ev->video()->width() * 0.6, ev->video()->height() * 0.4}, QList<double>(12, -0.1));
+            check("and back out", ev->video()->zoom() == 1);
             const QDateTime before = ev->now();
             QTest::keyClick(list, Qt::Key_Space);
             waitFor([] { return false; }, 400);
@@ -2103,6 +2183,41 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             shot(QStringLiteral("visits"));
             click(list->pictureRect(v, 1));
             check("a click on one plays that one", waitFor([&] { return ev->video()->hasPicture() && ev->now() >= dogs[2].start.addSecs(-5) && ev->now() <= dogs[2].end.addSecs(6); }, 12000));
+            std::pair<QDateTime, QDateTime> range;
+            const auto listen = QObject::connect(ev, &EventsPage::saveRequested, w, [&](const QList<int> &, const QDateTime &from, const QDateTime &to) { range = {from, to}; });
+            const auto closed = [&] {
+                rest(300);
+                for (auto *d : w->findChildren<QDialog *>())
+                    if (d->isVisible())
+                        d->reject();
+                rest(100);
+            };
+            check("all of a visit can be saved", ev->saveAll()->isVisible() && ev->saveAll()->text().contains(u'4'));
+            shot(QStringLiteral("visits-playing"));
+            ev->saveAll()->click();
+            check("from the first to the last", range == std::pair(dogs[0].start.addSecs(-5), dogs[3].end.addSecs(5)));
+            closed();
+            list->setFocus();
+            QTest::keyClick(list, Qt::Key_S);
+            check("or only the one that plays", range == std::pair(dogs[2].start.addSecs(-5), dogs[2].end.addSecs(5)));
+            closed();
+            QTest::keyClick(list, Qt::Key_S, Qt::ShiftModifier);
+            check("also with the keyboard", range.first == dogs[0].start.addSecs(-5));
+            closed();
+            QObject::disconnect(listen);
+            // The menu turns it on and off for this list, until it is set anew.
+            const auto grouped = [&](QWidget *in, const char *menu) -> QAction * {
+                for (QAction *x : in->findChild<QMenu *>(QString::fromLatin1(menu))->actions())
+                    if (x->text() == u"Group repeated alerts")
+                        return x;
+                return nullptr;
+            };
+            QAction *here = grouped(ev, "eventCameras"), *there = grouped(w->recent(), "recentCameras");
+            check("both menus have it, checked", here && there && here->isChecked() && there->isChecked());
+            here->trigger();
+            check("unchecked, each one has a row", list->items().size() == rows + 3 && !ev->saveAll()->isVisible() && there->isChecked() && w->groupingSettings()->grouping().on);
+            here->trigger();
+            check("and back", list->items().size() == rows && ev->saveAll()->isVisible() && here->isChecked());
             click(list->arrowRect(v));
             check("the arrow opens it", list->items().size() == rows + 4 && list->items()[v + 1].what.start == dogs[3].start && list->selected() == v);
             check("each one has its three", waitFor([&] { return ev->store().entry(EventStore::key(3, dogs[1])).ready(); }, 30000));
@@ -2115,6 +2230,46 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("and can be played", waitFor([&] { return ev->video()->hasPicture() && ev->now() >= dogs[2].start.addSecs(-5) && ev->now() <= dogs[2].end.addSecs(6) && list->selected() == v + 2; }, 12000));
             click(list->arrowRect(v));
             check("closed, the row stands for all", list->items().size() == rows && list->selected() == v);
+            // As it is set.
+            GroupingSettings *set = w->groupingSettings();
+            auto *on = set->findChild<QCheckBox *>(QStringLiteral("grouping"));
+            auto *breaks = set->findChild<QComboBox *>(QStringLiteral("groupingPause"));
+            auto *advanced = set->findChild<QPushButton *>(QStringLiteral("groupingAdvanced"));
+            w->showSettings();
+            rest(500);
+            const auto see = [&](const QString &name) {
+                if (auto *area = set->window()->findChild<SettingsPage *>()->findChild<QScrollArea *>())
+                    area->ensureWidgetVisible(set, 0, 60);
+                rest(300);
+                shot(name);
+            };
+            see(QStringLiteral("visits-settings"));
+            check("by default it groups all, after five minutes", on->isChecked() && breaks->currentData().toInt() == 5 && set->box(Detection::Person)->isChecked() && set->box(Detection::Motion)->isChecked() && set->note().isEmpty());
+            on->click();
+            check("it can be turned off", list->items().size() == rows + 3 && !breaks->isEnabled() && !here->isChecked() && !there->isChecked());
+            on->click();
+            check("and on again", list->items().size() == rows && breaks->isEnabled());
+            set->box(Detection::Animal)->click();
+            check("or off for one kind", list->items().size() == rows + 3 && !set->box(3, Detection::Animal)->isChecked());
+            set->box(Detection::Animal)->click();
+            breaks->setCurrentIndex(breaks->findData(1));
+            emit breaks->activated(breaks->currentIndex());
+            check("another break is used at once", list->items().size() == rows); // they are closer than that
+            breaks->setCurrentIndex(breaks->findData(5));
+            emit breaks->activated(breaks->currentIndex());
+            check("the cameras are closed away at first", !set->box(3, Detection::Animal)->isVisible());
+            advanced->click();
+            check("and open with a click", set->box(3, Detection::Animal)->isVisible() && set->box(3, Detection::Animal)->isChecked());
+            rest(300);
+            check("in view", !set->box(3, Detection::Animal)->visibleRegion().isEmpty());
+            set->box(3, Detection::Animal)->click();
+            check("one camera can have its own choices", list->items().size() == rows + 3 && set->grouping().cameras.size() == 1 && set->reset(3)->isVisible());
+            rest(200);
+            shot(QStringLiteral("visits-cameras"));
+            set->reset(3)->click();
+            check("and go back to those of all", list->items().size() == rows && set->grouping().cameras.isEmpty() && set->box(3, Detection::Animal)->isChecked());
+            advanced->click();
+            check("closed again", !set->box(3, Detection::Animal)->isVisible());
             // From the list beside live video.
             w->showLive();
             rest(300);
@@ -2703,6 +2858,9 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             live->maximise(cam);
             rest(300);
             check("and in full again", live->view(cam)->zoom() == 1);
+            pinch(live->view(cam), {200, 150}, QList<double>(8, 0.1));
+            check("a pinched zoom can be kept, too", keep->isEnabled() && !keep->isChecked() && live->view(cam)->zoom() > 2);
+            check("and Esc undoes it first", live->escape() && live->view(cam)->zoom() == 1 && live->maximised() == cam);
             // Back to all cameras
             LiveView::minuteMs = 1200;
             live->setReturn(1);
@@ -2738,6 +2896,12 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             rest(500);
             own->grab().save(dir + QStringLiteral("/extras-window.png"));
             check("has nothing of the layouts", !own->live()->findChild<QToolButton *>(QStringLiteral("follow"))->isVisible() && !own->live()->findChild<QToolButton *>(QStringLiteral("ownWindow"))->isVisible());
+            pinch(own->live()->view(cam), {200, 150}, QList<double>(8, 0.1));
+            check("a pinch zooms only the window it is in", own->live()->view(cam)->zoom() > 2 && live->view(cam)->zoom() == 1);
+            own->live()->escape();
+            pinch(live->view(cam), {200, 150}, QList<double>(8, 0.1));
+            check("either way", own->live()->view(cam)->zoom() == 1 && live->view(cam)->zoom() > 2);
+            live->escape();
             check("Esc doesn't empty it", !own->live()->escape() && own->live()->maximised() == cam);
             live->maximise(-1);
             w->showEvents();
@@ -4070,6 +4234,10 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("the saved video shows the same", n > 1000 && least < 9.5);
             QTest::keySequence(cut, QKeySequence::Undo);
             check("one undo takes the zoom back", e.pieces() == untouched);
+            pinch(v, at, QList<double>(100, 0.008));
+            check("so does a slow pinch", e.pieces()[2].zoom() > 2 && e.pieces()[0].zoom() == 1);
+            QTest::keySequence(cut, QKeySequence::Undo);
+            check("which is one step to undo", e.pieces() == untouched);
             QTest::keyClick(cut, Qt::Key_Z);
             check("Z zooms, too", e.pieces()[2].zoom() == 2);
             QTest::keyClick(cut, Qt::Key_Z);

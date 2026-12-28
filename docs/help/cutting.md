@@ -33,7 +33,7 @@ Keep the parts you want, from one camera or several, and save one video.
 
 1. Split the video so the part you want to zoom is on its own.
 2. Make sure that part shows a single camera, then click **Zoom**.
-3. Scroll on the picture to zoom, and drag it into place.
+3. Scroll on the picture to zoom, or pinch on a touchpad, and drag it into place.
 
 ## Two ways to save
 

@@ -30,6 +30,18 @@ struct Rules {
     static QHash<int, int> readKinds(const QString &text);
 };
 
+// Which sightings share a row in the lists of alerts and events.
+struct Grouping {
+    static constexpr int All = Detection::Person | Detection::Vehicle | Detection::Animal | Detection::Motion;
+    bool on = true;
+    int kinds = All;
+    int pause = 5; // minutes without anything of a kind, before the next time is a row of its own
+    QHash<int, int> cameras = {}; // the kinds of those that have their own choices
+    int of(int channel) const { return cameras.value(channel, kinds); }
+    bool wants(int channel, int kind) const { return on && (of(channel) & kind); }
+    bool operator==(const Grouping &) const = default;
+};
+
 class Judge
 {
 public:

@@ -9,9 +9,9 @@ The long list. It will move to the docs website later.
 - One camera can play in Clear (full quality) or Fluent (uses less bandwidth). Several cameras together always play in Fluent.
 - Live video comes over Reolink's own protocol. In Fluent, all cameras of a recorder share one connection; Clear has one of its own. RTSP is still used for a second lens, and steps in for Fluent as long as the other way fails.
 - When the network drops, the last pictures stay on screen, and live video comes back by itself.
-- Zoom in with the mouse wheel, and save that zoom as a camera's default view.
+- Zoom in with the mouse wheel or by pinching on a touchpad, and save that zoom as a camera's default view.
 - Open cameras in separate windows, as many as you like.
-- **Recent alerts** beside the video: the latest alerts with their best picture, from the cameras on screen or from cameras and groups you choose, filtered by people, vehicles, animals and motion. Click one to play it on the Events page. When a camera keeps seeing the same kind of activity, that is one alert, which opens to show each one. Off until you turn it on.
+- **Recent alerts** beside the video: the latest alerts with their best picture, from the cameras on screen or from cameras and groups you choose, filtered by people, vehicles, animals and motion. Click one to play it on the Events page. When a camera keeps seeing the same kind of activity, that is one alert, which opens to show each one. You can choose the kinds, also for each camera, and the length of the break, or turn it off. All of it can be saved as one clip. Off until you turn it on.
 - Swap the navigation and the recent alerts with a right-click on either sidebar or its arrow.
 - Show the last four hours below an open camera. Click a moment to open its recording.
 - Listen to one camera at a time, with a separate volume for each camera if you want one.

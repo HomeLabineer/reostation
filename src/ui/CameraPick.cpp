@@ -31,7 +31,7 @@ protected:
 };
 
 // What an entry stands for: a camera by its number, a group counted down from Groups, or one of these. See also CameraPick::Kinds.
-enum { Everyone = -1, SaveGroup = -2, EditGroups = -3, OnScreen = -4, Groups = -10 };
+enum { Everyone = -1, SaveGroup = -2, EditGroups = -3, OnScreen = -4, Grouped = -5, Groups = -10 };
 
 // A second lens goes with its camera.
 static QSet<int> firstLenses(const QSet<int> &cameras)
@@ -112,6 +112,14 @@ void CameraPick::setKinds(int on)
     update();
 }
 
+void CameraPick::setGrouped(bool on)
+{
+    m_grouped = on;
+    for (QAction *a : m_menu->actions())
+        if (!a->isSeparator() && a->data().toInt() == Grouped)
+            a->setChecked(on);
+}
+
 // For whoever can't tell the lights apart.
 void CameraPick::say()
 {
@@ -169,6 +177,9 @@ void CameraPick::pick(int what)
         emit chosen(toggled(m_onScreen ? QSet<int>() : m_chosen, m_cams, what));
     } else if (what == Everyone) {
         emit chosen({});
+    } else if (what == Grouped) {
+        setGrouped(!m_grouped);
+        emit groupedToggled(m_grouped);
     } else if (what == OnScreen) {
         emit onScreenChosen();
     } else if (what == SaveGroup) {
@@ -210,6 +221,9 @@ void CameraPick::fill(const QList<Camera> &cams, const QList<CameraGroup> &all, 
     QList<int> now;
     for (const auto &[kind, name] : std::as_const(m_kinds))
         now << Kinds + kind;
+    const qsizetype grouped = now.size();
+    if (m_groupable)
+        now << Grouped;
     const qsizetype whose = now.size();
     if (m_offers)
         now << OnScreen;
@@ -231,11 +245,11 @@ void CameraPick::fill(const QList<Camera> &cams, const QList<CameraGroup> &all, 
     if (now != before) {
         m_menu->clear();
         for (qsizetype i = 0; i < now.size(); ++i) {
-            if ((i > 0 && i == whose) || i == first || i == cameras || i == tools)
+            if ((i > 0 && (i == grouped || i == whose)) || i == first || i == cameras || i == tools)
                 m_menu->addSeparator(); // two in a row look like one
             const int entry = now[i];
             auto *a = m_menu->addAction(QString());
-            a->setCheckable(entry >= 0 || entry == Everyone || entry == OnScreen || entry <= Groups);
+            a->setCheckable(entry >= 0 || entry == Everyone || entry == OnScreen || entry == Grouped || entry <= Groups);
             a->setData(entry);
             connect(a, &QAction::triggered, this, [this, entry] { pick(entry); });
         }
@@ -251,6 +265,9 @@ void CameraPick::fill(const QList<Camera> &cams, const QList<CameraGroup> &all, 
                     a->setIcon(light(kind, m_on & kind, theme::of(this).muted)); // in the place of the check mark
                 }
             a->setChecked(m_on & (entry - Kinds));
+        } else if (entry == Grouped) {
+            a->setText(tr("Group repeated alerts"));
+            a->setChecked(m_grouped);
         } else if (entry == OnScreen) {
             a->setText(tr("Cameras on screen"));
             a->setChecked(m_onScreen);

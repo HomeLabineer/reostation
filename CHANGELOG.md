@@ -2,6 +2,20 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.43.0 (2026-12-28)
+
+### Added
+
+- Pinch with two fingers on a touchpad to zoom into the picture
+- Settings for grouped alerts: turn grouping off, choose which kinds are grouped, and how long a break starts a new row. Under *Advanced*, each camera can have its own choices
+- *Group repeated alerts* in the camera menu beside live video and on the Events page, to see every alert for a moment
+- Save all sightings of a grouped row as one clip
+- New pictures in the help
+
+### Fixed
+
+- Slow two-finger scrolling on a touchpad could fail to start zooming
+
 ## 0.42.0 (2026-12-28)
 
 ### Added

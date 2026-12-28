@@ -8,17 +8,20 @@
 #include "Volumes.h"
 
 #include <QOpenGLFunctions>
+#include <QApplication>
 #include <QFontMetrics>
-#include <QGuiApplication>
 #include <QImage>
 #include <QTransform>
 #include <QOpenGLContext>
 #include <QPainter>
+#include <QPointer>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
 #include <mpv/stream_cb.h>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
 #include <QWheelEvent>
+#include <QWindow>
 #include <cmath>
 #include <stdexcept>
 
@@ -124,8 +127,65 @@ struct MpvCallbacks {
     }
 };
 
+// Two fingers on a touchpad: a begin, relative steps and an end, on Wayland and X11 alike. They are taken as they
+// reach a window. Qt would pass them on by their place on the screen, which Wayland doesn't tell: with several
+// windows open, the wrong one could zoom. It also lets them through to a window behind a dialog.
+class Pinches : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (e->type() != QEvent::NativeGesture || !o->isWindowType())
+            return false;
+        const auto *g = static_cast<QNativeGestureEvent *>(e);
+        if (g->gestureType() == Qt::BeginNativeGesture) { // whatever happens on the way, it stays with this picture
+            m_zoomed = false;
+            m_view = under(o, g->position());
+            if (m_view)
+                m_view->m_little = 1;
+        } else if (g->gestureType() == Qt::ZoomNativeGesture && m_view && m_view->m_zoomable && m_view->m_picture) {
+            const double before = m_view->m_zoom;
+            m_view->zoomAt(m_view->mapFrom(m_view->window(), g->position()), qBound(0.5, 1 + g->value(), 2.0));
+            if (m_view->m_zoom != before) {
+                m_zoomed = true;
+                emit m_view->zoomed(false);
+            }
+        } else if (g->gestureType() == Qt::EndNativeGesture) {
+            if (std::exchange(m_zoomed, false) && m_view)
+                emit m_view->zoomed(true);
+            m_view = nullptr;
+        }
+        return false; // others may want to know that someone is there
+    }
+
+private:
+    static MpvWidget *under(const QObject *window, const QPointF &at)
+    {
+        const QWidget *dialog = QApplication::activeModalWidget();
+        if (QApplication::activePopupWidget())
+            return nullptr;
+        for (QWidget *top : QApplication::topLevelWidgets())
+            if (top->windowHandle() == window && (!dialog || dialog == top))
+                for (QWidget *w = top->childAt(at.toPoint()); w; w = w->parentWidget()) // buttons on the picture count as the picture
+                    if (auto *v = qobject_cast<MpvWidget *>(w))
+                        return v;
+        return nullptr;
+    }
+
+    QPointer<MpvWidget> m_view;
+    bool m_zoomed = false;
+};
+
 MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
 {
+    static QPointer<Pinches> pinches;
+    if (!pinches) {
+        pinches = new Pinches(qApp);
+        qApp->installEventFilter(pinches);
+    }
     setMinimumSize(160, 90);
     m_overlay = new Overlay(this);
     m_mpv = mpv_create();
@@ -420,9 +480,11 @@ void MpvWidget::zoomAt(const QPointF &at, double factor)
         m_aimAt = at;
         m_aim = {(at.x() - width() / 2.0 - m_pan.x()) / s.width(), (at.y() - height() / 2.0 - m_pan.y()) / s.height()};
     }
-    m_zoom = qBound(1.0, m_zoom * factor, 16.0);
-    if (m_zoom < 1.02)
-        m_zoom = 1;
+    // Steps too small to leave the full picture add up, or a slow touchpad would never get away from it.
+    const bool full = m_zoom <= 1;
+    const double wanted = qBound(1.0, m_zoom * (full ? m_little : 1) * factor, 16.0);
+    m_zoom = wanted < 1.02 ? 1 : wanted;
+    m_little = full && m_zoom <= 1 ? wanted : 1;
     const QPointF fromCentre = at - QPointF(width() / 2.0, height() / 2.0);
     const QSizeF s = shownSize();
     m_pan = fromCentre - QPointF(m_aim.x() * s.width(), m_aim.y() * s.height()); // what is under the pointer stays there

@@ -23,6 +23,7 @@ Everything your cameras detected on a day, or on several, with pictures.
 | `Up` and `Down` | Previous and next event |
 | `Space` | Play or pause |
 | `S` | Save clip |
+| `Shift+S` | Save all sightings of a grouped row as one clip |
 | `R` | Open in Recordings |
 
 <!-- more -->
@@ -31,7 +32,17 @@ Everything your cameras detected on a day, or on several, with pictures.
 
 When a camera sees the same kind of activity again and again, like the dogs in the yard, that's one row, with the time from start to end. Its pictures are from the first time, one in the middle and the last. Click one to play it from there.
 
+![A row with four sightings of a dog, opened](../images/grouped-events.webp)
+
 Click the arrow, or the text beside it, to see each one in a row of its own. After a break of five minutes, a new row starts. People, vehicles, animals and motion stay separate, and the doorbell, packages, lines and zones always have their own rows.
+
+**Save all sightings** makes one clip from the first to the last, with everything in between. **Save clip** saves only the one that's playing.
+
+**Every event in its own row for a moment?** In the camera menu at the top, turn off **Group repeated alerts**. That only changes this page, until you restart ReoStation.
+
+**Want it different for good?** Under **Settings**, **ReoStation**, **Grouped alerts**, you can choose another break, leave out some kinds, or turn it off. **Advanced** lets a camera have its own choices, for example to give everyone at the front door their own row. It also changes the recent alerts on the Live page.
+
+![The settings for grouped alerts, with the choices for each camera open](../images/grouped-settings.webp)
 
 ## The pictures
 

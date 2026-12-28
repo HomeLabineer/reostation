@@ -3,6 +3,7 @@
 #include "MainWindow.h"
 #include "AboutPage.h"
 #include "AlertSettings.h"
+#include "GroupingSettings.h"
 #include "Async.h"
 #include "CameraList.h"
 #include "Care.h"
@@ -515,6 +516,8 @@ MainWindow::MainWindow()
     m_live->addAction(m_recentOn); // only there
     m_recent = new RecentAlerts(m_events->shared());
     m_recent->setButtons(m_settings.recentKinds);
+    m_recent->setGrouping(m_settings.grouping);
+    m_events->setGrouping(m_settings.grouping);
     m_recent->choose(m_settings.recentOnScreen, m_settings.recentCameras);
     m_live->setBeside(m_recent);
     m_alerts = new Sidebar(m_recent, m_recent->head(), tr("Show recent alerts (E)"), tr("Hide recent alerts (E)"), middle);
@@ -567,6 +570,7 @@ MainWindow::MainWindow()
         gather();
         m_list->setCameras(m_cams);
         m_alertSettings->setCameras(firstLenses(m_cams), m_able);
+        m_groupingSettings->setCameras(firstLenses(m_cams), m_able);
         m_recorder->setDevice(devices::get(m_recorder->number()), firstLenses(m_cams));
         m_live->setCameras(m_cams);
         m_playback->setCameras(m_cams);
@@ -803,6 +807,18 @@ QWidget *MainWindow::programSettings()
         m_settings.save();
     });
     alertCard->addWidget(offline);
+    auto *grouped = card(tr("Grouped alerts"));
+    m_groupingSettings = new GroupingSettings(m_settings.grouping);
+    connect(m_groupingSettings, &GroupingSettings::changed, this, [this](const alerts::Grouping &how) {
+        m_settings.grouping = how;
+        m_settings.save();
+        m_recent->setGrouping(how);
+        m_events->setGrouping(how);
+    });
+    grouped->addWidget(m_groupingSettings);
+    auto *groupNote = label(tr("When a camera keeps seeing the same kind of activity, that's one row beside live video and on the Events page. Open it to see each one. The doorbell, packages, lines and zones always have their own rows. This doesn't change your desktop notifications."), "muted");
+    groupNote->setWordWrap(true);
+    grouped->addWidget(groupNote);
     m_trayBox = new QCheckBox(tr("Keep ReoStation running in the tray when I close the window"));
     connect(m_trayBox, &QCheckBox::clicked, this, [this](bool on) {
         setTray(on);
@@ -1522,6 +1538,7 @@ void MainWindow::heard(int number, const QHash<int, bool> &online)
     gather();
     m_list->setCameras(m_cams);
     m_alertSettings->setCameras(firstLenses(m_cams), m_able);
+    m_groupingSettings->setCameras(firstLenses(m_cams), m_able);
     for (const auto &[channel, on] : std::as_const(changed)) {
         m_live->setOnline(channel, on);
         if (CameraWindow *w = m_windows.value(channel))
@@ -2497,6 +2514,7 @@ void MainWindow::apply()
     updateWatch();
     m_able.clear();
     m_alertSettings->setCameras(firstLenses(m_cams), {});
+    m_groupingSettings->setCameras(firstLenses(m_cams), {});
     tellLabels(0, 0, -1);
     QList<Device> clocks; // the page about the recorder asks for that of the first one anyway
     for (const Device &d : all)
@@ -2532,6 +2550,7 @@ void MainWindow::apply()
             return;
         m_able = able;
         m_alertSettings->setCameras(firstLenses(m_cams), able);
+        m_groupingSettings->setCameras(firstLenses(m_cams), able);
         m_events->setRecognises(able);
         readLabels();
     }, [](const QString &) {});

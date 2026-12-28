@@ -4,7 +4,7 @@
 // visit share a row, which opens up to show each of them as a row of its own.
 // Painted rather than made of widgets, since there can be thousands in a day.
 #pragma once
-#include "Recordings.h"
+#include "Alerts.h"
 #include <QAbstractScrollArea>
 #include <optional>
 
@@ -24,11 +24,10 @@ public:
         bool open = false;          // each of them follows as a row of its own, which is
         bool inside = false;
     };
-    static constexpr int Pause = 300; // seconds without anything of a kind, before the next time is a visit of its own
     // Dogs in the yard, or someone who mows it, are seen again and again and would leave no room for anything else: what a
     // camera sees of the same kind without a longer break is one row. So whoever comes while the dogs are out still has a
     // row of their own. The doorbell, packages, lines and zones aren't put together. Takes the latest first and returns them so.
-    static QList<Item> visits(const QList<Item> &all);
+    static QList<Item> visits(const QList<Item> &all, const alerts::Grouping &how = {});
     static QList<Item> inside(const Item &visit); // its rows, the latest first
     struct Wanted {
         Item item;

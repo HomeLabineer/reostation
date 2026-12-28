@@ -49,6 +49,8 @@ public:
     void setGroups(const QList<CameraGroup> &all);
     void setRecognises(const QHash<int, int> &able); // what each camera can, as far as that is known
     void setBoxes(bool on) { m_boxes = on; }
+    void setGrouping(const alerts::Grouping &how); // as it is set; the menu can turn it on or off for now
+    QPushButton *saveAll() const { return m_saveAll; }
     void play(int index, int offset); // tenths of a second from the start of the event
     void setPaused(bool on);
 
@@ -88,6 +90,7 @@ private:
     QString monthKey(int channel) const;
     void shape();
     void showPlayer();
+    void findVisit(); // that the event in the player is part of
     void stopPlayer();
     void playAsked();
     int askedAt() const; // in the list
@@ -107,8 +110,10 @@ private:
     std::shared_ptr<EventJob> m_job;
     QDate m_jobDay;
     bool m_active = false, m_boxes = false;
+    alerts::Grouping m_how;
 
     std::optional<EventList::Item> m_event; // in the player
+    std::optional<EventList::Item> m_visit; // it is part of this one
     std::optional<EventList::Item> m_asked; // see openEvent()
     bool m_toPlay = false, m_inView = false;
     QDateTime m_now, m_wentTo;
@@ -125,6 +130,6 @@ private:
     QList<QToolButton *> m_kinds;
     QLabel *m_hint, *m_count, *m_clock, *m_title, *m_about;
     QWidget *m_side, *m_controls;
-    QPushButton *m_open, *m_save;
+    QPushButton *m_open, *m_save, *m_saveAll;
     QTimer *m_again, *m_soon;
 };
