@@ -87,6 +87,7 @@ public:
     QSet<int> mute;   // cameras that show nothing live, without a word about it. Native protocol only
     bool gone = false; // as without a network: nothing comes or goes, but nobody is told
     QSet<int> offline;
+    QSet<int> noTalk; // cameras without a loudspeaker
     QSet<int> full; // no place left to play recordings of these cameras
     QString password = QStringLiteral("demo");
     std::function<bool(const QString &line)> order; // what can be typed, also as a web command
@@ -321,6 +322,8 @@ private:
             return;
         }
         case 10:
+            if (m_stage.noTalk.contains(ch))
+                return reply(cmd, id, 400, {});
             return reply(cmd, id, 200, kXml + "<body>\n<TalkAbility version=\"1.1\">\n<duplexList>\n<duplex>FDX</duplex>\n</duplexList>\n<audioStreamModeList>\n"
                          "<audioStreamMode>followVideoStream</audioStreamMode>\n</audioStreamModeList>\n<audioConfigList>\n<audioConfig>\n<audioType>adpcm</audioType>\n"
                          "<sampleRate>16000</sampleRate>\n<samplePrecision>16</samplePrecision>\n<lengthPerEncoder>1024</lengthPerEncoder>\n<soundTrack>mono</soundTrack>\n"
@@ -873,6 +876,13 @@ private:
                 one["battery"] = QJsonObject{{"permit", 6}, {"ver", 1}};
                 chn[battery] = one;
             }
+            for (int cam : std::as_const(stage->noTalk))
+                if (cam >= 0 && cam < chn.size()) { // a recorder leaves out what a camera can't do
+                    QJsonObject one = chn[cam].toObject();
+                    for (const char *k : {"talk", "alarmAudio", "customAudio", "supportAudioAlarm", "supportQuickReplyPlay"})
+                        one.remove(QLatin1StringView(k));
+                    chn[cam] = one;
+                }
             a["abilityChn"] = chn;
             v["Ability"] = a;
             return yes(v);
@@ -1264,7 +1274,11 @@ int main(int argc, char **argv)
                 if (!native.isListening() && !stage.gone)
                     listen(native, "port");
                 stage.broken.clear(), stage.mute.clear(), stage.handles = true, stage.oneStream = false;
-            } else if (what == u"mute")
+            } else if (what == u"notalk") // a camera without a loudspeaker
+                stage.noTalk << rest.toInt() - 1;
+            else if (what == u"cantalk") // all of them again
+                stage.noTalk.clear();
+            else if (what == u"mute")
                 stage.mute << rest.toInt() - 1;
             else if (what == u"newest") // it doesn't look at the handles of live streams
                 stage.handles = false;

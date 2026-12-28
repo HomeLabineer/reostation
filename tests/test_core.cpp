@@ -419,6 +419,21 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(bc::Error, ptz::move(h, 1, "Left", 0));
     }
     // FFmpeg must hear in the packets what went in.
+    void twoWayAudioIsOnlyDeniedWhenClear()
+    {
+        const auto list = [](const char *json) { return QJsonDocument::fromJson(json).array(); };
+        const auto all = list(R"([{"talk":{"permit":0,"ver":1},"live":{"ver":1}},{"talk":{"permit":0,"ver":0}},{"live":{"ver":1}},{},{"live":{"ver":1},"supportAudioAlarm":{"ver":1}}])");
+        QCOMPARE(deter::talks(all, 0), std::optional(true));
+        QCOMPARE(deter::talks(all, 1000), std::optional(true)); // of the second recorder
+        QCOMPARE(deter::talks(all, 1), std::optional(false));
+        QCOMPARE(deter::talks(all, 2), std::optional(false));
+        QCOMPARE(deter::talks(all, 3), std::optional<bool>()); // says nothing at all
+        QCOMPARE(deter::talks(all, 4), std::optional<bool>()); // has a loudspeaker
+        QCOMPARE(deter::talks(all, 9), std::optional<bool>());
+        QCOMPARE(deter::talks(list(R"([{"live":{"ver":1}},{"snap":{"ver":1}}])"), 0), std::optional<bool>()); // firmware that never mentions it
+        QCOMPARE(deter::talks({}, 0), std::optional<bool>());
+    }
+
     void talkIsUnderstood()
     {
         const QByteArray xml = "<TalkAbility><duplexList><duplex>FDX</duplex></duplexList><audioStreamModeList><audioStreamMode>followVideoStream</audioStreamMode>"
@@ -1195,6 +1210,8 @@ private slots:
         QVERIFY(can.light && !can.lit && can.siren);
         QVERIFY(!deter::read(http, 7).light && deter::read(http, 7).siren);
         QVERIFY(!deter::read(http, 1).siren);
+        QCOMPARE(deter::read(http, 4).talks, std::optional(true));
+        QCOMPARE(deter::read(http, 1).talks, std::optional(false));
         deter::setLight(http, 1004, true);
         QCOMPARE(nvr.sent.last().second, (QJsonObject{{"WhiteLed", QJsonObject{{"channel", 4}, {"state", 1}}}}));
         QVERIFY(deter::read(http, 4).lit);

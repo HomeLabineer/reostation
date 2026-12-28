@@ -11,7 +11,7 @@ Answer the door, talk through a camera, and move cameras that can turn.
 
 ## Good to know
 
-- **Can't talk?** Not every camera supports two-way audio, and only one person can talk through a camera at a time.
+- **Can't talk?** Not every camera supports two-way audio. If yours doesn't, there's no **Hold to talk** button. Only one person can talk through a camera at a time.
 - **How long can I talk?** Up to two minutes at a time. Then hold the button again.
 - **Do I miss it with the window closed?** Not if ReoStation runs in the tray. See [Alerts](alerts.md).
 - **Zoom, sound, quality or a separate window?** See [Live view](live.md).

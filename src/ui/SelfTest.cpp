@@ -2588,6 +2588,63 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             live->maximise(cam);
             rest(500);
             check("other cameras have none", !say->isVisible());
+            // Hold to talk is only there where the camera can
+            auto *talk = live->findChild<QToolButton *>(QStringLiteral("talk"));
+            auto *lamp = live->findChild<QToolButton *>(QStringLiteral("light"));
+            auto *bar = live->findChild<QWidget *>(QStringLiteral("talkBar"));
+            const auto microphone = std::exchange(Talker::microphone, [](int rate, int bytes) -> Talker::Read {
+                return [ms = bytes * 500 / rate](QByteArray &to) {
+                    QThread::msleep(ulong(ms));
+                    to.fill('\7');
+                };
+            });
+            Talker::dry = false; // the pretend recorder has nobody to disturb
+            const auto quiet = [&](LiveView *l) { return l->talker()->state() == Talker::State::Quiet; };
+            const auto hold = [&](LiveView *l, bool down) { // V, as someone would
+                l->window()->activateWindow();
+                waitFor([&] { return l->isActiveWindow(); }, 3000);
+                down ? QTest::keyPress(l, Qt::Key_V) : QTest::keyRelease(l, Qt::Key_V);
+            };
+            check("a camera that can talk has the button", talk->isVisible() && live->deterrents().value(cam).talks == std::optional(true));
+            hold(live, true);
+            check("and V works", waitFor([&] { return live->talker()->state() == Talker::State::Talking; }, 8000));
+            hold(live, false);
+            check("until it's let go", waitFor([&] { return quiet(live); }, 3000));
+            live->maximise(-1);
+            order(QStringLiteral("notalk %1").arg(cam + 1));
+            order(QStringLiteral("notalk %1").arg(first + 1));
+            live->maximise(cam);
+            check("one without two-way audio has none", waitFor([&] { return !talk->isVisible() && lamp->isVisible() && bar->isVisible(); }, 8000));
+            rest(300);
+            shot(QStringLiteral("extras-no-talk"));
+            hold(live, true);
+            check("and V does nothing", quiet(live));
+            hold(live, false);
+            live->maximise(first);
+            check("with nothing else either, the bar is gone", waitFor([&] { return live->deterrents().value(first).talks == std::optional(false) && !bar->isVisible(); }, 8000));
+            rest(300);
+            shot(QStringLiteral("extras-no-bar"));
+            {
+                QPointer<CameraWindow> mute = w->openWindow(cam);
+                auto *there = mute->live()->findChild<QToolButton *>(QStringLiteral("talk"));
+                mute->live()->setResting(false);
+                check("nor in a window of its own", waitFor([&] { return mute->live()->deterrents().contains(cam) && !there->isVisible() && mute->live()->findChild<QToolButton *>(QStringLiteral("light"))->isVisible(); }, 8000));
+                rest(300);
+                mute->grab().save(dir + QStringLiteral("/extras-window-no-talk.png"));
+                hold(mute->live(), true);
+                check("where V does nothing, too", quiet(mute->live()));
+                hold(mute->live(), false);
+                mute->close();
+            }
+            live->maximise(2);
+            check("the others keep it", waitFor([&] { return talk->isVisible() && live->deterrents().value(2).talks == std::optional(true); }, 8000));
+            live->setCameras(w->cameras()); // as after connecting: nobody has been asked yet
+            live->maximise(cam);
+            check("and while nobody knows, it's there", talk->isVisible() && !live->deterrents().contains(cam));
+            check("until the camera says no", waitFor([&] { return !talk->isVisible(); }, 8000));
+            order(QStringLiteral("cantalk"));
+            Talker::dry = true;
+            Talker::microphone = microphone;
             // Looking for devices
             find::port = devices::all()[0].ep.port;
             find::last = 1;

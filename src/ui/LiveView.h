@@ -151,6 +151,7 @@ private:
     void updateTileBar(Tile &t);
     void updateEditPanel();
     void updateTalk();
+    bool canTalk() const; // through the open camera. Also while nobody knows, so that no working button is missing
     void updatePad();
     void updateDeter(); // light, siren and messages
     void openHome(); // the part of the picture the open camera starts with

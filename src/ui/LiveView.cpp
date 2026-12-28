@@ -414,6 +414,7 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     auto *talkRow = new QHBoxLayout(m_talkBar);
     talkRow->setContentsMargins(2, 2, 2, 2);
     m_talk = new QToolButton;
+    m_talk->setObjectName(QStringLiteral("talk"));
     m_talk->setIcon(theme::icon(QStringLiteral("mic"), Qt::white));
     m_talk->setIconSize({20, 20});
     m_talk->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -537,10 +538,12 @@ void LiveView::answer(int channel)
         setSound(channel);
 }
 
+bool LiveView::canTalk() const { return m_deter.value(devices::firstLens(m_single)).talks.value_or(true); }
+
 void LiveView::setTalking(bool on)
 {
     const Tile *t = tile(m_single);
-    if (!on || !t || !t->cam.online || !m_active) {
+    if (!on || !t || !t->cam.online || !m_active || !canTalk()) {
         m_talker->stop();
         return;
     }
@@ -579,12 +582,14 @@ void LiveView::updateTalk()
     // Its own voice would come back out of the loudspeakers here, and go round again.
     for (Tile *one : m_tiles)
         one->view->setAudioTrack(one->cam.channel == m_sound && state == Talker::State::Quiet);
-    m_talkBar->setVisible(t && m_active && t->cam.online && (!m_resting || state != Talker::State::Quiet));
     m_talk->setText(state == Talker::State::Talking ? tr("Talking. Release to listen") : state == Talker::State::Connecting ? tr("Connecting…") : tr("Hold to talk"));
     m_level->setVisible(state == Talker::State::Talking);
     m_talkBar->setProperty("on", state == Talker::State::Talking);
     m_talkBar->style()->polish(m_talkBar);
     updateDeter();
+    m_talk->setVisible(canTalk() || state != Talker::State::Quiet); // not away from under someone's finger
+    const bool any = !m_talk->isHidden() || !m_light->isHidden() || !m_siren->isHidden() || !m_say->isHidden();
+    m_talkBar->setVisible(any && t && m_active && t->cam.online && (!m_resting || state != Talker::State::Quiet));
     m_talkBar->adjustSize();
     m_talkBar->move((m_canvas->width() - m_talkBar->width()) / 2, m_canvas->height() - m_talkBar->height() - 18);
     m_talkBar->raise();
