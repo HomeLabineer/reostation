@@ -2,6 +2,17 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.41.0 (2026-12-28)
+
+### Added
+
+- The screen stays on and doesn't lock while live video or a playing recording is in full screen
+- Delete your own layout with a button right next to the layout list
+
+### Fixed
+
+- *Hold to talk* no longer shows on cameras without two-way audio
+
 ## 0.40.1 (2026-12-27)
 
 ### Added
