@@ -38,7 +38,7 @@ The list beside the video shows the latest alerts, with the best view of each. A
 - **Whose alerts?** In the same menu, pick **Cameras on screen**, **All cameras**, single cameras or one of your groups. None of this changes the filters on the Events page.
 - **Click an alert** to play it on the Events page. If your filters or cameras there would hide it, it's shown anyway, and your choices stay as they are.
 - **No picture yet?** ReoStation makes it from the recording once the event is over. That can take a moment, because it asks the recorder for one thing at a time.
-- **A number and an arrow on an alert?** The camera saw the same kind of activity again and again, like the dogs in the yard, or you mowing the lawn. That's one alert, with the time from start to end. Click it to see each one, and click one of those to play it. People, vehicles, animals and motion stay separate. After a break of five minutes, there's a new alert.
+- **A number and an arrow on an alert?** The camera saw the same kind of activity again and again, like the dogs in the yard, or you mowing the lawn. That's one alert, with the time from start to end. Click it to see each one, and click one of those to play it. People, vehicles, animals and motion stay separate. After a break of five minutes, there's a new alert. To see every alert for a moment, turn off **Group repeated alerts** in the menu at the top. For good, change it in [ReoStation settings](settings.md), under **Grouped alerts**.
 - **Older alerts?** The list goes back up to seven days and holds 40 alerts. Everything else is on the Events page.
 - **Battery cameras** aren't woken up for this. Their alerts appear when they notice something, or once you've seen that day on the Events page.
 

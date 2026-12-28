@@ -9,6 +9,7 @@
 #include "Timeline.h"
 #include "Volumes.h"
 #include "AlertSettings.h"
+#include "GroupingSettings.h"
 #include "CarePanel.h"
 #include "WeekEditor.h"
 #include "CutPage.h"
@@ -2103,6 +2104,41 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             shot(QStringLiteral("visits"));
             click(list->pictureRect(v, 1));
             check("a click on one plays that one", waitFor([&] { return ev->video()->hasPicture() && ev->now() >= dogs[2].start.addSecs(-5) && ev->now() <= dogs[2].end.addSecs(6); }, 12000));
+            std::pair<QDateTime, QDateTime> range;
+            const auto listen = QObject::connect(ev, &EventsPage::saveRequested, w, [&](const QList<int> &, const QDateTime &from, const QDateTime &to) { range = {from, to}; });
+            const auto closed = [&] {
+                rest(300);
+                for (auto *d : w->findChildren<QDialog *>())
+                    if (d->isVisible())
+                        d->reject();
+                rest(100);
+            };
+            check("all of a visit can be saved", ev->saveAll()->isVisible() && ev->saveAll()->text().contains(u'4'));
+            shot(QStringLiteral("visits-playing"));
+            ev->saveAll()->click();
+            check("from the first to the last", range == std::pair(dogs[0].start.addSecs(-5), dogs[3].end.addSecs(5)));
+            closed();
+            list->setFocus();
+            QTest::keyClick(list, Qt::Key_S);
+            check("or only the one that plays", range == std::pair(dogs[2].start.addSecs(-5), dogs[2].end.addSecs(5)));
+            closed();
+            QTest::keyClick(list, Qt::Key_S, Qt::ShiftModifier);
+            check("also with the keyboard", range.first == dogs[0].start.addSecs(-5));
+            closed();
+            QObject::disconnect(listen);
+            // The menu turns it on and off for this list, until it is set anew.
+            const auto grouped = [&](QWidget *in, const char *menu) -> QAction * {
+                for (QAction *x : in->findChild<QMenu *>(QString::fromLatin1(menu))->actions())
+                    if (x->text() == u"Group repeated alerts")
+                        return x;
+                return nullptr;
+            };
+            QAction *here = grouped(ev, "eventCameras"), *there = grouped(w->recent(), "recentCameras");
+            check("both menus have it, checked", here && there && here->isChecked() && there->isChecked());
+            here->trigger();
+            check("unchecked, each one has a row", list->items().size() == rows + 3 && !ev->saveAll()->isVisible() && there->isChecked() && w->groupingSettings()->grouping().on);
+            here->trigger();
+            check("and back", list->items().size() == rows && ev->saveAll()->isVisible() && here->isChecked());
             click(list->arrowRect(v));
             check("the arrow opens it", list->items().size() == rows + 4 && list->items()[v + 1].what.start == dogs[3].start && list->selected() == v);
             check("each one has its three", waitFor([&] { return ev->store().entry(EventStore::key(3, dogs[1])).ready(); }, 30000));
@@ -2115,6 +2151,46 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("and can be played", waitFor([&] { return ev->video()->hasPicture() && ev->now() >= dogs[2].start.addSecs(-5) && ev->now() <= dogs[2].end.addSecs(6) && list->selected() == v + 2; }, 12000));
             click(list->arrowRect(v));
             check("closed, the row stands for all", list->items().size() == rows && list->selected() == v);
+            // As it is set.
+            GroupingSettings *set = w->groupingSettings();
+            auto *on = set->findChild<QCheckBox *>(QStringLiteral("grouping"));
+            auto *breaks = set->findChild<QComboBox *>(QStringLiteral("groupingPause"));
+            auto *advanced = set->findChild<QPushButton *>(QStringLiteral("groupingAdvanced"));
+            w->showSettings();
+            rest(500);
+            const auto see = [&](const QString &name) {
+                if (auto *area = set->window()->findChild<SettingsPage *>()->findChild<QScrollArea *>())
+                    area->ensureWidgetVisible(set, 0, 60);
+                rest(300);
+                shot(name);
+            };
+            see(QStringLiteral("visits-settings"));
+            check("by default it groups all, after five minutes", on->isChecked() && breaks->currentData().toInt() == 5 && set->box(Detection::Person)->isChecked() && set->box(Detection::Motion)->isChecked() && set->note().isEmpty());
+            on->click();
+            check("it can be turned off", list->items().size() == rows + 3 && !breaks->isEnabled() && !here->isChecked() && !there->isChecked());
+            on->click();
+            check("and on again", list->items().size() == rows && breaks->isEnabled());
+            set->box(Detection::Animal)->click();
+            check("or off for one kind", list->items().size() == rows + 3 && !set->box(3, Detection::Animal)->isChecked());
+            set->box(Detection::Animal)->click();
+            breaks->setCurrentIndex(breaks->findData(1));
+            emit breaks->activated(breaks->currentIndex());
+            check("another break is used at once", list->items().size() == rows); // they are closer than that
+            breaks->setCurrentIndex(breaks->findData(5));
+            emit breaks->activated(breaks->currentIndex());
+            check("the cameras are closed away at first", !set->box(3, Detection::Animal)->isVisible());
+            advanced->click();
+            check("and open with a click", set->box(3, Detection::Animal)->isVisible() && set->box(3, Detection::Animal)->isChecked());
+            rest(300);
+            check("in view", !set->box(3, Detection::Animal)->visibleRegion().isEmpty());
+            set->box(3, Detection::Animal)->click();
+            check("one camera can have its own choices", list->items().size() == rows + 3 && set->grouping().cameras.size() == 1 && set->reset(3)->isVisible());
+            rest(200);
+            shot(QStringLiteral("visits-cameras"));
+            set->reset(3)->click();
+            check("and go back to those of all", list->items().size() == rows && set->grouping().cameras.isEmpty() && set->box(3, Detection::Animal)->isChecked());
+            advanced->click();
+            check("closed again", !set->box(3, Detection::Animal)->isVisible());
             // From the list beside live video.
             w->showLive();
             rest(300);

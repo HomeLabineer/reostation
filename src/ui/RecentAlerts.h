@@ -34,7 +34,7 @@ bool shown(int kinds, int buttons);
 QString when(const QDateTime &at, const QDateTime &now); // "2 min ago", or else the time
 QString during(const QDateTime &from, const QDateTime &to, const QDateTime &now); // the same for a visit
 // The latest first, of these cameras, as far as the store knows.
-QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams, int buttons, const QDateTime &now, int most = Most);
+QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams, int buttons, const QDateTime &now, int most = Most, const alerts::Grouping &how = {});
 // Whether to ask for a day again: never asked, or it may have grown since.
 bool stale(const EventStore::Found *known, const QDate &day, const QDateTime &now);
 int pause(int failures); // seconds until the next try
@@ -56,6 +56,7 @@ public:
     void setActive(bool on); // nothing is asked for while it isn't
     void setButtons(int kinds);
     int buttons() const { return m_buttons; }
+    void setGrouping(const alerts::Grouping &how); // as it is set; the menu can turn it on or off for now
     void notice(const alerts::Seen &what); // a camera sees something, or doesn't any more
 
     std::function<bool()> loading, talking; // live video is just starting, or someone speaks: that goes first
@@ -109,6 +110,7 @@ private:
     QList<EventList::Item> m_items; // with those inside the open ones
     QSet<QString> m_open;           // visits, by AlertList::id()
     int m_buttons = recent::Usual;
+    alerts::Grouping m_how;
     bool m_active = false;
     std::shared_ptr<EventJob> m_job;
     QElapsedTimer m_time, m_since; // since it was made, and since live video last changed

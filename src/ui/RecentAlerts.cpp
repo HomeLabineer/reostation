@@ -47,7 +47,7 @@ QString during(const QDateTime &from, const QDateTime &to, const QDateTime &now)
     return from.toString(hm) == to.toString(hm) ? start : start + u'–' + to.toString(hm);
 }
 
-QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams, int buttons, const QDateTime &now, int most)
+QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams, int buttons, const QDateTime &now, int most, const alerts::Grouping &how)
 {
     QList<EventList::Item> all;
     QList<EventList::Item> out;
@@ -71,7 +71,7 @@ QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams
         }
         std::stable_sort(some.begin(), some.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; });
         all += some;
-        out = EventList::visits(all); // one may have begun the day before
+        out = EventList::visits(all, how); // one may have begun the day before
     }
     return out.mid(0, most);
 }
@@ -105,6 +105,7 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QWidget(parent)
     m_pick = new CameraPick(QStringLiteral("recentCameras"));
     m_pick->offerKinds({{Detection::Person, tr("People")}, {Detection::Vehicle, tr("Vehicles")}, {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}});
     m_pick->offerOnScreen();
+    m_pick->offerGrouping();
     m_pick->setKinds(m_buttons);
     m_pick->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_pick->setFixedHeight(32); // so that the button beside it is as high up as in the other sidebar
@@ -117,6 +118,11 @@ RecentAlerts::RecentAlerts(EventStore *store, QWidget *parent) : QWidget(parent)
     connect(m_pick, &CameraPick::kindToggled, this, [this](int kind, bool on) {
         m_buttons = on ? m_buttons | kind : m_buttons & ~kind;
         emit buttonsChanged(m_buttons);
+        fill();
+        next();
+    });
+    connect(m_pick, &CameraPick::groupedToggled, this, [this](bool on) {
+        m_how.on = on;
         fill();
         next();
     });
@@ -260,6 +266,14 @@ void RecentAlerts::setButtons(int kinds)
     m_pick->setKinds(kinds);
     fill();
     next();
+}
+
+void RecentAlerts::setGrouping(const alerts::Grouping &how)
+{
+    m_how = how;
+    m_pick->setGrouped(how.on);
+    fill();
+    next(); // fewer rows go further back
 }
 
 void RecentAlerts::notice(const alerts::Seen &what)
@@ -487,7 +501,7 @@ void RecentAlerts::fill()
         return;
     const QDateTime t = now();
     m_items.clear();
-    auto all = recent::latest(*m_store, m_on, m_buttons, t);
+    auto all = recent::latest(*m_store, m_on, m_buttons, t, recent::Most, m_how);
     for (EventList::Item &i : all) {
         i.open = !i.each.isEmpty() && m_open.contains(AlertList::id(i));
         m_items << i;

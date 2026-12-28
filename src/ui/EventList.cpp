@@ -29,14 +29,14 @@ EventList::EventList(EventStore *store, QWidget *parent) : QAbstractScrollArea(p
     verticalScrollBar()->setSingleStep(40);
 }
 
-QList<EventList::Item> EventList::visits(const QList<Item> &all)
+QList<EventList::Item> EventList::visits(const QList<Item> &all, const alerts::Grouping &how)
 {
     QList<Item> out;
     QHash<std::pair<int, int>, qsizetype> visit; // the last one of each camera and kind
     for (auto i = all.crbegin(); i != all.crend(); ++i) {
         const int kind = Timeline::mainKind(i->what.kinds);
-        if (!(i->what.kinds & (Detection::Visitor | Detection::Special))) {
-            if (const auto v = visit.constFind({i->channel, kind}); v != visit.constEnd() && out[*v].last.secsTo(i->what.start) <= Pause) {
+        if (how.wants(i->channel, kind) && !(i->what.kinds & (Detection::Visitor | Detection::Special))) {
+            if (const auto v = visit.constFind({i->channel, kind}); v != visit.constEnd() && out[*v].last.secsTo(i->what.start) <= how.pause * 60) {
                 Item &one = out[*v];
                 if (one.each.isEmpty())
                     one.each << one.what;

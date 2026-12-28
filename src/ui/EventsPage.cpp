@@ -149,6 +149,12 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     m_later = button(QStringLiteral("next"), tr("Next day"), [this] { setDay(m_days.first().addDays(1)); });
     bar->addWidget(m_later);
     m_cameraButton = new CameraPick(QStringLiteral("eventCameras"));
+    m_cameraButton->offerGrouping();
+    connect(m_cameraButton, &CameraPick::groupedToggled, this, [this](bool on) {
+        m_how.on = on;
+        fill();
+        next();
+    });
     connect(m_cameraButton, &CameraPick::chosen, this, [this](const QSet<int> &some) {
         choose(some);
         emit chosenByHand(some);
@@ -262,6 +268,13 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     actions->addStretch();
     actions->addWidget(m_open);
     actions->addWidget(m_save);
+    m_saveAll = new QPushButton;
+    m_saveAll->setObjectName(QStringLiteral("saveVisit"));
+    m_saveAll->setIcon(theme::icon(QStringLiteral("save")));
+    connect(m_saveAll, &QPushButton::clicked, this, [this] {
+        if (m_visit)
+            emit saveRequested({m_visit->channel}, m_visit->what.start.addSecs(-kAfter), m_visit->last.addSecs(kAfter));
+    });
     auto *right = new QVBoxLayout(m_side);
     right->setContentsMargins(0, 0, 0, 0);
     right->setSpacing(8);
@@ -271,6 +284,8 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     right->addWidget(m_title);
     right->addWidget(m_about);
     right->addLayout(actions);
+    right->addWidget(m_saveAll, 0, Qt::AlignRight);
+    m_saveAll->hide();
     right->addStretch();
 
     connect(m_video, &MpvWidget::videoSizeChanged, this, &EventsPage::shape);
@@ -594,6 +609,14 @@ void EventsPage::setRecognises(const QHash<int, int> &able)
     fill();
 }
 
+void EventsPage::setGrouping(const alerts::Grouping &how)
+{
+    m_how = how;
+    m_cameraButton->setGrouped(how.on);
+    fill();
+    next();
+}
+
 void EventsPage::fill()
 {
     const int mask = kindMask();
@@ -641,7 +664,7 @@ void EventsPage::fill()
         if (asked && askedDay == day)
             some << *asked;
         std::stable_sort(some.begin(), some.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; }); // latest first
-        const auto rows = EventList::visits(some);
+        const auto rows = EventList::visits(some, m_how);
         items += rows;
         found += some.size();
         const bool hidden = filtered + unrecognised > before;
@@ -655,6 +678,7 @@ void EventsPage::fill()
     if (!several || (all && items.isEmpty())) // then one text says it for all
         heads.clear();
     m_list->setItems(items, heads);
+    findVisit();
     if (m_asked && m_inView && m_list->selected() == askedAt()) // others may have come in above it
         m_list->select(m_list->selected(), false);
     if (!m_asked || std::all_of(m_days.begin(), m_days.end(), [&](const QDate &d) { return d < m_asked->what.start.date() || loaded(d); }))
@@ -823,6 +847,7 @@ void EventsPage::play(int index, int offset)
     m_video->setPaused(false);
     m_video->setMuted(m_muted);
     shape();
+    findVisit();
     showPlayer();
 }
 
@@ -847,9 +872,24 @@ void EventsPage::stopPlayer()
     m_video->stop();
     m_video->setMessage({});
     m_event.reset();
+    findVisit();
     m_now = {};
     m_paused = m_over = false;
     showPlayer();
+}
+
+void EventsPage::findVisit()
+{
+    m_visit.reset();
+    if (m_event)
+        for (const EventList::Item &i : m_list->items())
+            if (i.channel == m_event->channel && std::ranges::any_of(i.each, [this](const Detection &d) { return d.start == m_event->what.start && d.kinds == m_event->what.kinds; }))
+                m_visit = i;
+    m_saveAll->setVisible(m_visit.has_value());
+    if (!m_visit)
+        return;
+    m_saveAll->setText(tr("Save all %1 sightings").arg(m_visit->each.size()));
+    m_saveAll->setToolTip(tr("One clip from the first to the last, %1 to %2 (Shift+S)").arg(m_visit->what.start.toString(QStringLiteral("HH:mm:ss")), m_visit->last.toString(QStringLiteral("HH:mm:ss"))));
 }
 
 void EventsPage::showPlayer()
@@ -898,7 +938,7 @@ void EventsPage::keyPressEvent(QKeyEvent *e)
     case Qt::Key_Space: setPaused(!m_paused); break;
     case Qt::Key_M: m_sound->click(); break;
     case Qt::Key_R: m_open->click(); break;
-    case Qt::Key_S: m_save->click(); break;
+    case Qt::Key_S: (e->modifiers() & Qt::ShiftModifier ? m_saveAll : m_save)->click(); break;
     default: QWidget::keyPressEvent(e);
     }
 }

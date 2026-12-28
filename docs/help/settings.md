@@ -25,6 +25,7 @@ These settings only change ReoStation on this computer, not your cameras.
 - **Sound:** a separate volume for each camera.
 - **Video labels:** camera names, and the date and time, on your screen only.
 - **Doorbell and Alerts:** what ReoStation tells you about. See [Alerts](alerts.md).
+- **Grouped alerts:** when a camera keeps seeing the same kind of activity, show that as one row. Choose which kinds, and how long a break starts a new row. **Advanced** has choices for each camera. See [Events](events.md).
 - **Background:** keep running in the tray, start when you sign in, and open in full screen.
 - **Updates:** check for a new version once a day. This is off until you turn it on.
 - **Floodlights and sirens:** which buttons work, and which ask for your PIN.

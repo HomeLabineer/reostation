@@ -63,6 +63,10 @@ Settings Settings::load()
     for (const auto &[key, time] : {std::pair(QStringLiteral("alerts/from"), &s.alerts.from), std::pair(QStringLiteral("alerts/to"), &s.alerts.to)})
         if (const QTime t = QTime::fromString(f.value(key).toString(), QStringLiteral("HH:mm")); t.isValid())
             *time = t;
+    s.grouping.on = f.value(QStringLiteral("visits/on"), s.grouping.on).toBool(); // "group" is what groups of cameras begin with
+    s.grouping.kinds = f.value(QStringLiteral("visits/kinds"), s.grouping.kinds).toInt() & alerts::Grouping::All;
+    s.grouping.cameras = alerts::Rules::readKinds(f.value(QStringLiteral("visits/cameras")).toString()); // the same "camera:kinds" form
+    s.grouping.pause = qBound(1, f.value(QStringLiteral("visits/pause"), s.grouping.pause).toInt(), 24 * 60);
     s.tray = f.value(QStringLiteral("view/tray"), s.tray).toBool();
     s.startFull = f.value(QStringLiteral("view/startFull"), s.startFull).toBool();
     s.trayTold = f.value(QStringLiteral("view/trayTold"), s.trayTold).toBool();
@@ -132,9 +136,14 @@ void Settings::save() const
     alerts::Rules form;
     form.kinds = volumes;
     f.setValue(QStringLiteral("sound/volumes"), form.kindsText());
+    form.kinds = grouping.cameras;
+    f.setValue(QStringLiteral("visits/cameras"), form.kindsText());
     f.setValue(QStringLiteral("alerts/quiet"), alerts.quiet);
     f.setValue(QStringLiteral("alerts/from"), alerts.from.toString(QStringLiteral("HH:mm")));
     f.setValue(QStringLiteral("alerts/to"), alerts.to.toString(QStringLiteral("HH:mm")));
+    f.setValue(QStringLiteral("visits/on"), grouping.on);
+    f.setValue(QStringLiteral("visits/kinds"), grouping.kinds);
+    f.setValue(QStringLiteral("visits/pause"), grouping.pause);
     f.setValue(QStringLiteral("view/tray"), tray);
     f.setValue(QStringLiteral("view/trayTold"), trayTold);
     f.setValue(QStringLiteral("view/startFull"), startFull);

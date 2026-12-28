@@ -22,6 +22,7 @@ class QLineEdit;
 class CutPage;
 class DoorWatch;
 class AlertSettings;
+class GroupingSettings;
 class EventsPage;
 class LiveView;
 class PlaybackView;
@@ -66,6 +67,7 @@ public:
     void toFront(); // from the tray, or when ReoStation is started again
     void quit();
     AlertSettings *alertSettings() const { return m_alertSettings; }
+    GroupingSettings *groupingSettings() const { return m_groupingSettings; }
     void setTray(bool on); // here and in the settings
     bool toastShown() const;
     QString toastText() const;
@@ -255,6 +257,7 @@ private:
     KeepAwake *m_awake;
     alerts::Judge m_judge;
     AlertSettings *m_alertSettings;
+    GroupingSettings *m_groupingSettings;
     QSystemTrayIcon *m_tray = nullptr;
     QCheckBox *m_trayBox, *m_autoBox, *m_fullBox;
     QHash<int, int> m_able;
