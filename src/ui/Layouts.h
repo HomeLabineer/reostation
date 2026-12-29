@@ -40,6 +40,9 @@ QList<QList<int>> chunks(const QList<int> &channels, int perPage);
 // Presets follow the shape of each camera and of the window. The first channels get the large places.
 QList<Placement> arrange(Preset p, const QList<int> &channels, const QHash<int, double> &shapes, const QSizeF &area);
 
+// The same cameras once more, arranged for a page of another shape: in the order they had, and one or two that stood out still do.
+QList<Placement> refit(const QList<Placement> &tiles, const QHash<int, double> &shapes, const QSizeF &area);
+
 // Puts a camera into the largest place; whoever had it takes the camera's own, if it has one.
 QList<Placement> enlarge(QList<Placement> tiles, int channel);
 
