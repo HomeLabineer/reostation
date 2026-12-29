@@ -3643,6 +3643,9 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 good &= !tiles[i].at.isValid() || qAbs(at - middle) < tiles[i].width / 2 + 12; // above its own time
                 good &= !i || qAbs(tiles[i].x - tiles[i - 1].x - tiles[i - 1].width) < 0.5;
             }
+            if (!good || tiles.last().x + tiles.last().width < film->width() - 1)
+                for (const auto &t : tiles)
+                    std::printf("      %.1f wide %.1f: %s\n", t.x, t.width, qPrintable(t.at.toString(QStringLiteral("HH:mm:ss"))));
             check("side by side, each above its time", good && tiles.first().x <= 0 && tiles.last().x + tiles.last().width >= film->width() - 1);
             // After 14:34 nothing was recorded.
             check("empty where nothing was recorded", !tiles.last().at.isValid());

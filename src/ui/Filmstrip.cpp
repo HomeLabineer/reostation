@@ -88,6 +88,9 @@ void Filmstrip::refresh()
         for (const Span &s : from->footage) {
             if (s.end <= a || s.start >= b)
                 continue;
+            // The last moments of one that belongs to the picture next to it would only show the same again.
+            if ((s.start < a || s.end > b) && qMax(a, s.start).msecsTo(qMin(b, s.end)) < qMin(6000.0, seconds * 250))
+                continue;
             const QDateTime near = qBound(s.start, middle, s.end.addSecs(-1));
             if (!best.isValid() || qAbs(near.secsTo(middle)) < qAbs(best.secsTo(middle)))
                 best = near;
