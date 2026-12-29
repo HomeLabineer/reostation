@@ -9,7 +9,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace layouts {
 
@@ -89,6 +91,14 @@ static Pack fitRows(const QList<double> &shape, const QRectF &area)
     return best;
 }
 
+static QRectF bounds(const Pack &p)
+{
+    QRectF all;
+    for (const QRectF &r : p.rects)
+        all |= r;
+    return all;
+}
+
 static Pack large(const QList<double> &shape, int big, const QSizeF &area)
 {
     if (shape.size() <= big)
@@ -96,26 +106,41 @@ static Pack large(const QList<double> &shape, int big, const QSizeF &area)
     const auto bigs = shape.first(big), rest = shape.sliced(big);
     Pack best;
     double bestScore = -1;
-    for (int pass = 0; pass < 2 && bestScore < 0; ++pass)
+    for (int pass = 0; pass < 2 && bestScore < 0; ++pass) {
+        double tried[] = {-1, -1}; // where the large ones ended last time; often that stays the same
         for (int split = 50; split <= 88; split += 2)
             for (bool side : {true, false}) {
                 const double f = split / 100.0, w = area.width(), h = area.height();
-                const QRectF a = side ? QRectF(0, 0, w * f, h) : QRectF(0, 0, w, h * f);
-                const QRectF b = side ? QRectF(w * f, 0, w * (1 - f), h) : QRectF(0, h * f, w, h * (1 - f));
-                const Pack pa = fitRows(bigs, a), pb = fitRows(rest, b);
-                double smallestBig = 1e18, largestSmall = 0;
-                for (const auto &r : pa.rects)
-                    smallestBig = qMin(smallestBig, r.width() * r.height());
-                for (const auto &r : pb.rects)
-                    largestSmall = qMax(largestSmall, r.width() * r.height());
-                if (!pass && smallestBig < 2 * largestSmall)
-                    continue; // "large" has to look large
-                const double score = pa.covered + pb.covered;
-                if (score > bestScore) {
+                const Pack pa = fitRows(bigs, side ? QRectF(0, 0, w * f, h) : QRectF(0, 0, w, h * f));
+                const QRectF a = bounds(pa);
+                // The others get their share, or also what the large ones leave of theirs.
+                const double share = side ? w * f : h * f, end = side ? a.width() : a.height();
+                for (const double from : {share, end}) {
+                    if (from == end && qFuzzyCompare(std::exchange(tried[side], end), end))
+                        continue;
+                    const Pack pb = fitRows(rest, side ? QRectF(from, 0, w - from, h) : QRectF(0, from, w, h - from));
+                    double smallestBig = 1e18, largestSmall = 0;
+                    for (const auto &r : pa.rects)
+                        smallestBig = qMin(smallestBig, r.width() * r.height());
+                    for (const auto &r : pb.rects)
+                        largestSmall = qMax(largestSmall, r.width() * r.height());
+                    if (!pass && smallestBig < 2 * largestSmall)
+                        continue; // "large" has to look large
+                    const double score = pa.covered + pb.covered;
+                    if (score <= bestScore)
+                        continue;
                     bestScore = score;
-                    best = {pa.rects + pb.rects, score};
+                    // Side by side in the middle, with no gap between them.
+                    const QRectF b = bounds(pb);
+                    const double start = side ? (w - a.width() - b.width()) / 2 : (h - a.height() - b.height()) / 2;
+                    best = {{}, score};
+                    for (const QRectF &r : pa.rects)
+                        best.rects << (side ? r.translated(start - a.left(), 0) : r.translated(0, start - a.top()));
+                    for (const QRectF &r : pb.rects)
+                        best.rects << (side ? r.translated(start + a.width() - b.left(), 0) : r.translated(0, start + a.height() - b.top()));
                 }
             }
+    }
     return best;
 }
 
@@ -152,6 +177,41 @@ QList<Placement> arrange(Preset preset, const QList<int> &channels, const QHash<
         out.append({channels[i], QRectF(r.x() / area.width(), r.y() / area.height(), r.width() / area.width(), r.height() / area.height())});
     }
     return out;
+}
+
+QList<Placement> refit(const QList<Placement> &tiles, const QHash<int, double> &shapes, const QSizeF &area)
+{
+    // As one reads: a camera that begins above the middle of the row's first one is in that row.
+    QList<Placement> left = tiles, order;
+    std::stable_sort(left.begin(), left.end(), [](const Placement &a, const Placement &b) { return a.rect.top() < b.rect.top(); });
+    while (!left.isEmpty()) {
+        const double below = left.first().rect.center().y();
+        const auto end = std::find_if(left.begin(), left.end(), [&](const Placement &p) { return p.rect.top() >= below; });
+        const auto row = left.first(end - left.begin());
+        left.remove(0, row.size());
+        order += row;
+        std::stable_sort(order.end() - row.size(), order.end(), [](const Placement &a, const Placement &b) { return a.rect.left() < b.rect.left(); });
+    }
+    // Wide pictures cover more without looking larger, so the height has to say so as well.
+    QList<Placement> size = order;
+    const auto covers = [](const Placement &p) { return p.rect.width() * p.rect.height(); };
+    std::stable_sort(size.begin(), size.end(), [&](const Placement &a, const Placement &b) { return covers(a) > covers(b); });
+    const auto stands = [&](int n) { // the first n of them, before all others
+        if (size.size() <= n)
+            return false;
+        double lowest = 1, highest = 0;
+        for (qsizetype i = 0; i < size.size(); ++i)
+            i < n ? lowest = qMin(lowest, size[i].rect.height()) : highest = qMax(highest, size[i].rect.height());
+        return covers(size[n - 1]) > 1.9 * covers(size[n]) && lowest > 1.3 * highest;
+    };
+    const int large = stands(1) ? 1 : stands(2) ? 2 : 0;
+    QList<int> channels;
+    for (const Placement &p : std::as_const(order))
+        channels << p.channel;
+    for (int i = 0, to = 0; i < channels.size() && to < large; ++i) // to the front, in the order they had
+        if (std::any_of(size.begin(), size.begin() + large, [&](const Placement &p) { return p.channel == channels[i]; }))
+            channels.move(i, to++);
+    return arrange(large == 1 ? Preset::OneLarge : large == 2 ? Preset::TwoLarge : Preset::Fitted, channels, shapes, area);
 }
 
 QList<Placement> enlarge(QList<Placement> tiles, int channel)

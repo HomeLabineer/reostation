@@ -601,6 +601,7 @@ MainWindow::MainWindow()
         m_playback->goTo(at);
     });
     m_live->setReturn(m_settings.returnAfter);
+    m_live->besideFull = [this] { return (m_settings.sidebarFull ? Sidebar::Width : 0) + (m_settings.recentFull ? Sidebar::Width : 0); };
     m_live->withPin = [this](const QString &why, const std::function<void()> &run) { askPin(why, run); };
     applyButtons();
     connect(m_live, &LiveView::deterrentsKnown, this, &MainWindow::fillDeterrents);

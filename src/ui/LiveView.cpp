@@ -339,6 +339,7 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     row1->addWidget(m_delete);
     m_keepShape = new QCheckBox(tr("Keep video proportions"));
     m_keepShape->setToolTip(tr("Resize without adding black bars"));
+    m_keepShape->setObjectName(QStringLiteral("keepShape"));
     m_keepShape->setChecked(true);
     row2->addWidget(m_keepShape);
     row2->addSpacing(12);
@@ -375,6 +376,28 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     m_removePage = button(tr("Remove page"), tr("Remove this page from the layout"));
     connect(m_removePage, &QToolButton::clicked, this, &LiveView::removeEditPage);
     row0->addWidget(m_removePage);
+    m_fit = button(tr("Fit to…"), tr("Rearrange the cameras for your screen, your window or another shape. Nothing changes until you save."));
+    m_fit->setObjectName(QStringLiteral("fitTo"));
+    m_fit->setPopupMode(QToolButton::InstantPopup);
+    m_fit->setMenu(new QMenu(m_fit));
+    m_fit->menu()->setToolTipsVisible(true);
+    connect(m_fit->menu(), &QMenu::aboutToShow, this, [this] {
+        QMenu *menu = m_fit->menu();
+        menu->clear();
+        const auto add = [&](const QString &name, const QSizeF &area) {
+            QAction *a = menu->addAction(name, this, [this, area] { fitTo(area); });
+            a->setCheckable(true); // the shape it has now; two of them can be the same
+            a->setChecked(area.height() > 0 && qAbs(m_editShape * area.height() / area.width() - 1) < 0.01);
+            return a;
+        };
+        add(tr("This screen, for full screen"), screenArea())
+            ->setToolTip(tr("Leaves room for the sidebars you keep open in full screen.\nTo change them, press F, open or close them, press F again, then pick this."));
+        add(tr("This window"), m_editWindow)->setToolTip(tr("Leaves room for the sidebars that are open now."));
+        menu->addSeparator();
+        for (const auto &[w, h] : {std::pair(4, 3), {3, 2}, {16, 10}, {16, 9}, {21, 9}, {9, 16}})
+            add(w < h ? tr("%1:%2, upright").arg(w).arg(h) : QStringLiteral("%1:%2").arg(w).arg(h), QSizeF(w, h) * 100);
+    });
+    row0->addWidget(m_fit);
     row0->addStretch();
     panel->addLayout(row1);
     panel->addLayout(row0);
@@ -862,8 +885,16 @@ QList<Placement> LiveView::placements() const
 
 int LiveView::pageCount() const { return int(pages().size()); }
 
-QList<QList<Placement>> LiveView::pages() const
+QSizeF LiveView::screenArea() const
 {
+    const QSizeF all = screen()->size();
+    return {qMax(double(m_canvas->minimumWidth()), all.width() - (besideFull ? besideFull() : 0)), all.height()};
+}
+
+QList<QList<Placement>> LiveView::pages(QSizeF area) const
+{
+    if (area.isEmpty())
+        area = m_canvas->size();
     if (m_single >= 0)
         return {{{m_single, QRectF(0, 0, 1, 1)}}};
     if (!m_editor->isHidden())
@@ -879,15 +910,15 @@ QList<QList<Placement>> LiveView::pages() const
     if (const int n = layouts::perPage(m_state.current)) {
         QList<QList<Placement>> out;
         for (const auto &some : layouts::chunks(channels, n))
-            out << layouts::arrange(Preset::Fitted, some, m_state.shapes, m_canvas->size());
+            out << layouts::arrange(Preset::Fitted, some, m_state.shapes, area);
         return out.isEmpty() ? QList<QList<Placement>>{{}} : out;
     }
     if (focus && channels.contains(m_focus)) // only the two of them change places
         channels.swapItemsAt(0, channels.indexOf(m_focus));
     for (Preset p : {Preset::Grid, Preset::OneLarge, Preset::TwoLarge})
         if (m_state.current == layouts::key(p))
-            return {layouts::arrange(p, channels, m_state.shapes, m_canvas->size())};
-    return {layouts::arrange(Preset::Fitted, channels, m_state.shapes, m_canvas->size())};
+            return {layouts::arrange(p, channels, m_state.shapes, area)};
+    return {layouts::arrange(Preset::Fitted, channels, m_state.shapes, area)};
 }
 
 QRect LiveView::page() const
@@ -1792,6 +1823,19 @@ void LiveView::addEditPage()
     editPage(m_editAt + 1);
 }
 
+void LiveView::fitTo(QSizeF area)
+{
+    if (m_editor->isHidden() || area.isEmpty())
+        return;
+    m_editPages[m_editAt] = m_editor->tiles();
+    m_editShape = area.width() / area.height();
+    for (auto &p : m_editPages)
+        p = layouts::refit(p, m_state.shapes, area);
+    m_editor->setTiles(m_editPages[m_editAt]);
+    sync();
+    updateEditPanel();
+}
+
 void LiveView::removeEditPage()
 {
     if (m_editPages.size() < 2)
@@ -1983,13 +2027,17 @@ void LiveView::edit()
 {
     if (m_single >= 0 || m_tiles.isEmpty())
         return;
-    m_editFrom = m_editPages = pages();
+    // One's own keeps its proportions. A new one gets those of the full screen, whatever the window looks like right now.
+    const bool own = m_state.current.startsWith(kCustom) && m_state.find(m_state.current.mid(kCustom.size()));
+    const QSizeF area = own ? QSizeF(page().size()) : screenArea(); // the editing tools take room, but must not change the proportions
+    m_editWindow = m_canvas->size();
+    m_editFrom = m_editPages = pages(area);
     m_editAt = qBound(0, m_page, int(m_editPages.size()) - 1);
     const auto from = m_editPages[m_editAt]; // as saved, whomever the large place follows right now
-    const QRect before = page(); // the editing tools take room, but must not change the proportions
-    m_editShape = double(before.width()) / qMax(1, before.height());
+    m_editShape = area.width() / qMax(1.0, area.height());
     m_name->setText(m_state.current.startsWith(kCustom) ? m_state.current.mid(kCustom.size()) : freeName());
     m_editName = m_name->text();
+    m_keepShape->setChecked(true); // every time: turned off, it is for this once
     m_editPanel->show();
     m_editor->show();
     layout()->activate();

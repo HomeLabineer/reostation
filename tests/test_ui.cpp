@@ -613,6 +613,61 @@ private slots:
                             QVERIFY(t[0].rect.width() * t[0].rect.height() > t[i].rect.width() * t[i].rect.height());
                 }
     }
+    void largeAndSmallStayTogether()
+    {
+        using namespace layouts;
+        const QHash<int, double> shapes{{0, 0.75}, {1, 1.78}, {2, 3.56}, {3, 1.78}, {4, 0.56}, {5, 2.67}};
+        for (const QSizeF area : {QSizeF(1300, 640), QSizeF(3440, 1440), QSizeF(1920, 1080), QSizeF(1500, 1000), QSizeF(1080, 1920)})
+            for (int big : {1, 2})
+                for (const QList<int> &ch : {QList<int>{0, 1, 2}, {0, 1, 2, 3}, {1, 0, 2, 3}, {4, 5, 1, 3, 2}, {5, 1, 3, 2}}) {
+                    const auto t = arrange(big == 1 ? Preset::OneLarge : Preset::TwoLarge, ch, shapes, area);
+                    QRectF a, b;
+                    for (int i = 0; i < t.size(); ++i)
+                        (i < big ? a : b) |= t[i].rect;
+                    QVERIFY2(qAbs(a.right() - b.left()) < 1e-6 || qAbs(a.bottom() - b.top()) < 1e-6, qPrintable(QStringLiteral("%1 x %2, %3 large").arg(area.width()).arg(area.height()).arg(big)));
+                    const QPointF middle = (a | b).center();
+                    QVERIFY(qAbs(middle.x() - 0.5) < 1e-6 && qAbs(middle.y() - 0.5) < 1e-6);
+                }
+    }
+    void layoutsMoveToAnotherScreen()
+    {
+        using namespace layouts;
+        const QHash<int, double> shapes{{0, 2.67}, {1, 1.33}, {2, 2.67}, {3, 1.33}, {4, 1.33}, {5, 2.67}};
+        const QSizeF laptop(1500, 1000), wide(3440, 1440), upright(1080, 1920);
+        const auto channels = [](const QList<Placement> &t) {
+            QList<int> c;
+            for (const Placement &p : t)
+                c << p.channel;
+            return c;
+        };
+        const auto covered = [](const QList<Placement> &t) {
+            double all = 0;
+            for (const Placement &p : t)
+                all += p.rect.width() * p.rect.height();
+            return all;
+        };
+        const QList<int> order{3, 0, 5, 1, 4, 2};
+        for (const QSizeF &to : {wide, upright, laptop})
+            for (Preset p : {Preset::Fitted, Preset::OneLarge, Preset::TwoLarge}) {
+                const auto now = refit(arrange(p, order, shapes, laptop), shapes, to);
+                QCOMPARE(now.size(), order.size());
+                QVERIFY(covered(now) > 0.5);
+                QCOMPARE(channels(now).first(), 3);
+                if (p == Preset::Fitted)
+                    QCOMPARE(channels(now), order);
+                for (const Placement &t : now) { // no black bars
+                    const double shape = t.rect.width() * to.width() / (t.rect.height() * to.height());
+                    QVERIFY(qAbs(shape - shapes[t.channel]) < 0.01);
+                }
+            }
+        // Put down by hand: not quite in line, drawn in another order, and the large one at the bottom.
+        const QList<Placement> mine{{2, QRectF(0.5, 0.01, 0.5, 0.3)}, {1, QRectF(0, 0.32, 1, 0.68)}, {0, QRectF(0, 0, 0.5, 0.3)}};
+        const auto now = refit(mine, shapes, wide);
+        QCOMPARE(channels(now), (QList<int>{1, 0, 2}));
+        QVERIFY(now[0].rect.height() > 1.3 * now[1].rect.height());
+        QVERIFY(refit({}, shapes, wide).isEmpty());
+        QCOMPARE(refit({{4, QRectF(0.2, 0.2, 0.1, 0.1)}}, shapes, laptop).size(), 1);
+    }
     void layoutsSurviveSaving()
     {
         QTemporaryDir dir;

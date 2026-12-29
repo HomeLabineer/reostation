@@ -551,6 +551,98 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         live->setPage(0);
         check("each with its own cameras", waitFor([&] { return live->playing() == 2; }, 8000) && live->largest() == first);
         shot(QStringLiteral("pages-mine"));
+        {
+            const QSizeF screen = w->screen()->size();
+            const double full = screen.width() / screen.height();
+            const auto shape = [&] { return double(ed->width()) / ed->height(); };
+            const auto near = [](double a, double b) { return qAbs(a / b - 1) < 0.01; };
+            live->edit();
+            check("a new layout has the proportions of the full screen", near(shape(), full));
+            live->cancelEdit();
+            auto state = layouts::State::load(LiveView::statePath);
+            check("and keeps them", state.find(QStringLiteral("Two pages")) && near(state.find(QStringLiteral("Two pages"))->shape, full));
+            live->setLayoutKey(QStringLiteral("fitted"));
+            const QSize before = w->size();
+            w->resize(before.width(), before.height() - 160);
+            waitFor([] { return false; }, 500);
+            live->edit();
+            check("whatever the window looks like", near(shape(), full));
+            auto *keep = live->findChild<QCheckBox *>(QStringLiteral("keepShape"));
+            keep->setChecked(false);
+            live->cancelEdit();
+            live->edit();
+            check("video proportions are kept again the next time", keep->isChecked());
+            ed->setTiles({{second, QRectF(0.7, 0, 0.3, 0.3)}, {first, QRectF(0, 0, 0.7, 0.7)}, {w->cameras()[2].channel, QRectF(0, 0.7, 0.2, 0.2)}});
+            const auto mine = ed->tiles();
+            QMenu *fit = live->findChild<QToolButton *>(QStringLiteral("fitTo"))->menu();
+            const auto choose = [&](const QString &name) { // and which ones it says the layout has now
+                emit fit->aboutToShow();
+                for (QAction *a : fit->actions())
+                    if (a->text() == name)
+                        a->trigger();
+                waitFor([] { return false; }, 400);
+                emit fit->aboutToShow();
+                QStringList now;
+                for (QAction *a : fit->actions())
+                    if (a->isChecked())
+                        now << a->text();
+                return now.contains(name);
+            };
+            check("a layout can be made for the window", choose(QStringLiteral("This window")) && ed->tiles().size() == 3 && !near(shape(), full));
+            live->saveEdit(QStringLiteral("Window"));
+            waitFor([] { return false; }, 500);
+            state = layouts::State::load(LiveView::statePath);
+            const QWidget *stage = live->findChild<QWidget *>(QStringLiteral("stage"));
+            check("which it then fills", state.find(QStringLiteral("Window")) && near(state.find(QStringLiteral("Window"))->shape, double(stage->width()) / stage->height()));
+            shot(QStringLiteral("pages-window"));
+            live->edit();
+            check("or for a common shape", choose(QStringLiteral("4:3")) && near(shape(), 4.0 / 3));
+            shot(QStringLiteral("pages-4-3"));
+            fit->popup(live->mapToGlobal(QPoint(40, 60)));
+            waitFor([] { return false; }, 400);
+            fit->grab().save(dir + QStringLiteral("/pages-fit-menu.png"));
+            fit->close();
+            check("even an upright one", choose(QStringLiteral("9:16, upright")) && near(shape(), 9.0 / 16));
+            choose(QStringLiteral("This screen, for full screen"));
+            shot(QStringLiteral("pages-fitted"));
+            check("fits it to this screen", ed->tiles() != mine && ed->tiles().size() == 3 && near(shape(), full) && std::max_element(ed->tiles().begin(), ed->tiles().end(), [](const auto &a, const auto &b) { return a.rect.width() * a.rect.height() < b.rect.width() * b.rect.height(); })->channel == first);
+            live->cancelEdit();
+            state = layouts::State::load(LiveView::statePath);
+            check("and Cancel forgets it", live->layoutKey() == u"custom:Window" && state.find(QStringLiteral("Window"))->tiles != ed->tiles());
+            live->setLayoutKey(QStringLiteral("fitted"));
+            w->resize(before);
+            // Sidebars that stay open in full screen take their part of it.
+            const auto goFull = [&](bool on) {
+                w->setWindowState(w->windowState().setFlag(Qt::WindowFullScreen, on));
+                const bool ok = waitFor([&] { return w->isFullScreen() == on && (w->size() == w->screen()->size()) == on; }, 8000);
+                waitFor([] { return false; }, 700);
+                return ok;
+            };
+            const bool nav = Settings::load().sidebarFull, list = Settings::load().recentFull;
+            for (const int open : {0, 1, 2}) {
+                bool ok = goFull(true);
+                w->setSidebar(open > 0);
+                w->setRecent(open > 1);
+                ok = goFull(false) && ok;
+                live->edit();
+                ok = choose(QStringLiteral("This screen, for full screen")) && ok;
+                live->saveEdit(QStringLiteral("Screen"));
+                ok = goFull(true) && ok;
+                state = layouts::State::load(LiveView::statePath);
+                const double made = state.find(QStringLiteral("Screen"))->shape, there = double(stage->width()) / stage->height();
+                if (!near(made, there))
+                    std::printf("      made for %.3f, there is %.3f in %d x %d\n", made, there, w->width(), w->height());
+                check(open == 0 ? "in full screen there are no bars" : open == 1 ? "nor beside one sidebar" : "nor between two", ok && near(made, there));
+                shot(QStringLiteral("pages-full-%1").arg(open));
+                goFull(false);
+            }
+            goFull(true);
+            w->setSidebar(nav);
+            w->setRecent(list);
+            goFull(false);
+            live->setLayoutKey(QStringLiteral("fitted"));
+            waitFor([] { return false; }, 300);
+        }
         live->setLayoutKey(QStringLiteral("fitted"));
         check("all come back", waitFor([&] { return live->playing() >= online; }, 15000));
         }
