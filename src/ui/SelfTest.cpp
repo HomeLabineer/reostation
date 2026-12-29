@@ -43,8 +43,10 @@
 #include "ZoneEditor.h"
 
 #include <QApplication>
+#ifndef Q_OS_WIN
 #include <QDBusInterface>
 #include <QDBusReply>
+#endif
 #include <QListWidget>
 #include <QStyleHints>
 #include <QTcpServer>
@@ -81,9 +83,28 @@
 #include <QWindow>
 #include <QtTest>
 #include <cstdio>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#undef near // names from the days of 16 bits
+#undef far
+#undef small
+#else
 #include <sys/resource.h>
+#endif
 #include <ctime>
 #include <functional>
+
+#ifdef Q_OS_WIN // no D-Bus there, so what the pretend desktop would say stays empty
+struct QDBusInterface {
+    QDBusInterface(const QString &, const QString &, const QString &) {}
+    bool isValid() const { return false; }
+    template<typename... T> int call(const T &...) { return 0; }
+};
+template<typename T> struct QDBusReply {
+    QDBusReply(int) {}
+    T value() const { return {}; }
+};
+#endif
 
 static bool waitFor(const std::function<bool()> &done, int ms)
 {
@@ -3062,9 +3083,16 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         }
         if (part == u"fluent") { // Fluent over RTSP and over Reolink's own protocol; ways fail and come back
             const auto now = [] {
+#ifdef Q_OS_WIN
+                FILETIME began, ended, kernel, user;
+                GetProcessTimes(GetCurrentProcess(), &began, &ended, &kernel, &user);
+                const auto secs = [](const FILETIME &t) { return double((quint64(t.dwHighDateTime) << 32) + t.dwLowDateTime) / 1e7; };
+                return secs(kernel) + secs(user);
+#else
                 rusage u;
                 getrusage(RUSAGE_SELF, &u);
                 return double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6;
+#endif
             };
             const auto way = [&] { // how all of them come; -1: not all the same, or not all there
                 int n = 0;

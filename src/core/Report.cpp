@@ -2,9 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Report.h"
 
+#include <QtGlobal>
 #include <fcntl.h>
 #include <signal.h>
+#ifdef Q_OS_WIN
+#include <io.h>
+#include <sys/stat.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <QDateTime>
 #include <QDir>
@@ -12,6 +18,7 @@
 #include <QFileInfo>
 #include <QMutex>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <algorithm>
 
 namespace logbook {
@@ -42,7 +49,11 @@ static QString cleaned(QString t)
 
 static int start(const QString &path)
 {
+#ifdef Q_OS_WIN
+    return ::_wopen(reinterpret_cast<const wchar_t *>(path.utf16()), _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+#else
     return ::open(QFile::encodeName(path).constData(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+#endif
 }
 
 // With the lock held. A log that can't be written is no reason to bother anyone.
@@ -52,12 +63,19 @@ static void write(const QString &text)
         return;
     const QByteArray b = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss  ")).toUtf8() + text.toUtf8() + '\n';
     if (written + b.size() > most) {
+#ifdef Q_OS_WIN // moves no file that is still open, and none onto another
+        ::close(fd);
+        QFile::remove(file + QStringLiteral(".1"));
+        QFile::rename(file, file + QStringLiteral(".1"));
+        fd = start(file);
+#else
         const QByteArray now = QFile::encodeName(file), old = now + ".1";
         if (::rename(now.constData(), old.constData()) == 0) {
             const int was = fd;
             fd = start(file);
             ::close(was);
         }
+#endif
         written = 0;
         if (fd < 0)
             return;
@@ -80,10 +98,14 @@ static void crashed(int signal)
 
 QString place()
 {
+#ifdef Q_OS_WIN
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reostation/reostation.log");
+#else
     QString state = qEnvironmentVariable("XDG_STATE_HOME");
     if (!QDir::isAbsolutePath(state))
         state = QDir::homePath() + QStringLiteral("/.local/state");
     return state + QStringLiteral("/reostation/reostation.log");
+#endif
 }
 
 bool open(const QString &path, const QString &greeting, qint64 limit)
@@ -111,11 +133,16 @@ bool open(const QString &path, const QString &greeting, qint64 limit)
         return false;
     }
     write(QStringLiteral("started: ") + greeting);
+#ifdef Q_OS_WIN
+    for (int s : {SIGSEGV, SIGABRT, SIGFPE, SIGILL}) // one time each, then it is as before
+        ::signal(s, crashed);
+#else
     struct sigaction a = {};
     a.sa_handler = crashed;
     a.sa_flags = SA_RESETHAND | SA_NODEFER;
     for (int s : {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL})
         ::sigaction(s, &a, nullptr);
+#endif
     return true;
 }
 
@@ -229,7 +256,7 @@ QString Scrubber::clean(QString t, bool names) const
         {QRegularExpression(QStringLiteral("(?<![\\w.])\\d{1,3}(?:\\.\\d{1,3}){3}(?![\\w]|\\.\\d)")), QStringLiteral("<address>")},
         {QRegularExpression(QStringLiteral("\\b(?=[A-Z0-9]*\\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{14,24}\\b")), QStringLiteral("<id>")},
         {QRegularExpression(QStringLiteral("(?i)\\b(?=[0-9a-f]*\\d)[0-9a-f]{12,}\\b")), QStringLiteral("<id>")},
-        {QRegularExpression(QStringLiteral("(?:/var)?/home/[^/\\s:\"']+")), QStringLiteral("~")},
+        {QRegularExpression(QStringLiteral("(?:(?:/var)?/home/|[A-Z]:[/\\\\]Users[/\\\\])[^/\\\\\\s:\"']+")), QStringLiteral("~")},
     };
     const auto swap = [&t](const Known &k) {
             t.replace(QRegularExpression(QStringLiteral("(?<![\\w])%1(?![\\w])").arg(QRegularExpression::escape(k.what)), QRegularExpression::CaseInsensitiveOption), QString(k.instead).replace(u'\\', QStringLiteral("\\\\")));
@@ -240,7 +267,7 @@ QString Scrubber::clean(QString t, bool names) const
         for (const Known &k : m_known)
             swap(k);
     if (const QString home = QDir::homePath(); home.size() > 1)
-        t.replace(home, QStringLiteral("~"));
+        t.replace(home, QStringLiteral("~")).replace(QDir::toNativeSeparators(home), QStringLiteral("~"));
     for (const auto &[what, instead] : looks)
         t.replace(what, instead);
     return t;

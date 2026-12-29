@@ -18,9 +18,11 @@
 
 #include <QSocketNotifier>
 #include <csignal>
-#include <fcntl.h>
 #include <memory>
+#ifndef Q_OS_WIN
+#include <fcntl.h>
 #include <unistd.h>
+#endif
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QIcon>
@@ -30,9 +32,11 @@
 
 int main(int argc, char **argv)
 {
+#ifndef Q_OS_WIN
     // Wayland first; X11 where there is no Wayland. An explicit choice still wins.
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "wayland;xcb");
+#endif
     const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN"); // Qt takes it away
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("reostation"));
@@ -105,6 +109,7 @@ int main(int argc, char **argv)
         w.start();
         if (!args.isSet(self))
             one.claim(OnlyOne::name(), [&w](const QByteArray &how) { w.startedAgain(how); });
+#ifndef Q_OS_WIN // there Qt hears it from Windows
         // Told to stop by the system: still say goodbye to the recorder.
         static int wake[2] = {-1, -1};
         std::unique_ptr<QSocketNotifier> ending;
@@ -118,6 +123,7 @@ int main(int argc, char **argv)
             for (int s : {SIGTERM, SIGINT, SIGHUP})
                 std::signal(s, handler);
         }
+#endif
         if (args.isSet(self))
             runSelfTest(&w, args.value(self), args.positionalArguments().value(0), args.positionalArguments().value(1));
         result = QApplication::exec();

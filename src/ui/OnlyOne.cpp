@@ -9,11 +9,14 @@
 QString OnlyOne::name()
 {
     const QByteArray settings = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation).toUtf8();
+    const QString own = QStringLiteral("reostation-") + QString::fromLatin1(QCryptographicHash::hash(settings, QCryptographicHash::Sha256).toHex().left(10));
+#ifdef Q_OS_WIN // a name for a pipe, not a file
+    return own;
+#else
     // In a Flatpak only this folder is the same for every start.
     const QString id = qEnvironmentVariable("FLATPAK_ID");
-    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + (id.isEmpty() ? QString() : QStringLiteral("/app/") + id)
-        + QStringLiteral("/reostation-")
-        + QString::fromLatin1(QCryptographicHash::hash(settings, QCryptographicHash::Sha256).toHex().left(10));
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + (id.isEmpty() ? QString() : QStringLiteral("/app/") + id) + u'/' + own;
+#endif
 }
 
 bool OnlyOne::wake(const QString &name, const QByteArray &token)

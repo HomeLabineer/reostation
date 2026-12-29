@@ -259,6 +259,9 @@ private:
     AlertSettings *m_alertSettings;
     GroupingSettings *m_groupingSettings;
     QSystemTrayIcon *m_tray = nullptr;
+#ifdef Q_OS_WIN
+    int m_shownNotice = -1; // the one a click on the tray's message belongs to
+#endif
     QCheckBox *m_trayBox, *m_autoBox, *m_fullBox;
     QHash<int, int> m_able;
     bool m_quitting = false, m_resting = false;

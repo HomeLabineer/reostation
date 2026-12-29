@@ -743,7 +743,9 @@ private slots:
         logbook::clear();
         logbook::secret("hunter2");
         QVERIFY(logbook::open(path, "one") && logbook::path() == path && logbook::before().isEmpty());
+#ifndef Q_OS_WIN // there the folder decides who may read it
         QCOMPARE(QFile::permissions(path) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther), QFile::Permissions());
+#endif
         logbook::add("test", "sign-in with hunter2 failed: https://u:p@h/x?token=abc123&y");
         QVERIFY(text(path).contains("sign-in with <hidden> failed") && !text(path).contains("hunter2") && !text(path).contains("abc123") && !text(path).contains("u:p@"));
         for (int i = 0; i < 100; ++i)

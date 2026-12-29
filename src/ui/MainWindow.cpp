@@ -39,12 +39,14 @@
 #include <map>
 #include <QFileInfo>
 #include <QDir>
+#ifndef Q_OS_WIN
 #include <QDBusConnection>
 #include <QDBusArgument>
 #include <QDBusMetaType>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#endif
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
@@ -73,6 +75,7 @@
 #include <QToolButton>
 #include <QUrl>
 
+#ifndef Q_OS_WIN
 // A picture in the form the desktop's notifications take: "(iiibiiay)".
 struct NoticePicture {
     QImage image; // RGB888
@@ -87,6 +90,7 @@ static QDBusArgument &operator<<(QDBusArgument &a, const NoticePicture &p)
     return a;
 }
 static const QDBusArgument &operator>>(const QDBusArgument &a, NoticePicture &) { return a; } // never comes back
+#endif
 
 static constexpr int kGap = 14; // around a page
 
@@ -124,7 +128,9 @@ static void pressWith(QWidget *window, QAbstractButton *b, const QString &keys)
 
 MainWindow::MainWindow()
 {
+#ifndef Q_OS_WIN
     qDBusRegisterMetaType<NoticePicture>();
+#endif
     setWindowTitle(tr("ReoStation"));
     resize(1440, 880);
     m_settings = Settings::load();
@@ -604,12 +610,14 @@ MainWindow::MainWindow()
     m_presence = new QTimer(this);
     connect(m_presence, &QTimer::timeout, this, &MainWindow::lookAround);
     setTray(m_settings.tray);
+#ifndef Q_OS_WIN
     QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
                                           QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("ActionInvoked"), this, SLOT(notified(uint, QString)));
     QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
                                           QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("ActivationToken"), this, SLOT(allowed(uint, QString)));
     QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
                                           QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("NotificationClosed"), this, SLOT(closed(uint, uint)));
+#endif
     tellLabels(0, 0, -1);
     setNames(m_settings.names);
     setClock(m_settings.clock);
@@ -1143,6 +1151,13 @@ void MainWindow::send(int key, const QImage &picture)
 {
     const Notice &n = m_notices[key];
     m_lastNotice = n.title;
+#ifdef Q_OS_WIN
+    // One at a time, from the icon in the corner; clicking it does what the first button would.
+    if (m_tray && picture.isNull()) {
+        m_shownNotice = key;
+        m_tray->showMessage(n.title, n.text, QApplication::windowIcon(), n.milliseconds > 0 ? n.milliseconds : 10000);
+    }
+#else
     QStringList buttons{QStringLiteral("default"), n.buttons.first().text};
     for (const auto &b : n.buttons)
         buttons << b.key << b.text;
@@ -1161,6 +1176,7 @@ void MainWindow::send(int key, const QImage &picture)
             n.id = r.isValid() ? r.value() : 0;
         w->deleteLater();
     });
+#endif
 }
 
 void MainWindow::allowed(uint id, const QString &token) { m_tokens[id] = token; }
@@ -1283,6 +1299,12 @@ void MainWindow::setTray(bool on)
     if (on && !m_tray) {
         m_tray = new QSystemTrayIcon(windowIcon().isNull() ? QApplication::windowIcon() : windowIcon(), this);
         m_tray->setToolTip(tr("ReoStation"));
+#ifdef Q_OS_WIN
+        connect(m_tray, &QSystemTrayIcon::messageClicked, this, [this] {
+            if (const auto run = m_notices.value(m_shownNotice).run)
+                run();
+        });
+#endif
         auto *menu = new QMenu(this);
         menu->addAction(tr("Open ReoStation"), this, &MainWindow::toFront);
         menu->addAction(tr("Quit"), this, &MainWindow::quit);
