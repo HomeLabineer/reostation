@@ -12,6 +12,26 @@ Package: reostation
 Priority: optional
 Recommends: qt6-wayland, qt6-image-formats-plugins, gnome-keyring | org.freedesktop.secrets | kwalletmanager, va-driver-all
 Section: video
+Version: 0.45.0+ubuntu26.04
+Installed-Size: 5420
+Filename: pool/resolute/reostation_0.45.0+ubuntu26.04_amd64.deb
+Size: 3038190
+SHA256: 155135b8a52f118e58996086ce777daf738b1e1cae34e8f2511d823cdea8a314
+
+Architecture: amd64
+Depends: libavcodec62 (>= 7:8.0.1), libavformat62 (>= 7:8.0.1), libavutil60 (>= 7:8.0.1), libc6 (>= 2.43), libgcc-s1 (>= 3.3.1), libglib2.0-0t64 (>= 2.12.0), libmpv2 (>= 0.29), libpulse0 (>= 0.99.1), libqt6core6t64 (>= 6.10.2), libqt6dbus6 (>= 6.8.2), libqt6gui6 (>= 6.9.1), libqt6network6 (>= 6.7.2), libqt6openglwidgets6 (>= 6.1.2), libqt6test6 (>= 6.1.2), libqt6widgets6 (>= 6.4.0), libsecret-1-0 (>= 0.7), libssl3t64 (>= 3.0.0), libstdc++6 (>= 14), libswresample6 (>= 7:8.0.1), libswscale9 (>= 7:8.0.1)
+Description: native app for Reolink cameras and recorders
+ Shows Reolink cameras live and plays what the recorder has saved. It finds
+ events by picture, saves clips, cuts several cameras into one video, answers
+ the doorbell, sends alerts, and changes the settings of cameras and recorders.
+ .
+ ReoStation is not affiliated with Reolink.
+Homepage: https://github.com/HomeLabineer/reostation
+Maintainer: HomeLabineer <homelabineer@users.noreply.github.com>
+Package: reostation
+Priority: optional
+Recommends: qt6-wayland, qt6-image-formats-plugins, gnome-keyring | org.freedesktop.secrets | kwalletmanager, va-driver-all
+Section: video
 Version: 0.44.1+ubuntu26.04
 Installed-Size: 5384
 Filename: pool/resolute/reostation_0.44.1+ubuntu26.04_amd64.deb
