@@ -664,9 +664,10 @@ private slots:
             v["MdAlarm"] = m;
             old["value"] = v;
             nvr.replies["GetMdAlarm-7"] = old;
-            const Place a = pick(from, "MdAlarm", "newSens.sensDef"), b = pick(load(http, 7, 0), "MdAlarm", "newSens.sensDef");
-            if (a.field && b.field)
-                QVERIFY(!accepts(*a.group, *a.field, *b.group, *b.field));
+            const Page now = load(http, 7, 0); // a place points into its page
+            const Place a = pick(from, "MdAlarm", "newSens.sensDef"), b = pick(now, "MdAlarm", "newSens.sensDef");
+            QVERIFY(a.field && b.field && b.field->idle);
+            QVERIFY(!accepts(*a.group, *a.field, *b.group, *b.field));
         }
     }
     void copyingChangesNothingElse()
