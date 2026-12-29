@@ -80,6 +80,10 @@ endif()
 if(UI_SOURCES)
   add_executable(reostation ${UI_SOURCES})
   set_target_properties(reostation PROPERTIES WIN32_EXECUTABLE ON) # no black window behind it
+  if(WIN32)
+    enable_language(RC)
+    target_sources(reostation PRIVATE packaging/windows/reostation.rc) # its icon
+  endif()
   target_link_libraries(reostation PRIVATE reostation_core Qt6::Widgets Qt6::OpenGLWidgets Qt6::Test PkgConfig::MPV ${OWN_UI_LIBS})
   target_compile_definitions(reostation PRIVATE REOSTATION_VERSION="${PROJECT_VERSION}")
   install(TARGETS reostation RUNTIME DESTINATION bin)

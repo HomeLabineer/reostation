@@ -66,6 +66,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QStackedWidget>
+#include <QSystemTrayIcon>
 #include <QStandardPaths>
 #include <QPlainTextEdit>
 #include <QMenu>
@@ -105,6 +106,15 @@ template<typename T> struct QDBusReply {
     T value() const { return {}; }
 };
 #endif
+
+static void openMenu(QToolButton *b)
+{
+#ifdef Q_OS_WIN // where the button really waits until its menu is closed
+    b->menu()->popup(b->mapToGlobal(QPoint(0, b->height())));
+#else
+    b->showMenu();
+#endif
+}
 
 static bool waitFor(const std::function<bool()> &done, int ms)
 {
@@ -945,7 +955,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 }
             }
             auto *button = ev->findChild<QToolButton *>(QStringLiteral("eventCamerasButton"));
-            QTimer::singleShot(0, button, [button] { button->showMenu(); });
+            QTimer::singleShot(0, button, [button] { openMenu(button); });
             const bool opens = waitFor([&] { return menu->isVisible(); }, 2000); // a hidden desktop may not allow it
             for (int ch : {0, 1})
                 for (QAction *a : menu->actions())
@@ -1828,7 +1838,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     const QRect pictures = at(stage), left = at(nav->edge() == Qt::LeftEdge ? nav->panel() : ra), right = at(nav->edge() == Qt::LeftEdge ? ra : nav->panel());
                     check("in full screen, too, with nothing between them and the pictures", beside() && pictures.left() == left.right() + 1 && pictures.right() == right.left() - 1 && pictures.height() == w->height());
                     check("both are dark there", dark(ra) && dark(nav->panel()));
-                    pick->showMenu();
+                    openMenu(pick);
                     rest(300);
                     const QImage m = menu->grab().toImage();
                     menu->grab().save(dir + u'/' + called("full-menu") + QStringLiteral(".png"));
@@ -2173,7 +2183,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             ra->setGroups({{1, QStringLiteral("Front of house"), {0, 1}}});
             entry(-11)->trigger();
             check("a group, too", from() == QSet<int>{0, 1} && pick->text().startsWith(QStringLiteral("Front of")) && entry(-11)->isChecked());
-            pick->showMenu();
+            openMenu(pick);
             rest(300);
             menu->grab().save(dir + QStringLiteral("/sidebar-menu.png"));
             menu->close();
@@ -2710,7 +2720,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                         w->resize(size);
                         waitFor([] { return false; }, 900);
                         shot(QStringLiteral("groups-recordings-%1-%2").arg(QLatin1StringView(t)).arg(size.width()));
-                        QTimer::singleShot(0, which, [which] { which->showMenu(); });
+                        QTimer::singleShot(0, which, [which] { openMenu(which); });
                         waitFor([&] { return list->isVisible(); }, 1000);
                         list->grab().save(dir + QStringLiteral("/groups-recordings-menu-%1.png").arg(QLatin1StringView(t)));
                         list->close();
@@ -2787,6 +2797,20 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("without the group all are back", button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000) && !entry(cameras, change));
         }
         if (part == u"awake") { // the screen stays on in full screen; tools/pretend-recorder/desktop.py is the desktop
+#ifdef Q_OS_WIN // it does what it is told, and can't be asked
+            auto *awake = w->findChild<KeepAwake *>();
+            const auto full = [&](bool on) { w->setWindowState(w->windowState().setFlag(Qt::WindowFullScreen, on)); };
+            waitFor([] { return false; }, 1500);
+            check("in a window the screen may go off", !awake->on());
+            full(true);
+            check("in full screen it stays on", waitFor([&] { return awake->on(); }, 5000));
+            w->showSettings();
+            check("not for the settings", waitFor([&] { return !awake->on(); }, 5000));
+            w->showLive();
+            check("but for live video again", waitFor([&] { return awake->on(); }, 5000));
+            full(false);
+            check("and no longer in a window", waitFor([&] { return !awake->on(); }, 5000));
+#else
             QDBusInterface desk(QStringLiteral("io.github.homelabineer.Test"), QStringLiteral("/Test"), QStringLiteral("io.github.homelabineer.Test"));
             const auto services = [&](const char *who) { desk.call(QStringLiteral("Screen"), QString::fromLatin1(who)); };
             const auto kept = [&] { return QDBusReply<QString>(desk.call(QStringLiteral("Kept"))).value().section(QStringLiteral(" ("), 0, 0); };
@@ -2899,6 +2923,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             std::printf("%d failure(s)\n", failures);
             QApplication::exit(failures ? 1 : 0);
             return;
+#endif
         }
         if (part == u"extras") { // BATTERY=2 tools/pretend-recorder/try.sh
             check("this is the pretend recorder", !NvrHttp::readOnly);
@@ -4036,6 +4061,27 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         waitFor([] { return false; }, 900);
         const bool hidden = !w->isVisible();
         w->door()->take(message(second, "none", "dog_cat"));
+#ifdef Q_OS_WIN // one message at a time, and nobody but us to click it
+        auto *tray = w->findChild<QSystemTrayIcon *>();
+        const auto alert = [&](int channel, int rest) {
+            waitFor([] { return false; }, rest);
+            const bool away = !w->isVisible();
+            emit tray->messageClicked();
+            return away && waitFor([&] { return w->isVisible(); }, 4000) && (live->maximised() == channel || pb->channels() == QList<int>{channel});
+        };
+        check("clicking an alert brings the window back", hidden && alert(second, 1500));
+        check("with that camera", waitFor([&] { return live->maximised() == second && live->playing() == 1; }, 10000));
+        shot(QStringLiteral("alerts-shown"));
+        w->close();
+        waitFor([&] { return !w->isVisible(); }, 3000);
+        MainWindow::freshMs = 1000;
+        const int third = w->cameras()[2].channel;
+        if (auto *b = a->box(third, Detection::Person); b && !b->isChecked())
+            b->click();
+        w->door()->take(message(third, "MD", "people"));
+        check("a late click opens the recording", alert(third, 2500) && pb->isVisible());
+        MainWindow::freshMs = 30000;
+#else
         QDBusInterface desk(QStringLiteral("io.github.homelabineer.Test"), QStringLiteral("/Test"), QStringLiteral("io.github.homelabineer.Test"));
         const auto told = [&] { return QDBusReply<QString>(desk.call(QStringLiteral("Last"))).value(); };
         check("an alert brings the window back", hidden && waitFor([&] { return w->isVisible(); }, 4000));
@@ -4096,6 +4142,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         std::printf("      waiting for an animal: type \"play dog\" into the pretend recorder\n");
         std::fflush(stdout);
         std::printf("      an alert from the recorder itself: %s\n", waitFor([&] { return w->isVisible(); }, 20000) ? "yes" : "none came");
+#endif
         }
         if (wants("fold")) {
         w->showPlayback(ch);

@@ -36,6 +36,10 @@ int main(int argc, char **argv)
     // Wayland first; X11 where there is no Wayland. An explicit choice still wins.
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "wayland;xcb");
+#else
+    // Without a graphics driver Qt takes Mesa's OpenGL, if it is there. Of its own choices some quit in a virtual machine.
+    if (!qEnvironmentVariableIsSet("GALLIUM_DRIVER"))
+        qputenv("GALLIUM_DRIVER", "llvmpipe");
 #endif
     const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN"); // Qt takes it away
     QApplication app(argc, argv);
