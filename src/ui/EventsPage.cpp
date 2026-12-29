@@ -242,6 +242,9 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     controls->addSpacing(6);
     controls->addWidget(m_clock);
     controls->addStretch();
+    auto *shut = button(QStringLiteral("close"), tr("Close the player (Esc)"), [this] { escape(); });
+    shut->setObjectName(QStringLiteral("closePlayer"));
+    controls->addWidget(shut);
     m_title = new QLabel;
     m_title->setObjectName(QStringLiteral("title"));
     m_about = new QLabel;
@@ -360,7 +363,7 @@ void EventsPage::setCameras(const QList<Camera> &cams)
     const QString name = QString::fromLatin1(QCryptographicHash::hash(where, QCryptographicHash::Sha256).toHex().left(12));
     const QString base = root.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/events") : root;
     m_store.open(base + u'/' + name);
-    QThreadPool::globalInstance()->start([base] { EventStore::prune(base, 500'000'000); });
+    QThreadPool::globalInstance()->start([base] { EventStore::prune(base, EventStore::Most); });
     fillCameras();
     m_list->setItems({});
     for (const QDate &d : std::as_const(m_days))
@@ -839,6 +842,7 @@ void EventsPage::play(int index, int offset)
     m_now = from;
     m_wentTo = QDateTime::currentDateTime();
     m_paused = m_over = false;
+    showPlayer(); // it needs a place before it plays
     m_video->setTitle(cam.name, cam.channel);
     m_video->setBoxes({});
     m_video->resetZoom();
@@ -878,6 +882,16 @@ void EventsPage::stopPlayer()
     showPlayer();
 }
 
+bool EventsPage::escape()
+{
+    if (!m_event)
+        return false;
+    stopPlayer();
+    m_list->setFocus();
+    next();
+    return true;
+}
+
 void EventsPage::findVisit()
 {
     m_visit.reset();
@@ -895,13 +909,18 @@ void EventsPage::findVisit()
 void EventsPage::showPlayer()
 {
     const bool on = m_event.has_value();
+    // Without one the events have all of the page.
+    if (m_side->isHidden() == on) {
+        m_side->setVisible(on);
+        layout()->activate(); // so that the list knows its width
+        m_list->setTwo(!on);
+    }
     m_play->setIcon(theme::icon(!on || m_paused ? QStringLiteral("play") : QStringLiteral("pause"), QColor(0x231500)));
     m_sound->setIcon(theme::icon(m_muted ? QStringLiteral("muted") : QStringLiteral("sound")));
     for (QWidget *w : {static_cast<QWidget *>(m_open), static_cast<QWidget *>(m_save), static_cast<QWidget *>(m_bar), static_cast<QWidget *>(m_clock)})
         w->setVisible(on);
     m_about->setVisible(on);
     if (!on) {
-        m_title->setText(tr("Click a picture to play from there"));
         m_list->setPlaying({});
         return;
     }

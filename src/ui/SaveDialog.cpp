@@ -17,6 +17,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QThread>
 
 static QString safe(QString s)
 {
@@ -42,6 +43,22 @@ QString SaveDialog::fileName(const Camera &cam, const QDateTime &from, const QDa
 {
     const QString f = QStringLiteral("yyyyMMddHHmmss");
     return QStringLiteral("%1-%2-%3.mp4").arg(safe(cam.name), from.toString(f), to.toString(f));
+}
+
+// A device refuses in the same way when there is nothing and when it is busy.
+static QString whyRefused(const Camera &cam, const QDateTime &from, const QDateTime &to, const char *said)
+{
+    try {
+        const Device d = devices::of(cam.channel);
+        NvrHttp http(d.ep, d.cert);
+        bool any = false;
+        for (QDate day = from.date(); day <= to.date(); day = day.addDays(1))
+            for (const Span &s : http.footage(cam.channel, day))
+                any = any || (s.start < to && s.end > from);
+        return any ? SaveDialog::tr("The recorder is busy. Close other recordings and try again.") : SaveDialog::tr("There's no recording of this time.");
+    } catch (const bc::Error &) {
+        return QString::fromUtf8(said);
+    }
 }
 
 SaveDialog::SaveDialog(const QList<Camera> &cams, const QList<int> &chosen, const QDateTime &from,
@@ -151,35 +168,54 @@ void SaveDialog::begin()
         b->setEnabled(false);
     m_progress->setValue(0);
     m_progress->show();
-    m_status->setText(tr("Saving…"));
+    m_status->setText(m_ready.hasExpired() ? tr("Saving…") : tr("Saving… The recorder needs a few seconds to finish the newest video."));
 
     const auto cancel = m_cancel;
     QPointer<SaveDialog> self(this);
-    runAsync(this, [=] {
+    runAsync(this, [=, ready = m_ready] {
+        while (!ready.hasExpired()) {
+            if (cancel->load())
+                throw bc::Cancelled();
+            QThread::msleep(50);
+        }
         if (!QDir().mkpath(dir))
             throw bc::Error(QStringLiteral("Couldn't create the folder %1. Check your free disk space and folder permissions.").arg(dir));
         QStringList files, shortOnes;
+        QString failed;
         for (int i = 0; i < cams.size(); ++i) {
             QString name = fileName(cams[i], from, to);
             for (int n = 2; files.contains(name); ++n) // two recorders can both have a "Front door"
                 name = fileName(cams[i], from, to).chopped(4) + QStringLiteral(" (%1).mp4").arg(n);
             const QString path = dir + u'/' + name;
             int last = -1;
-            const auto clip = recordings::save(devices::of(cams[i].channel).ep, cams[i], from, to, true, path, [&](double p) {
-                const int v = int((i + p) / double(cams.size()) * 1000);
-                if (v != last) {
-                    last = v;
-                    QMetaObject::invokeMethod(QCoreApplication::instance(), [self, v] {
-                        if (self)
-                            self->m_progress->setValue(v);
-                    }, Qt::QueuedConnection);
-                }
-                return !cancel->load();
-            });
+            recordings::Clip clip;
+            try {
+                clip = recordings::save(devices::of(cams[i].channel).ep, cams[i], from, to, true, path, [&](double p) {
+                    const int v = int((i + p) / double(cams.size()) * 1000);
+                    if (v != last) {
+                        last = v;
+                        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, v] {
+                            if (self)
+                                self->m_progress->setValue(v);
+                        }, Qt::QueuedConnection);
+                    }
+                    return !cancel->load();
+                });
+            } catch (const bc::Cancelled &) {
+                throw;
+            } catch (const bc::Error &e) { // the other cameras may still have it
+                failed = dynamic_cast<const bc::Busy *>(&e) ? whyRefused(cams[i], from, to, e.what()) : QString::fromUtf8(e.what());
+                shortOnes << QStringLiteral("%1: %2").arg(cams[i].name, failed);
+                continue;
+            }
             files << QFileInfo(path).fileName();
             const qint64 wanted = from.secsTo(to);
-            if (clip.seconds < double(wanted) - 5)
+            if (clip.seconds < double(wanted) - qMin(5.0, double(wanted) / 10))
                 shortOnes << QStringLiteral("%1: %2 of %3 seconds").arg(cams[i].name).arg(qRound(clip.seconds)).arg(wanted);
+        }
+        if (files.isEmpty()) {
+            QDir().rmdir(dir); // if it is empty
+            throw bc::Error(cams.size() == 1 ? failed : shortOnes.join(u'\n'));
         }
         if (!notes.isEmpty() && !QFileInfo::exists(dir + QStringLiteral("/notes.txt"))) {
             QSaveFile f(dir + QStringLiteral("/notes.txt"));

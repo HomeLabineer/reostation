@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 class MpvWidget;
 class QLabel;
@@ -28,6 +29,16 @@ public:
     QString open(const QList<Camera> &cams, const QDateTime &from, const QDateTime &to);
     bool restore(); // the last cut, from disk
     static bool hasSaved();
+    struct Saved {
+        QDateTime touched, from; // last changed; when the video begins
+        QStringList cameras;
+        qint64 bytes = 0;
+        bool fresh() const { return touched.secsTo(QDateTime::currentDateTime()) < 24 * 3600; } // else nobody expects it any more
+    };
+    static std::optional<Saved> saved(); // the last cut, as it is on disk
+    static void touch(); // it is being worked on again
+    static void discard(); // deletes it
+    void putAway(); // stays on disk
     bool isOpen() const { return !m_panes.isEmpty(); }
     bool ready() const { return m_ready; }
     bool changed() const { return m_edit.changed() || m_restored; }

@@ -267,6 +267,7 @@ static QStringList drawing(const QString &name)
         {QStringLiteral("left"), {QStringLiteral("M 14.5 6 L 8.5 12 L 14.5 18")}},
         {QStringLiteral("right"), {QStringLiteral("M 9.5 6 L 15.5 12 L 9.5 18")}},
         {QStringLiteral("down"), {QStringLiteral("M 6 9.5 L 12 15.5 L 18 9.5")}},
+        {QStringLiteral("up"), {QStringLiteral("M 6 15 L 12 9 L 18 15")}},
         {QStringLiteral("zoom"), {QStringLiteral("O 10.5 10.5 6.5"), QStringLiteral("M 15.4 15.4 L 20.5 20.5"), QStringLiteral("M 7.8 10.5 L 13.2 10.5"), QStringLiteral("M 10.5 7.8 L 10.5 13.2")}},
         {QStringLiteral("bulb"), {QStringLiteral("O 12 10 6"), QStringLiteral("M 9.5 17 L 14.5 17"), QStringLiteral("M 10.5 20.5 L 13.5 20.5")}},
         {QStringLiteral("siren"), {QStringLiteral("M 5 19.5 L 19 19.5"), QStringLiteral("M 7.5 19.5 L 7.5 13.5 L 9.5 10.5 L 14.5 10.5 L 16.5 13.5 L 16.5 19.5"), QStringLiteral("M 12 3 L 12 6"), QStringLiteral("M 4.5 6 L 6.5 8"), QStringLiteral("M 19.5 6 L 17.5 8")}},

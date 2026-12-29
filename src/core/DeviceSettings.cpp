@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QThread>
 
 namespace device {
@@ -487,6 +488,7 @@ Group describe(const Group &wanted, const QJsonObject &value, const QJsonObject 
             continue;
         }
         f.value = at(body, f.path);
+        f.idle = f.path == u"newSens.sensDef" && body.contains(QStringLiteral("useNewSens")) && !body.value(QStringLiteral("useNewSens")).toInt();
         if (f.kind == Field::Zone) {
             const QJsonObject scope = body.value(QStringLiteral("scope")).toObject();
             f.columns = scope.value(QStringLiteral("cols")).toInt();
@@ -685,12 +687,14 @@ QString called(QString t, bool single)
     return t;
 }
 
-Page load(NvrHttp &http, int camera, int any, bool single)
+Page load(NvrHttp &http, int camera, int any, bool single, const QSet<QString> &only, const QJsonObject &known)
 {
     Page page;
-    const QJsonObject abilities = camera < 0 ? QJsonObject() : http.abilities(camera);
+    const QJsonObject abilities = camera < 0 ? QJsonObject() : known.isEmpty() ? http.abilities(camera) : known;
     QHash<QString, NvrHttp::Setting> seen; // two groups can come from one answer
     for (Group g : camera < 0 ? recorderGroups() : cameraGroups()) {
+        if (!only.isEmpty() && !only.contains(idOf(g)))
+            continue;
         g.channel = camera < 0 ? any : camera;
         if (g.channel < 0 && needsCamera(g))
             continue;
@@ -698,7 +702,7 @@ Page load(NvrHttp &http, int camera, int any, bool single)
                 return f.choices.isEmpty() || hasAbility(abilities, f.choices[0].first.toString());
             }))
             continue;
-        const QString id = g.command + g.aiType;
+        const QString id = idOf(g);
         if (!seen.contains(id)) {
             try {
                 seen[id] = http.read(QStringLiteral("Get") + g.command, question(g));
@@ -781,16 +785,9 @@ struct Zones {
     }
 };
 
-QStringList save(NvrHttp &http, const Group &g, const Changes &changes)
+// Whether the device has it now; the labels of what it did not keep.
+static QStringList lookAfter(NvrHttp &http, const Group &g, const Changes &changes)
 {
-    Zones zones;
-    if (g.command == u"MdAlarm" && changes.contains(QStringLiteral("scope.table")))
-        zones.keep(http, g.channel);
-    const auto now = http.read(QStringLiteral("Get") + g.command, question(g));
-    http.write(QStringLiteral("Set") + g.command, request(g, now.value, changes, now.range));
-    zones.putBack(http);
-    if (g.command == u"LocalLink") // it may answer somewhere else from now on
-        return {};
     QStringList lost;
     for (int tries = 0; tries < 4; ++tries) { // some changes take a moment to show
         pause(tries ? 1000 : 300);
@@ -804,6 +801,160 @@ QStringList save(NvrHttp &http, const Group &g, const Changes &changes)
             break;
     }
     return lost;
+}
+
+QStringList save(NvrHttp &http, const Group &g, const Changes &changes)
+{
+    Zones zones;
+    if (g.command == u"MdAlarm" && changes.contains(QStringLiteral("scope.table")))
+        zones.keep(http, g.channel);
+    const auto now = http.read(QStringLiteral("Get") + g.command, question(g));
+    http.write(QStringLiteral("Set") + g.command, request(g, now.value, changes, now.range));
+    zones.putBack(http);
+    if (g.command == u"LocalLink") // it may answer somewhere else from now on
+        return {};
+    return lookAfter(http, g, changes);
+}
+
+bool takesAway(const Field &f, const QJsonValue &v)
+{
+    if (f.kind == Field::Masks)
+        return !v.toArray().isEmpty();
+    if (f.kind == Field::Hours) {
+        const QString before = tableOf(f.value.toString()), after = tableOf(v.toString());
+        if (f.value.toString() == u"days")
+            return true;
+        for (int i = 0; i < 168; ++i)
+            if (before[i] == u'1' && after[i] == u'0')
+                return true;
+        return false;
+    }
+    return !f.riskOnlyOff || !v.toInt();
+}
+
+// ---- To other cameras ------------------------------------------------------------------------
+
+bool copyable(const Group &g, const Field &f)
+{
+    if (g.wide || (f.kind != Field::Switch && f.kind != Field::Choice && f.kind != Field::Number && f.kind != Field::Hours))
+        return false;
+    const QString &c = g.command, &p = f.path;
+    if (c == u"Osd")
+        return p != u"osdChannel.name";
+    if (c == u"Isp") // which way is up depends on how it was put up
+        return p != u"mirroring" && p != u"rotation";
+    if (c == u"Enc") // sizes and rates hang together, and differ from model to model
+        return p == u"audio";
+    if (c == u"MdAlarm")
+        return p == u"newSens.sensDef";
+    if (c == u"AiAlarm")
+        return p == u"sensitivity" || p == u"stay_time";
+    static const QSet<QString> whole{QStringLiteral("Image"), QStringLiteral("IrLights"), QStringLiteral("WhiteLed"), QStringLiteral("PowerLed"),
+        QStringLiteral("RecV20"), QStringLiteral("PushV20"), QStringLiteral("EmailV20"), QStringLiteral("FtpV20"), QStringLiteral("BuzzerAlarmV20"), QStringLiteral("AudioAlarmV20")};
+    return whole.contains(c);
+}
+
+static bool sameSetting(const Group &a, const Field &f, const Group &b, const Field &g)
+{
+    return a.command == b.command && a.aiType == b.aiType && a.title == b.title && a.wide == b.wide && f.path == g.path;
+}
+
+Place counterpart(const Page &page, const Group &g, const Field &f)
+{
+    for (const Group &other : page.groups)
+        for (const Field &o : other.fields)
+            if (sameSetting(g, f, other, o))
+                return {&other, &o};
+    return {};
+}
+
+// Hours nobody could read are "days", and turning that back into a table would switch on every hour.
+static bool readable(const QString &hours)
+{
+    if (hours.size() == 168)
+        return hours.count(u'0') + hours.count(u'1') == 168;
+    static const QRegularExpression span(QStringLiteral("^([01]?\\d|2[0-3])-([1-9]|1\\d|2[0-4])$"));
+    return hours.isEmpty() || span.match(hours).hasMatch();
+}
+
+bool accepts(const Group &fromGroup, const Field &from, const Group &toGroup, const Field &to)
+{
+    if (!sameSetting(fromGroup, from, toGroup, to) || from.kind != to.kind || !copyable(fromGroup, from) || !copyable(toGroup, to) || from.idle || to.idle)
+        return false;
+    switch (from.kind) {
+    case Field::Choice:
+        return std::any_of(to.choices.begin(), to.choices.end(), [&](const auto &c) { return c.first == from.value; });
+    case Field::Number: // the same number means something else on another scale
+        return from.min == to.min && from.max == to.max && from.value.toInt() >= to.min && from.value.toInt() <= to.max;
+    case Field::Hours:
+        return readable(from.value.toString()) && readable(to.value.toString());
+    default:
+        return true;
+    }
+}
+
+QJsonValue carried(const Field &from, const Field &to)
+{
+    if (from.kind == Field::Switch) // some devices say true, others 1
+        return to.value.isBool() ? QJsonValue(from.value.toInt() || from.value.toBool()) : QJsonValue(from.value.toInt() || from.value.toBool() ? 1 : 0);
+    return from.value;
+}
+
+// Whether the answer still says what the field was read with.
+static bool still(const Group &g, const Field &f, const QJsonObject &body)
+{
+    const QJsonValue now = at(body, f.path);
+    return f.kind == Field::Hours ? now.toString() == tableOf(f.value.toString()) : now == raw(g, f.path, f.value);
+}
+
+Copied copy(NvrHttp &http, const Group &to, const Changes &wanted)
+{
+    Copied done;
+    try {
+        const auto now = http.read(QStringLiteral("Get") + to.command, question(to));
+        const QJsonObject body = to.key.isEmpty() ? now.value : now.value.value(to.key).toObject();
+        Changes send;
+        for (const Field &f : to.fields) {
+            if (!wanted.contains(f.path) || kept(to, f, body, wanted.value(f.path)))
+                continue;
+            if (still(to, f, body))
+                send[f.path] = wanted.value(f.path);
+            else
+                done.changed << f.label;
+        }
+        if (send.isEmpty())
+            return done;
+        const auto labels = [&] {
+            QStringList l;
+            for (const Field &f : to.fields)
+                if (send.contains(f.path))
+                    l << f.label;
+            return l;
+        };
+        try {
+            http.write(QStringLiteral("Set") + to.command, request(to, now.value, send, now.range));
+        } catch (const NvrHttp::Refused &) {
+            done.refused = labels();
+            return done;
+        } catch (const bc::Error &e) { // nobody knows whether it arrived
+            done.unsure = true;
+            done.error = QString::fromUtf8(e.what());
+            return done;
+        }
+        try {
+            done.refused = lookAfter(http, to, send);
+        } catch (const bc::Error &e) {
+            done.unsure = true;
+            done.error = QString::fromUtf8(e.what());
+        }
+    } catch (const NvrHttp::Refused &) {
+        for (const Field &f : to.fields)
+            if (wanted.contains(f.path))
+                done.refused << f.label;
+    } catch (const bc::Error &e) {
+        done.error = QString::fromUtf8(e.what());
+    }
+    return done;
 }
 
 } // namespace device

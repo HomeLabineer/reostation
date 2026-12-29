@@ -45,6 +45,8 @@ public:
     const QList<Item> &items() const { return m_items; } // the rows: with those inside the open visits
     void setEmptyText(const QString &t);
     QString emptyText() const { return m_empty; }
+    void setTwo(bool on); // rows side by side, if there is room; those that are open keep the whole width
+    bool two() const { return m_two && viewport()->width() >= kTwoFrom; }
     void setStep(int seconds); // between the pictures of an open row
     void setOpen(int index, bool on);
     bool isOpen(int index) const { return m_open.contains(m_keys.value(index)); }
@@ -77,7 +79,7 @@ protected:
     bool viewportEvent(QEvent *) override;
 
 private:
-    static constexpr int kHead = 34;
+    static constexpr int kHead = 34, kTwoFrom = 1000;
     struct Spot {
         int index = -1;
         enum { Nothing, Row, Arrow, Main, Second } what = Nothing;
@@ -93,7 +95,10 @@ private:
     std::optional<int> offsetAt(const Spot &s) const;
     QList<int> shown(int index) const; // the offsets of an open row's pictures, as far as known
     void measure();
-    int rowAt(int y) const; // y in the contents
+    int rowAt(int y) const; // y in the contents; of two side by side the left one
+    int lastAt(int y) const; // or the right one
+    int across() const; // how wide a row is that isn't open
+    int left(int index) const; // where it begins, without its inset
     QRect rowRect(int index) const;
     QSize mainSize() const;
     int columns(int index) const;
@@ -108,6 +113,8 @@ private:
     QList<Item> m_given, m_items;
     QList<Head> m_givenHeads;
     QStringList m_keys;
+    QList<bool> m_right; // the second one of two
+    QList<bool> m_half;  // one of two
     QList<int> m_tops, m_high; // of the rows, in the contents
     QList<Head> m_heads;
     QList<int> m_headTops;
@@ -116,4 +123,5 @@ private:
     std::optional<int> m_playing;
     Spot m_hover;
     int m_step = 1;
+    bool m_two = false;
 };

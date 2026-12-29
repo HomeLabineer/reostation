@@ -13,7 +13,7 @@ The app shows these pages, too: press F1 or click *?* at the bottom of the sideb
 - [Events](events.md)
 - [Recordings](recordings.md)
 - [Clips](clips.md)
-- [Cutting](cutting.md)
+- [Video editor](cutting.md)
 - [Doorbell, talk and PTZ](talk.md)
 
 ## Set up

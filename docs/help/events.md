@@ -5,7 +5,7 @@ Everything your cameras detected on a day, or on several, with pictures.
 ## How it works
 
 1. Pick a day at the top. Days with recordings have a dot. Hold `Ctrl` to pick more than one.
-2. Click any picture to play the recording from that moment.
+2. Click any picture to play the recording from that moment. The player opens beside the list, and `Esc` closes it.
 3. Click the arrow on the left of a row to see more pictures of that event.
 4. Click **Save clip** to keep it, or **Open in Recordings** to see the full timeline.
 
@@ -22,6 +22,7 @@ Everything your cameras detected on a day, or on several, with pictures.
 |---|---|
 | `Up` and `Down` | Previous and next event |
 | `Space` | Play or pause |
+| `Esc` | Close the player |
 | `S` | Save clip |
 | `Shift+S` | Save all sightings of a grouped row as one clip |
 | `R` | Open in Recordings |

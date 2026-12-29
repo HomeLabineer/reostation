@@ -31,4 +31,8 @@ void seconds(bc::Session &s, const Camera &cam, const Detection &d, int width, c
 // What the camera sees now, in Clear. With kinds, the part of it around such a thing if the camera points one out.
 movie::Picture glance(bc::Session &s, const Camera &cam, int width, int kinds = 0);
 
+// What a camera recorded at a moment, from Fluent and whole. Reads the little it asks for to the end, because a device
+// hangs up on whoever stops early; so one session does for many.
+movie::Picture past(bc::Session &s, const Camera &cam, const QDateTime &at, int width);
+
 } // namespace eventpictures

@@ -46,6 +46,8 @@ Settings Settings::load()
     s.checkedUpdates = QDateTime::fromString(f.value(QStringLiteral("updates/checked")).toString(), Qt::ISODate);
     s.toldUpdate = f.value(QStringLiteral("updates/told")).toString();
     s.boxes = f.value(QStringLiteral("view/boxes"), s.boxes).toBool();
+    s.dayColumn = f.value(QStringLiteral("view/dayColumn"), s.dayColumn).toBool();
+    s.previews = f.value(QStringLiteral("view/previews"), s.previews).toBool();
     s.sidebar = f.value(QStringLiteral("view/sidebar"), s.sidebar).toBool();
     s.sidebarFull = f.value(QStringLiteral("view/sidebarFull"), s.sidebarFull).toBool();
     s.swapped = f.value(QStringLiteral("view/swapped"), s.swapped).toBool();
@@ -116,6 +118,10 @@ void Settings::save() const
     QSettings f = file();
     f.setValue(QStringLiteral("view/theme"), theme);
     f.setValue(QStringLiteral("view/boxes"), boxes);
+    f.setValue(QStringLiteral("view/dayColumn"), dayColumn);
+    f.setValue(QStringLiteral("view/previews"), previews);
+    f.remove(QStringLiteral("view/film"));
+    f.remove(QStringLiteral("view/filmLive"));
     f.setValue(QStringLiteral("updates/daily"), checkUpdates);
     f.setValue(QStringLiteral("updates/checked"), checkedUpdates.toString(Qt::ISODate));
     f.setValue(QStringLiteral("updates/told"), toldUpdate);

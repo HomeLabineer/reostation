@@ -91,7 +91,17 @@ protected:
 
 // libmpv calls these from its own threads.
 struct MpvCallbacks {
-    using Cookie = std::shared_ptr<ByteQueue>;
+    // mpv may still call off a stream while, or just after, another of its threads closes it. So what it holds
+    // stays until mpv itself is gone; only the video goes at once.
+    struct Cookie {
+        QMutex mutex;
+        std::shared_ptr<ByteQueue> queue;
+        std::shared_ptr<ByteQueue> now()
+        {
+            QMutexLocker lock(&mutex);
+            return queue;
+        }
+    };
     static void *glAddress(void *, const char *name)
     {
         auto *c = QOpenGLContext::currentContext();
@@ -114,15 +124,25 @@ struct MpvCallbacks {
         // An overtaken request must not take the video meant for the next: closing it would end that too.
         if (!self->m_queue || QByteArray(uri) != self->m_queueUrl)
             return MPV_ERROR_LOADING_FAILED;
-        info->cookie = new Cookie(self->m_queue);
+        auto cookie = std::make_shared<Cookie>();
+        cookie->queue = self->m_queue;
+        self->m_opened.push_back(cookie);
+        info->cookie = cookie.get();
         info->read_fn = [](void *c, char *buf, uint64_t n) -> int64_t {
-            return (*static_cast<Cookie *>(c))->read(buf, qint64(qMin<uint64_t>(n, 1 << 20)));
+            const auto q = static_cast<Cookie *>(c)->now();
+            return q ? q->read(buf, qint64(qMin<uint64_t>(n, 1 << 20))) : -1;
         };
         info->close_fn = [](void *c) {
-            (*static_cast<Cookie *>(c))->abort();
-            delete static_cast<Cookie *>(c);
+            auto *one = static_cast<Cookie *>(c);
+            if (const auto q = one->now())
+                q->abort();
+            QMutexLocker lock(&one->mutex);
+            one->queue.reset();
         };
-        info->cancel_fn = [](void *c) { (*static_cast<Cookie *>(c))->abort(); };
+        info->cancel_fn = [](void *c) {
+            if (const auto q = static_cast<Cookie *>(c)->now())
+                q->abort();
+        };
         return 0;
     }
 };

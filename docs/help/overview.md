@@ -4,7 +4,7 @@ The sidebar takes you everywhere.
 
 ## The sidebar
 
-1. **Live** shows your cameras now. **Recordings** and **Events** show what happened earlier.
+1. **Live** shows your cameras now. **Recordings** and **Events** show what happened earlier. **Video editor** makes one video out of it.
 2. Click a camera's name to see only that camera, live, in Recordings or in Events.
 3. In Recordings and Events, click the **+** next to a camera to add it to what you see.
 4. Click the card of your recorder at the bottom to see its disks and cameras.
@@ -13,7 +13,7 @@ The sidebar takes you everywhere.
 ## Good to know
 
 - **Need more room?** Press `Ctrl+B` or click the button at the top of the sidebar to hide it. The small arrow at the edge of the window brings it back. Press `F` for full screen, and `Esc` to leave it.
-- **Rather have it on the right?** Right-click the sidebar and choose **Swap the sidebars**. Recent alerts then open on the left. It's also in **Settings**, under **Appearance**.
+- **Rather have it on the right?** Right-click the sidebar and choose **Swap the sidebars**. Recent alerts, and the calendar beside recordings, are then on the left. It's also in **Settings**, under **Appearance**.
 - **What does a button do?** Rest the pointer on it. Many hints also show the shortcut.
 - **Where is help?** Press `F1`, or click **?** at the bottom of the sidebar, on any page.
 

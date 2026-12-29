@@ -22,6 +22,7 @@ These settings only change ReoStation on this computer, not your cameras.
 - **Recorders and cameras:** add, change or remove a device.
 - **Appearance:** light, dark, or the same as your system, and which side each sidebar is on.
 - **Live page:** return to all cameras after a while.
+- **Timeline:** a small picture at the pointer.
 - **Sound:** a separate volume for each camera.
 - **Video labels:** camera names, and the date and time, on your screen only.
 - **Doorbell and Alerts:** what ReoStation tells you about. See [Alerts](alerts.md).

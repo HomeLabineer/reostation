@@ -2,6 +2,26 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.46.0 (2026-12-29)
+
+### Added
+
+- Save the last 30 seconds to 15 minutes of a camera, with a button in live view
+- *Copy to other cameras…* in a camera's settings. Select the settings and the cameras; cameras that can't take a setting say so
+- Small pictures above the timeline, in recordings and in live view, of what the camera saw where the pointer is. A small arrow opens a whole row of them
+
+### Changed
+
+- *Last cut* is now the *Video editor*, and always in the sidebar. A cut you haven't touched for a day no longer opens by itself: resume or discard it there
+- Events use the whole page, in two columns. The player opens when you click one, and closes with `Esc`
+- The calendar and detections beside recordings can be hidden, like the other sidebars. The date below the picture opens a calendar, too
+- With the row of pictures open, they load before the detections
+- If a clip can't be saved, ReoStation says whether nothing was recorded or the recorder is busy. With several cameras, the others are still saved
+
+### Fixed
+
+- A rare crash when you left a page while its video was still loading
+
 ## 0.45.0 (2026-12-29)
 
 ### Added

@@ -9,6 +9,7 @@
 #include <QMutex>
 #include <QOpenGLWidget>
 #include <memory>
+#include <vector>
 
 struct mpv_handle;
 struct mpv_render_context;
@@ -102,6 +103,7 @@ private:
     mpv_render_context *m_render = nullptr;
     QMutex m_queueMutex;
     std::shared_ptr<ByteQueue> m_queue;
+    std::vector<std::shared_ptr<void>> m_opened; // what mpv holds on to, see Cookie
     QByteArray m_queueUrl, m_early; // asked for before there was a surface to draw on
     int m_queueCount = 0;
     QWidget *m_overlay;

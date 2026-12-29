@@ -3,6 +3,7 @@
 // Saves a stretch of time from one or more cameras into a named folder.
 #pragma once
 #include "Recordings.h"
+#include <QDeadlineTimer>
 #include <QDialog>
 #include <atomic>
 #include <memory>
@@ -26,6 +27,7 @@ public:
     static QString pictureName(const QString &camera, const QDateTime &when);
     static QString fileName(const Camera &cam, const QDateTime &from, const QDateTime &to);
     QLineEdit *titleEdit() const { return m_title; }
+    void setReady(const QDeadlineTimer &at) { m_ready = at; } // the device needs until then to write down what just happened
     void begin();
 
 signals:
@@ -45,5 +47,6 @@ private:
     QLabel *m_status;
     QProgressBar *m_progress;
     QPushButton *m_save;
+    QDeadlineTimer m_ready{0};
     std::shared_ptr<std::atomic<bool>> m_cancel;
 };

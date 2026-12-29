@@ -89,6 +89,10 @@ public:
     QSet<int> offline;
     QSet<int> noTalk; // cameras without a loudspeaker
     QSet<int> full; // no place left to play recordings of these cameras
+    QSet<QString> refuses; // settings it says no to, as "SetImage 2" for the second camera
+    QString cut; // the same, once: it does as told, but the line breaks before it can say so
+    QStringList written; // settings that were changed, in order
+    int played = 0; // recordings asked for
     QString password = QStringLiteral("demo");
     std::function<bool(const QString &line)> order; // what can be typed, also as a web command
     std::function<void()> openWeb;
@@ -414,6 +418,7 @@ private:
         } else {
             const QDateTime from = time(xml, "startTime");
             p->end = time(xml, "endTime");
+            ++m_stage.played;
             const auto &all = m.cams[ch].recordings;
             while (p->part < all.size() && all[p->part].start.addMSecs(qint64(all[p->part].take.frames) * 1000 / m.fps) <= from)
                 ++p->part;
@@ -726,6 +731,10 @@ public:
                 const QJsonObject q = QJsonDocument::fromJson(body).array().at(0).toObject();
                 const QString token = QUrlQuery(QUrl(QString::fromLatin1(target))).queryItemValue(QStringLiteral("token"));
                 QJsonObject a = answer(q["cmd"].toString(), q["param"].toObject(), token);
+                if (a.contains("cut")) {
+                    s->abort();
+                    return;
+                }
                 a["cmd"] = q["cmd"];
                 const QByteArray out = QJsonDocument(QJsonArray{a}).toJson(QJsonDocument::Compact);
                 s->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(out.size()) + "\r\n\r\n" + out);
@@ -838,7 +847,7 @@ private:
             m_tokens.clear();
         if (cmd == u"DemoOrder")
             return stage->order(p["line"].toString()) ? yes({{"searches", stage->searches}, {"wrong", stage->wrong}, {"sirens", stage->sirens}, {"said", stage->said}, {"restarts", stage->restarts}, {"clocks", stage->clocks},
-                {"native", stage->viewers.now}, {"nativeMost", stage->viewers.most}, {"nativeAll", stage->viewers.all}, {"signIns", stage->signIns}, {"streams", stage->streams}, {"held", stage->held}, {"rtsp", stage->rtsp.now}, {"rtspMost", stage->rtsp.most}, {"rtspAll", stage->rtsp.all}}) : no("param error", -4);
+                {"native", stage->viewers.now}, {"nativeMost", stage->viewers.most}, {"nativeAll", stage->viewers.all}, {"signIns", stage->signIns}, {"streams", stage->streams}, {"held", stage->held}, {"written", QJsonArray::fromStringList(stage->written)}, {"played", stage->played}, {"rtsp", stage->rtsp.now}, {"rtspMost", stage->rtsp.most}, {"rtspAll", stage->rtsp.all}}) : no("param error", -4);
         if (cmd == u"QuickReplyPlay") {
             ++stage->said;
             say(QStringLiteral("Camera %1 plays message %2").arg(p["channel"].toInt() + 1).arg(p["id"].toInt()));
@@ -904,7 +913,11 @@ private:
             r["code"] = 0;
             return r;
         }
+        const QString what = QStringLiteral("%1 %2").arg(cmd).arg(ch + 1);
+        if (stage->offline.contains(ch) || stage->refuses.contains(what))
+            return no("set config failed", -13);
         if (cmd.startsWith(u"Set")) {
+            stage->written << what;
             const QString get = QStringLiteral("Get") + cmd.mid(3);
             bool any = false;
             for (int c = 0; c < m.cams.size(); ++c) { // a setting of the whole recorder is answered through every camera
@@ -931,6 +944,10 @@ private:
                     r["value"] = v;
                     m_changed[key(other, ch, type, m_replies.contains(other))] = r;
                 }
+            if (any && stage->cut == what) {
+                stage->cut.clear();
+                return {{"cut", 1}};
+            }
             return any ? yes({{"rspCode", 200}}) : no("not support", -9);
         }
         return no("not support", -9);
@@ -1238,6 +1255,10 @@ int main(int argc, char **argv)
                 stage.offline << rest.toInt() - 1;
             else if (what == u"full") // as if others took up its places; without a number it has some again
                 rest.isEmpty() ? stage.full.clear() : void(stage.full << rest.toInt() - 1);
+            else if (what == u"refuse") // SetImage 2: the second camera takes no picture settings; without anything, all do again
+                rest.isEmpty() ? stage.refuses.clear() : void(stage.refuses << rest);
+            else if (what == u"cut")
+                stage.cut = rest;
             else if (what == u"hub")
                 stage.hub = rest != u"off";
             else if (what == u"online")

@@ -9,11 +9,13 @@
 #include "MpvWidget.h"
 #include "RecordingFeed.h"
 #include "Theme.h"
+#include "Filmstrip.h"
 #include "Timeline.h"
 #include "Volumes.h"
 
 #include <QSlider>
 #include <QMenu>
+#include <QWidgetAction>
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QGridLayout>
@@ -27,6 +29,8 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+static constexpr int kPicturesFirst = 12000; // how long everything else waits for the row above the timeline
 
 struct PlaybackView::Pane {
     Camera cam;
@@ -109,10 +113,34 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
         applySound();
     });
     controls->addWidget(m_mute);
-    m_clock = new QLabel;
-    m_clock->setObjectName(QStringLiteral("title"));
+    m_clock = new QToolButton;
+    m_clock->setObjectName(QStringLiteral("dayPick"));
+    m_clock->setToolTip(tr("Pick another day"));
+    m_clock->setPopupMode(QToolButton::InstantPopup);
+    m_clock->setFocusPolicy(Qt::TabFocus);
+    auto *days = new QMenu(this);
+    auto *holder = new QWidgetAction(days);
+    m_dayPick = new DayCalendar;
+    m_dayPick->setMinimumWidth(300);
+    holder->setDefaultWidget(m_dayPick);
+    days->addAction(holder);
+    m_clock->setMenu(days);
+    connect(days, &QMenu::aboutToShow, this, [this] {
+        m_dayPick->setCurrentPage(m_calendar->yearShown(), m_calendar->monthShown());
+        QTimer::singleShot(0, m_dayPick, [this] { m_dayPick->setFocus(); }); // for the arrow keys
+    });
+    connect(m_dayPick, &QCalendarWidget::clicked, this, [this, days](const QDate &day) {
+        days->hide();
+        loadDay(day);
+    });
+    connect(m_dayPick, &QCalendarWidget::activated, this, [this, days](const QDate &day) { // with the keyboard
+        days->hide();
+        loadDay(day);
+    });
+    connect(m_dayPick, &QCalendarWidget::currentPageChanged, this, [this](int year, int month) { m_calendar->setCurrentPage(year, month); }); // which looks up its days
     QFont clock = m_clock->font();
     clock.setFeature("tnum", 1);
+    clock.setWeight(QFont::DemiBold);
     m_clock->setFont(clock);
     controls->addSpacing(8);
     controls->addWidget(m_clock);
@@ -185,7 +213,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     m_timelineCard = new QFrame;
     m_timelineCard->setObjectName(QStringLiteral("card"));
     auto *t = new QVBoxLayout(m_timelineCard);
-    t->setContentsMargins(10, 6, 10, 8);
+    t->setContentsMargins(10, 2, 10, 8);
     t->addWidget(m_timeline);
     auto *left = new QVBoxLayout;
     left->setSpacing(10);
@@ -237,10 +265,16 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
         setFocus();
     });
     m_side = new QWidget;
+    m_side->setObjectName(QStringLiteral("dayColumn"));
     m_side->setFixedWidth(sideWidth + 26);
     auto *right = new QVBoxLayout(m_side);
     right->setContentsMargins(0, 0, 0, 0);
-    right->setSpacing(10);
+    right->setSpacing(8);
+    m_sideHead = new QHBoxLayout; // the button that puts it away joins it
+    auto *sideTitle = new QLabel(tr("Calendar and detections"));
+    sideTitle->setObjectName(QStringLiteral("muted"));
+    m_sideHead->addWidget(sideTitle, 1);
+    right->addLayout(m_sideHead);
     auto *dayCard = new QFrame;
     dayCard->setObjectName(QStringLiteral("card"));
     auto *dayBox = new QVBoxLayout(dayCard);
@@ -263,6 +297,20 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
     box->addLayout(left, 1);
     box->addWidget(m_side);
 
+    m_preview = new TimelinePreview(m_timeline, this);
+    m_preview->source = [this]() -> std::optional<TimelinePreview::Source> {
+        const Pane *p = onScreen().value(0); // not the leader, which can be another one every second
+        return p ? std::optional(TimelinePreview::Source{p->cam, m_footage.value(p->cam.channel)}) : std::nullopt;
+    };
+    m_film = new Filmstrip(m_timeline, m_preview);
+    static_cast<QVBoxLayout *>(m_timelineCard->layout())->insertWidget(0, m_film);
+    m_timelineCard->layout()->setSpacing(0);
+    m_preview->setAbove(m_film);
+    connect(m_film, &Filmstrip::picked, this, [this](const QDateTime &when) { goTo(when); setFocus(); });
+    m_preview->ready = [this] {
+        const auto all = onScreen();
+        return std::none_of(all.begin(), all.end(), [](const Pane *p) { return !p->over && !p->view->hasPicture(); });
+    };
     m_timeline->setKinds(kindMask());
     connect(m_timeline, &Timeline::timePicked, this, [this](const QDateTime &when) { goTo(when); setFocus(); });
     updateControls();
@@ -386,6 +434,7 @@ bool PlaybackView::explain(Pane *p)
 
 void PlaybackView::removePane(Pane *p)
 {
+    m_preview->drop();
     m_panes.removeOne(p);
     p->view->removeEventFilter(this);
     p->view->disconnect(this);
@@ -576,7 +625,7 @@ void PlaybackView::goTo(const QDateTime &t)
     m_now = t;
     m_paused = false;
     m_timeline->setPlayhead(t);
-    m_clock->setText(t.toString(QStringLiteral("ddd d MMM  HH:mm:ss")));
+    m_clock->setText(t.toString(QStringLiteral("ddd d MMM  HH:mm:ss  ▾")));
     const auto panes = onScreen();
     for (Pane *p : std::as_const(m_panes)) {
         if (panes.contains(p)) {
@@ -622,7 +671,7 @@ void PlaybackView::moved(Pane *p, double seconds)
     if (p != leader())
         return;
     m_now = t;
-    m_clock->setText(t.toString(QStringLiteral("ddd d MMM  HH:mm:ss")));
+    m_clock->setText(t.toString(QStringLiteral("ddd d MMM  HH:mm:ss  ▾")));
     m_timeline->setPlayhead(t);
 }
 
@@ -691,6 +740,7 @@ void PlaybackView::setPaused(bool on)
 
 void PlaybackView::leave()
 {
+    m_preview->leave();
     m_sync->stop();
     for (Pane *p : std::as_const(m_panes)) {
         p->feed->stop();
@@ -700,6 +750,7 @@ void PlaybackView::leave()
 
 void PlaybackView::enlarge(int channel)
 {
+    m_preview->drop();
     if (channel >= 0 && (m_shown.size() < 2 || !m_shown.contains(channel)))
         channel = -1;
     if (channel == m_single)
@@ -770,6 +821,13 @@ void PlaybackView::addTool(QAction *a)
             x->setProperty("tight", true); // there are many of them in one row
 }
 
+void PlaybackView::setSideEdge(Qt::Edge e)
+{
+    auto *all = static_cast<QHBoxLayout *>(layout());
+    all->removeWidget(m_side);
+    all->insertWidget(e == Qt::LeftEdge ? 0 : -1, m_side);
+}
+
 void PlaybackView::setFree(int right)
 {
     if (std::exchange(m_free, right) != right)
@@ -779,7 +837,6 @@ void PlaybackView::setFree(int right)
 
 void PlaybackView::setLargeOnly(bool on)
 {
-    m_side->setVisible(!on);
     m_controls->setVisible(!on);
     m_timelineCard->setVisible(!on);
 }
@@ -882,6 +939,7 @@ void PlaybackView::choose(const QSet<int> &cameras)
 
 void PlaybackView::showCameras(const QList<int> &channels)
 {
+    m_preview->drop();
     QList<int> wanted;
     for (const Camera &c : std::as_const(m_cams)) // always in the same order, so cameras don't jump about
         if (channels.contains(c.channel))
@@ -942,10 +1000,14 @@ void PlaybackView::paintMonth()
             days << d;
     }
     m_calendar->setRecorded(days, complete);
+    m_dayPick->setRecorded(days, complete);
+    const QSignalBlocker quiet(m_dayPick);
+    m_dayPick->setCurrentPage(m_calendar->yearShown(), m_calendar->monthShown());
 }
 
 void PlaybackView::loadDay(const QDate &day)
 {
+    m_preview->drop();
     if (m_day != day) {
         cancelSearch(); // what it finds belongs to the day before
         m_sync->stop();
@@ -955,15 +1017,17 @@ void PlaybackView::loadDay(const QDate &day)
             p->view->setMessage({});
         }
         m_now = {};
-        m_clock->clear();
+        m_clock->setText(day.toString(QStringLiteral("ddd d MMM  ▾")));
         m_detections.clear();
         m_footage.clear();
     }
     m_day = day;
+    m_opened.start();
     m_markIn = {};
     {
-        const QSignalBlocker block(m_calendar);
+        const QSignalBlocker block(m_calendar), other(m_dayPick);
         m_calendar->setSelectedDate(day);
+        m_dayPick->setSelectedDate(day);
     }
     m_timeline->setDay(day);
     mergeDay();
@@ -1005,6 +1069,11 @@ void PlaybackView::lookUp()
             });
             return;
         }
+    // The row of pictures is what people look at first, and a recorder is slow at two things at once. But not forever.
+    if (m_film->busy() && m_opened.isValid() && m_opened.elapsed() < kPicturesFirst) {
+        m_lookLater->start(400);
+        return;
+    }
     for (const Camera &c : std::as_const(m_cams))
         if (m_shown.contains(c.channel) && !m_detections.contains(c.channel)) {
             loadDetections(c);
@@ -1174,6 +1243,7 @@ void PlaybackView::keyPressEvent(QKeyEvent *e)
     case Qt::Key_N: jumpEvent(1); break;
     case Qt::Key_P: jumpEvent(-1); break;
     case Qt::Key_M: m_mute->click(); break;
+    case Qt::Key_E: emit sideWanted(); break;
     case Qt::Key_B: m_boxButton->click(); break;
     case Qt::Key_S: m_save->click(); break;
     case Qt::Key_C: m_cut->click(); break;

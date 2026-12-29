@@ -1,4 +1,4 @@
-# Cutting
+# Video editor
 
 Keep the parts you want, from one camera or several, and save one video.
 
@@ -14,7 +14,7 @@ Keep the parts you want, from one camera or several, and save one video.
 
 - **Several cameras?** Add them with **+** in Recordings before you click **Cut**. Then click the pictures in a camera's lane to use it for a part, or the bar next to **Side by side** to show them all.
 - **Made a mistake?** Undo it with `Ctrl+Z`. Your recordings never change.
-- **Not finished?** Close ReoStation if you like. **Last cut** in the sidebar brings your work back.
+- **Not finished?** Close ReoStation if you like. **Video editor** in the sidebar brings your work back. After a day without changes, it asks first: click **Resume** or **Discard…**.
 
 ## Shortcuts
 

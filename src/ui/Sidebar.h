@@ -17,7 +17,8 @@ public:
     static constexpr int Width = 256;
     static constexpr int Handle = 13, HandleFull = 20; // the margin around a page is free; in full screen it lies on the picture
     // The button joins `head`, the top row of the panel. The handle gets the name of the panel and "Handle".
-    Sidebar(QWidget *panel, QHBoxLayout *head, const QString &show, const QString &hide, QWidget *page);
+    Sidebar(QWidget *panel, QHBoxLayout *head, const QString &show, const QString &hide, QWidget *page,
+            bool edge = true); // edge: at the one of the window, not somewhere inside of the page
     void setEdge(Qt::Edge e);
     static void style(QWidget *w, const char *part, Qt::Edge e); // "side" for a panel, "handle" for a handle
     Qt::Edge edge() const { return m_edge; }
@@ -40,4 +41,5 @@ private:
     QToolButton *m_hide;
     QPushButton *m_handle;
     Qt::Edge m_edge = Qt::LeftEdge;
+    bool m_atEdge;
 };

@@ -3,6 +3,7 @@
 #include "SettingsPage.h"
 #include "ZoneEditor.h"
 #include "CarePanel.h"
+#include "CopySettings.h"
 #include "WeekEditor.h"
 #include "Async.h"
 #include "PinLock.h"
@@ -106,7 +107,10 @@ SettingsPage::SettingsPage(QWidget *program, QWidget *parent) : QWidget(parent),
     m_idle->setInterval(5 * 60 * 1000);
     m_idle->setSingleShot(true);
     connect(m_idle, &QTimer::timeout, this, [this] {
-        if (QApplication::activeModalWidget() || m_saving)
+        if (m_copying) { // unlike the others it changes cameras by itself, so it isn't left open either
+            m_copying->giveUp();
+            lock();
+        } else if (QApplication::activeModalWidget() || m_saving)
             m_idle->start();
         else
             lock();
@@ -336,7 +340,15 @@ void SettingsPage::show(const device::Page &page)
     for (const Camera &c : std::as_const(m_cams))
         if (c.channel == m_what)
             name = c.name;
-    all->addWidget(text(name, "heading"));
+    auto *head = new QHBoxLayout;
+    head->addWidget(text(name, "heading"), 1);
+    if (!isRecorder(m_what) && std::any_of(m_cams.begin(), m_cams.end(), [&](const Camera &c) { return c.channel != m_what && !devices::secondLens(c.channel); })) {
+        m_copy = new QPushButton(tr("Copy to other cameras…"));
+        m_copy->setObjectName(QStringLiteral("copySettings"));
+        connect(m_copy, &QPushButton::clicked, this, &SettingsPage::copy);
+        head->addWidget(m_copy);
+    }
+    all->addLayout(head);
     QGridLayout *grid = nullptr;
     QString title;
     int row = 0;
@@ -636,24 +648,31 @@ void SettingsPage::updateBar()
     m_save->setEnabled(n && !m_saving);
     m_undo->setEnabled(n && !m_saving);
     m_list->setEnabled(!m_saving);
+    if (m_copy) {
+        m_copy->setEnabled(!n && !m_saving);
+        m_copy->setToolTip(n ? tr("Save or discard your changes first") : QString());
+    }
     if (m_scroll->widget() && m_what != Program)
         m_scroll->widget()->setEnabled(!m_saving);
 }
 
-static bool takesAway(const Field &f, const QJsonValue &v)
+void SettingsPage::copy()
 {
-    if (f.kind == Field::Masks)
-        return !v.toArray().isEmpty();
-    if (f.kind == Field::Hours) {
-        const QString before = device::tableOf(f.value.toString()), after = device::tableOf(v.toString());
-        if (f.value.toString() == u"days")
-            return true;
-        for (int i = 0; i < 168; ++i)
-            if (before[i] == u'1' && after[i] == u'0')
-                return true;
-        return false;
+    for (const Camera &c : std::as_const(m_cams)) {
+        if (c.channel != m_what || changes() || locked())
+            continue;
+        m_copying = new CopySettings(c, m_page, m_cams, this);
+        m_copying->setAttribute(Qt::WA_DeleteOnClose);
+        connect(m_copying, &CopySettings::message, this, &SettingsPage::message);
+        connect(m_copying, &CopySettings::copied, this, [this](bool labels, bool pictures) {
+            if (labels)
+                emit labelsChanged();
+            if (pictures)
+                emit picturesChanged();
+        });
+        m_copying->open();
+        return;
     }
-    return !f.riskOnlyOff || !v.toInt();
 }
 
 void SettingsPage::save()
@@ -679,7 +698,7 @@ void SettingsPage::save()
         for (const Field &f : g.fields) {
             if (!c.contains(f.path))
                 continue;
-            if (!f.risk.isEmpty() && takesAway(f, c.value(f.path)) && !risks.contains(f.risk))
+            if (!f.risk.isEmpty() && device::takesAway(f, c.value(f.path)) && !risks.contains(f.risk))
                 risks << f.risk;
             if (f.kind == Field::Address) {
                 const QString a = c.value(f.path).toString().trimmed();

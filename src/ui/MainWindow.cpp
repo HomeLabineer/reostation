@@ -12,6 +12,7 @@
 #include "Find.h"
 #include "Volumes.h"
 #include "CutPage.h"
+#include "EditorStart.h"
 #include "Autostart.h"
 #include "EventPictures.h"
 #include "EventStore.h"
@@ -34,6 +35,7 @@
 #include "Talker.h"
 #include "Theme.h"
 #include "Timeline.h"
+#include "Filmstrip.h"
 
 #include <atomic>
 #include <map>
@@ -168,6 +170,10 @@ MainWindow::MainWindow()
     m_pages->addWidget(m_recorder);
     m_cut = new CutPage;
     m_pages->addWidget(m_cut);
+    m_editorStart = new EditorStart;
+    m_pages->addWidget(m_editorStart);
+    connect(m_editorStart, &EditorStart::recordingsWanted, this, [this] { showPlayback(-1); });
+    connect(m_editorStart, &EditorStart::resumeWanted, this, &MainWindow::resumeCut);
     m_events = new EventsPage;
     m_pages->addWidget(m_events);
 
@@ -179,7 +185,7 @@ MainWindow::MainWindow()
         showPlayback(open >= 0 && m_pages->currentWidget() == m_live ? open : -1);
     });
 
-    m_cutButton = navButton(tr("Last cut"), QStringLiteral("cut"), tr("Resume your last cut"), QStringLiteral("Ctrl+4"));
+    m_cutButton = navButton(tr("Video editor"), QStringLiteral("cut"), tr("Trim, remove parts and switch between cameras"), QStringLiteral("Ctrl+4"));
     connect(m_cutButton, &QPushButton::clicked, this, &MainWindow::showCut);
     connect(m_cut, &CutPage::openChanged, this, &MainWindow::updateList);
     connect(m_cut, &CutPage::message, this, [this](const QString &t) { note(t); });
@@ -471,6 +477,8 @@ MainWindow::MainWindow()
             return;
         if (m_pages->currentWidget() == m_live && m_live->escape())
             return;
+        if (m_pages->currentWidget() == m_events && m_events->escape())
+            return;
         if (m_full)
             setFull(false);
     });
@@ -538,6 +546,13 @@ MainWindow::MainWindow()
     m_live->setBeside(m_recent);
     m_alerts = new Sidebar(m_recent, m_recent->head(), tr("Show recent alerts (E)"), tr("Hide recent alerts (E)"), middle);
     connect(m_alerts, &Sidebar::wanted, this, &MainWindow::setRecent);
+    m_dayColumn = new Sidebar(m_playback->side(), m_playback->sideHead(), tr("Show the calendar and detections (E)"), tr("Hide the calendar and detections (E)"), middle, false);
+    connect(m_dayColumn, &Sidebar::wanted, this, [this](bool on) {
+        m_settings.dayColumn = on;
+        m_settings.save();
+        applySidebars();
+    });
+    connect(m_playback, &PlaybackView::sideWanted, this, [this] { emit m_dayColumn->wanted(!m_dayColumn->open()); });
     m_swap = new QAction(tr("Swap the sidebars"), this);
     m_swap->setObjectName(QStringLiteral("swap"));
     m_swap->setCheckable(true);
@@ -545,7 +560,7 @@ MainWindow::MainWindow()
         setSwapped(on);
         m_settings.save();
     });
-    for (QWidget *x : std::initializer_list<QWidget *>{side, m_nav->handle(), m_recent, m_alerts->handle()}) { // with the right button
+    for (QWidget *x : std::initializer_list<QWidget *>{side, m_nav->handle(), m_recent, m_alerts->handle(), m_dayColumn->handle()}) { // with the right button
         x->addAction(m_swap);
         x->setContextMenuPolicy(Qt::ActionsContextMenu);
     }
@@ -610,6 +625,7 @@ MainWindow::MainWindow()
         showPlayback(channel);
         m_playback->goTo(at);
     });
+    connect(m_live, &LiveView::lastRequested, this, &MainWindow::saveLast);
     m_live->setReturn(m_settings.returnAfter);
     m_live->besideFull = [this] { return (m_settings.sidebarFull ? Sidebar::Width : 0) + (m_settings.recentFull ? Sidebar::Width : 0); };
     m_live->withPin = [this](const QString &why, const std::function<void()> &run) { askPin(why, run); };
@@ -635,6 +651,8 @@ MainWindow::MainWindow()
     setTheme(m_settings.theme);
     m_live->setBoxes(m_settings.boxes);
     m_playback->setBoxes(m_settings.boxes);
+    m_playback->preview()->setOn(m_settings.previews);
+    m_live->preview()->setOn(m_settings.previews);
     m_events->setBoxes(m_settings.boxes);
     setGroups(m_settings.groups);
     m_events->choose(m_settings.eventCameras);
@@ -759,6 +777,20 @@ QWidget *MainWindow::programSettings()
     volume->setObjectName(QStringLiteral("ownVolume"));
     volume->setChecked(m_settings.ownVolume);
     connect(volume, &QCheckBox::clicked, this, [](bool on) { Volumes::all().setOn(on); });
+    auto *previews = new QCheckBox(tr("Show a picture at the pointer"));
+    previews->setObjectName(QStringLiteral("previews"));
+    previews->setChecked(m_settings.previews);
+    connect(previews, &QCheckBox::clicked, this, [this](bool on) {
+        m_settings.previews = on;
+        m_settings.save();
+        m_playback->preview()->setOn(on);
+        m_live->preview()->setOn(on);
+    });
+    auto *recorded = card(tr("Timeline"));
+    recorded->addWidget(previews);
+    auto *previewNote = label(tr("Move the pointer along the timeline to see what the camera recorded at that time. For a whole row of pictures, click the small arrow above the timeline."), "muted");
+    previewNote->setWordWrap(true);
+    recorded->addWidget(previewNote);
     auto *sounds = card(tr("Sound"));
     sounds->addWidget(volume);
     auto *soundNote = label(tr("Adds a volume slider next to the speaker icon, both live and in recordings. ReoStation remembers the level for each camera. When off, only your system volume applies."), "muted");
@@ -1072,12 +1104,11 @@ void MainWindow::updateList()
     m_eventsButton->setChecked(page == m_events);
     for (RecorderCard *c : std::as_const(m_cards))
         c->setChecked(page == m_recorder && c->number() == m_recorder->number());
-    m_cutButton->setChecked(page == m_cut);
+    m_cutButton->setChecked(page == m_cut || page == m_editorStart);
     m_setupButton->setChecked(page == m_setup);
     m_aboutButton->setChecked(page == m_about);
     m_helpButton->setChecked(page == m_helpPage || !m_help->isHidden());
     placeHelp();
-    m_cutButton->setVisible(m_cut->isOpen() || CutPage::hasSaved()); // new cuts start in Recordings
     m_list->setPicking(page == m_playback ? CameraList::Pick::Split : page == m_events ? CameraList::Pick::Events : CameraList::Pick::None);
     m_list->setSelected(page == m_events ? m_events->chosen().values() : page == m_playback ? m_playback->channels() : page == m_live && m_live->maximised() >= 0 ? QList<int>{m_live->maximised()} : QList<int>());
 }
@@ -1658,6 +1689,8 @@ void MainWindow::placeToast()
     m_leaveFull->raise();
     m_nav->place(m_full);
     m_alerts->place(m_full);
+    if (m_dayColumn)
+        m_dayColumn->place(m_full);
 }
 
 void MainWindow::setFull(bool on)
@@ -1686,6 +1719,8 @@ void MainWindow::setSwapped(bool on)
     m_swap->setChecked(on);
     m_nav->setEdge(on ? Qt::RightEdge : Qt::LeftEdge);
     m_alerts->setEdge(on ? Qt::LeftEdge : Qt::RightEdge);
+    m_dayColumn->setEdge(m_alerts->edge());
+    m_playback->setSideEdge(m_alerts->edge());
     auto *all = static_cast<QHBoxLayout *>(centralWidget()->layout());
     for (const Sidebar *s : {m_nav, m_alerts}) {
         all->removeWidget(s->panel());
@@ -1706,6 +1741,10 @@ void MainWindow::applySidebars()
     list = list && !helpOpen(); // which has its place meanwhile
     const bool one = m_nav->show(nav, !nav && !m_idle), other = m_alerts->show(list, live && !list && !m_idle && !helpOpen());
     m_recentOn->setChecked(list);
+    if (m_dayColumn) { // inside of the page, so it is never short of room
+        const bool here = page == m_playback && !m_full;
+        m_dayColumn->show(here && m_settings.dayColumn, here && !m_settings.dayColumn && !helpOpen());
+    }
     const Sidebar *right = m_nav->edge() == Qt::RightEdge ? m_nav : m_alerts;
     const int free = m_full && !right->open() && (right == m_nav || live) ? Sidebar::HandleFull : 0; // also while it is away with the pointer
     m_live->setFree(free);
@@ -1735,7 +1774,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
 bool MainWindow::focusNextPrevChild(bool next)
 {
     const auto place = [this](const QWidget *w) {
-        for (const Sidebar *s : {m_nav, m_alerts})
+        for (const Sidebar *s : {m_nav, m_alerts, m_dayColumn})
             if (w == s->handle() || s->panel()->isAncestorOf(w))
                 return s->edge() == Qt::LeftEdge ? 0 : 2;
         if (m_help->isAncestorOf(w))
@@ -2792,20 +2831,31 @@ void MainWindow::openCut(const QList<int> &channels, const QDateTime &from, cons
     showCut();
 }
 
+void MainWindow::resumeCut()
+{
+    CutPage::touch();
+    if (!m_cut->restore())
+        note(tr("Your last cut can no longer be opened."));
+    showCut();
+}
+
 void MainWindow::showCut()
 {
     if (!leaveSettings())
         return;
-    if (!m_cut->isOpen() && !m_cut->restore()) {
-        note(tr("Your last cut can no longer be opened. To start a new one, select a range in Recordings and click Cut."));
-        updateList();
-        return;
-    }
+    // One that is being fetched isn't on disk yet. What nobody touched for a day doesn't come up by itself any more.
+    const auto saved = CutPage::saved();
+    if (m_cut->isOpen() && m_cut->ready() && saved && !saved->fresh())
+        m_cut->putAway();
+    if (!m_cut->isOpen() && saved && saved->fresh())
+        m_cut->restore();
     m_events->leave();
     m_live->setActive(false);
     m_playback->leave();
-    m_pages->setCurrentWidget(m_cut);
-    m_cut->setFocus();
+    if (!m_cut->isOpen())
+        m_editorStart->refresh();
+    m_pages->setCurrentWidget(m_cut->isOpen() ? static_cast<QWidget *>(m_cut) : m_editorStart);
+    m_pages->currentWidget()->setFocus();
     updateList();
 }
 
@@ -2953,7 +3003,7 @@ QString MainWindow::helpTopic() const
         return QStringLiteral("recordings");
     if (page == m_events)
         return QStringLiteral("events");
-    if (page == m_cut)
+    if (page == m_cut || page == m_editorStart)
         return QStringLiteral("cutting");
     if (page == m_recorder)
         return QStringLiteral("recorder");
@@ -3044,11 +3094,34 @@ bool MainWindow::leaveSettings()
 
 void MainWindow::openSave(const QList<int> &channels, const QDateTime &from, const QDateTime &to)
 {
-    auto *d = new SaveDialog(m_cams, channels, from, to, m_settings.clipFolder, this);
+    offerSave(m_cams, channels, from, to, QDeadlineTimer(0), {});
+}
+
+// What was recorded up to this moment. The device finds it by its own clock, which may be off by any amount.
+void MainWindow::saveLast(int channel, int seconds)
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDeadlineTimer ready(5000); // the newest video isn't always there at once
+    runAsync(this, [d = devices::of(channel)] { return NvrHttp(d.ep, d.cert).ahead(); }, [=, this](qint64 ahead) {
+        QList<Camera> same; // another recorder's clock can say something else
+        for (const Camera &c : std::as_const(m_cams))
+            if (devices::numberOf(c.channel) == devices::numberOf(channel))
+                same << c;
+        const QDateTime to = now.addSecs(ahead);
+        offerSave(same, {channel}, to.addSecs(-seconds), to, ready, cameraName(channel));
+    }, [this](const QString &e) { note(e); });
+}
+
+void MainWindow::offerSave(const QList<Camera> &offered, const QList<int> &channels, const QDateTime &from, const QDateTime &to, const QDeadlineTimer &ready, const QString &name)
+{
+    auto *d = new SaveDialog(offered, channels, from, to, m_settings.clipFolder, this);
     d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setReady(ready);
+    d->titleEdit()->setText(name); // so that Enter is enough
+    d->titleEdit()->selectAll();
     connect(d, &SaveDialog::saved, this, [this](const QString &dir, const QString &warning) {
         if (!warning.isEmpty())
-            QMessageBox::warning(this, tr("Clip shorter than selected"),
+            QMessageBox::warning(this, tr("Some video is missing"),
                                  tr("The recorder sent less video than you selected. There may be a gap in the recording.\n\n%1").arg(warning));
         note(tr("Saved to %1").arg(dir), tr("Open folder"), [dir] { QDesktopServices::openUrl(QUrl::fromLocalFile(dir)); });
     });
