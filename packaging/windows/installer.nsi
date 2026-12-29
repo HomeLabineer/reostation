@@ -28,6 +28,7 @@ VIAddVersionKey FileVersion "${VERSION}"
 
 !define MUI_ICON "reostation.ico"
 !define MUI_UNICON "reostation.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "side.bmp"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Install ReoStation ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "ReoStation shows your Reolink cameras and recorders.$\r$\n$\r$\nIt's installed for you only and needs no administrator rights. If you already have it, this updates it, and your settings stay.$\r$\n$\r$\nReoStation is free software under the GNU General Public License. It comes without any warranty, and it's not affiliated with Reolink."
