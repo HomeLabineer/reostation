@@ -22,7 +22,7 @@ What to try when something doesn't work.
 - **Several cameras look blurry?** Together they always play in Fluent. Open one camera and choose **Clear**.
 - **The detection boxes button is gray?** Boxes need a single camera, so open one first.
 - **No sound?** Rest the pointer on the camera and click its speaker. If the speaker is gray, that camera has no sound.
-- **Nobody hears you?** Check that your microphone is connected and chosen in your desktop's sound settings.
+- **Nobody hears you?** Check that your microphone is connected and chosen in your system's sound settings.
 
 ## Recordings and events
 
@@ -33,13 +33,14 @@ What to try when something doesn't work.
 
 ## Alerts
 
-- **No alerts?** While you're using ReoStation, alerts appear inside its window, and not for cameras you're already watching. Otherwise, check that ReoStation is running, that alerts are on, that it isn't quiet hours, and that your desktop allows notifications.
+- **No alerts?** While you're using ReoStation, alerts appear inside its window, and not for cameras you're already watching. Otherwise, check that ReoStation is running, that alerts are on, that it isn't quiet hours, and that your system allows notifications.
 - **No tray icon on GNOME?** Install the AppIndicator extension.
 
 ## Updates
 
-- **How do I get a new version?** It comes with your system's other updates, on Ubuntu, Debian and with the Flatpak. Restart ReoStation afterwards. The About page shows which version you have.
+- **How do I get a new version?** On Ubuntu, Debian and with the Flatpak, it comes with your system's other updates. Restart ReoStation afterwards. On Windows, download the new setup file, quit ReoStation with `Ctrl+Q` and open the file. The About page shows which version you have.
 - **Nothing comes?** Click **Check for updates** on the About page. If there's a new version, it shows how to get it. Did you install ReoStation before version 0.44? Then install the latest one by hand once.
+- **Windows warns about the setup file?** ReoStation isn't signed yet. Click **More info**, then **Run anyway**. Only open files from ReoStation's own page on GitHub.
 - **After an upgrade to a new Ubuntu version,** ReoStation's updates are off. Open `/etc/apt/sources.list.d/reostation.sources` as an administrator and change `Enabled: no` to `yes`.
 
 ## Still stuck?

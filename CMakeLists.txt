@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(reostation VERSION 0.44.1 LANGUAGES CXX)
+project(reostation VERSION 0.45.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -82,7 +82,8 @@ if(UI_SOURCES)
   set_target_properties(reostation PROPERTIES WIN32_EXECUTABLE ON) # no black window behind it
   if(WIN32)
     enable_language(RC)
-    target_sources(reostation PRIVATE packaging/windows/reostation.rc) # its icon
+    configure_file(packaging/windows/reostation.rc.in reostation.rc @ONLY)
+    target_sources(reostation PRIVATE ${CMAKE_BINARY_DIR}/reostation.rc) # its icon and name
   endif()
   target_link_libraries(reostation PRIVATE reostation_core Qt6::Widgets Qt6::OpenGLWidgets Qt6::Test PkgConfig::MPV ${OWN_UI_LIBS})
   target_compile_definitions(reostation PRIVATE REOSTATION_VERSION="${PROJECT_VERSION}")

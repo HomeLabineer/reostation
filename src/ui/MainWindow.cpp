@@ -92,6 +92,16 @@ static QDBusArgument &operator<<(QDBusArgument &a, const NoticePicture &p)
 static const QDBusArgument &operator>>(const QDBusArgument &a, NoticePicture &) { return a; } // never comes back
 #endif
 
+// The place for passwords by the name people know it under.
+static QString inKeyring([[maybe_unused]] const QString &desktop, [[maybe_unused]] const QString &windows)
+{
+#ifdef Q_OS_WIN
+    return windows;
+#else
+    return desktop;
+#endif
+}
+
 static constexpr int kGap = 14; // around a page
 
 static QPushButton *navButton(const QString &text, const QString &icon, const QString &tip, const QString &keys)
@@ -1154,10 +1164,24 @@ void MainWindow::send(int key, const QImage &picture)
     m_lastNotice = n.title;
 #ifdef Q_OS_WIN
     // One at a time, from the icon in the corner; clicking it does what the first button would.
-    if (m_tray && picture.isNull()) {
-        m_shownNotice = key;
-        m_tray->showMessage(n.title, n.text, QApplication::windowIcon(), n.milliseconds > 0 ? n.milliseconds : 10000);
+    if (!picture.isNull()) // which these can't show
+        return;
+    m_shownNotice = key;
+    QSystemTrayIcon *icon = m_tray && m_tray->isVisible() ? m_tray : m_noticeIcon;
+    if (!icon) { // Windows shows none without an icon, so there is one for as long as it takes
+        icon = m_noticeIcon = new QSystemTrayIcon(QApplication::windowIcon(), this);
+        icon->setToolTip(tr("ReoStation"));
+        connect(icon, &QSystemTrayIcon::messageClicked, this, &MainWindow::noticeClicked);
+        connect(icon, &QSystemTrayIcon::activated, this, &MainWindow::noticeClicked);
+        m_noticeGone = new QTimer(this);
+        m_noticeGone->setSingleShot(true);
+        connect(m_noticeGone, &QTimer::timeout, icon, &QSystemTrayIcon::hide);
     }
+    if (icon == m_noticeIcon) {
+        icon->show();
+        m_noticeGone->start(60'000);
+    }
+    icon->showMessage(n.title, n.text, QApplication::windowIcon(), n.milliseconds > 0 ? n.milliseconds : 10000);
 #else
     QStringList buttons{QStringLiteral("default"), n.buttons.first().text};
     for (const auto &b : n.buttons)
@@ -1178,6 +1202,14 @@ void MainWindow::send(int key, const QImage &picture)
         w->deleteLater();
     });
 #endif
+}
+
+void MainWindow::noticeClicked()
+{
+    if (m_noticeIcon)
+        m_noticeIcon->hide();
+    if (const auto run = m_notices.value(m_shownNotice).run)
+        run();
 }
 
 void MainWindow::allowed(uint id, const QString &token) { m_tokens[id] = token; }
@@ -1301,10 +1333,7 @@ void MainWindow::setTray(bool on)
         m_tray = new QSystemTrayIcon(windowIcon().isNull() ? QApplication::windowIcon() : windowIcon(), this);
         m_tray->setToolTip(tr("ReoStation"));
 #ifdef Q_OS_WIN
-        connect(m_tray, &QSystemTrayIcon::messageClicked, this, [this] {
-            if (const auto run = m_notices.value(m_shownNotice).run)
-                run();
-        });
+        connect(m_tray, &QSystemTrayIcon::messageClicked, this, &MainWindow::noticeClicked);
 #endif
         auto *menu = new QMenu(this);
         menu->addAction(tr("Open ReoStation"), this, &MainWindow::toFront);
@@ -2015,7 +2044,7 @@ void MainWindow::askForDevice(const Settings::Recorder &r, const QString &proble
     auto *trust = new QCheckBox(tr("I reset or replaced this device and trust its new certificate"));
     trust->setVisible(problem.contains(QStringLiteral("security certificate")));
     form->addRow(trust);
-    auto *hint = new QLabel(tr("Your password is stored in your desktop's keyring."));
+    auto *hint = new QLabel(inKeyring(tr("Your password is stored in your desktop's keyring."), tr("Your password is stored in Windows Credential Manager.")));
     form->addRow(hint);
     auto *b = new QDialogButtonBox(QDialogButtonBox::Cancel);
     auto *go = b->addButton(tr("Connect"), QDialogButtonBox::AcceptRole);
@@ -2150,7 +2179,7 @@ void MainWindow::restartItself(const Camera &c)
         password->setPlaceholderText(tr("Leave empty to use the saved one"));
     form->addRow(tr("&Username"), user);
     form->addRow(tr("&Password"), password);
-    auto *keep = new QCheckBox(tr("Remember these (the password goes in your desktop's keyring)"));
+    auto *keep = new QCheckBox(inKeyring(tr("Remember these (the password goes in your desktop's keyring)"), tr("Remember these (the password goes in Windows Credential Manager)")));
     keep->setChecked(true);
     form->addRow(keep);
     auto *hint = new QLabel;
@@ -2720,7 +2749,7 @@ void MainWindow::fillRecorders()
         connect(edit, &QPushButton::clicked, this, [this, r] { askForDevice(r, {}); });
         connect(gone, &QPushButton::clicked, this, [this, r, l] {
             auto *box = new QMessageBox(QMessageBox::Question, l.single ? tr("Remove this camera?") : tr("Remove this recorder?"),
-                                        (l.single ? tr("This removes %1 from ReoStation. Nothing changes on the camera, and its password stays in your keyring.") : tr("This removes %1 and its cameras from ReoStation. Nothing changes on the recorder, and its password stays in your keyring.")).arg(r.host), QMessageBox::Cancel, this);
+                                        (l.single ? tr("This removes %1 from ReoStation. Nothing changes on the camera, and its password stays saved.") : tr("This removes %1 and its cameras from ReoStation. Nothing changes on the recorder, and its password stays saved.")).arg(r.host), QMessageBox::Cancel, this);
             box->setAttribute(Qt::WA_DeleteOnClose);
             box->setTextFormat(Qt::PlainText);
             auto *yes = box->addButton(tr("Remove"), QMessageBox::AcceptRole);

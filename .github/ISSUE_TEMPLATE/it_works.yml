@@ -21,8 +21,8 @@ body:
   - type: input
     id: system
     attributes:
-      label: Your Linux system and desktop
-      placeholder: Ubuntu 26.04, GNOME
+      label: Your system, and on Linux your desktop
+      placeholder: Windows 11, or Ubuntu 26.04 with GNOME
     validations:
       required: true
   - type: input

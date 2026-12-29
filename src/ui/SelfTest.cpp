@@ -4062,11 +4062,17 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         const bool hidden = !w->isVisible();
         w->door()->take(message(second, "none", "dog_cat"));
 #ifdef Q_OS_WIN // one message at a time, and nobody but us to click it
-        auto *tray = w->findChild<QSystemTrayIcon *>();
+        const auto icon = [&] { // the one that shows it
+            for (auto *i : w->findChildren<QSystemTrayIcon *>())
+                if (i->isVisible())
+                    return i;
+            return static_cast<QSystemTrayIcon *>(nullptr);
+        };
         const auto alert = [&](int channel, int rest) {
             waitFor([] { return false; }, rest);
             const bool away = !w->isVisible();
-            emit tray->messageClicked();
+            if (auto *i = icon())
+                emit i->messageClicked();
             return away && waitFor([&] { return w->isVisible(); }, 4000) && (live->maximised() == channel || pb->channels() == QList<int>{channel});
         };
         check("clicking an alert brings the window back", hidden && alert(second, 1500));
@@ -4081,6 +4087,19 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         w->door()->take(message(third, "MD", "people"));
         check("a late click opens the recording", alert(third, 2500) && pb->isVisible());
         MainWindow::freshMs = 30000;
+        w->setTray(false); // closing would quit now, but it can be minimized
+        w->showLive();
+        w->showMinimized();
+        waitFor([] { return false; }, 800);
+        check("without the tray there's no icon", !icon());
+        if (auto *b = a->box(first, Detection::Person); b && !b->isChecked())
+            b->click();
+        w->door()->take(message(first, "none", "none"));
+        w->door()->take(message(first, "MD", "people"));
+        check("but one comes with an alert", waitFor([&] { return icon() != nullptr; }, 3000));
+        if (auto *i = icon())
+            emit i->messageClicked();
+        check("and goes with the click", waitFor([&] { return !icon() && !w->isMinimized() && live->maximised() == first; }, 5000));
 #else
         QDBusInterface desk(QStringLiteral("io.github.homelabineer.Test"), QStringLiteral("/Test"), QStringLiteral("io.github.homelabineer.Test"));
         const auto told = [&] { return QDBusReply<QString>(desk.call(QStringLiteral("Last"))).value(); };

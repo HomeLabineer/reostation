@@ -70,7 +70,7 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     version->setTextInteractionFlags(Qt::TextSelectableByMouse);
     version->setAccessibleName(tr("Version"));
     words->addWidget(version);
-    words->addWidget(label(tr("A native Linux app for Reolink cameras and recorders, by HomeLabineer."), "muted"));
+    words->addWidget(label(tr("A native app for Reolink cameras and recorders, by HomeLabineer."), "muted"));
     top->addLayout(words, 1);
     top->setAlignment(words, Qt::AlignVCenter);
     all->addLayout(top);
