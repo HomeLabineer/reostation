@@ -106,6 +106,7 @@ public:
     const QHash<int, deter::Able> &deterrents() const { return m_deter; }
     void setButtons(const Buttons &b);
     std::function<void(const QString &why, const std::function<void()> &run)> withPin; // runs it once the PIN was right
+    std::function<int()> besideFull; // how much of the screen the open sidebars take in full screen
 
 signals:
     void deterrentsKnown(); // which cameras have a light or siren
@@ -129,12 +130,14 @@ private:
     enum class Stream { None, Fluent, Clear };
     Tile *tile(int channel) const;
     QString freeName() const; // for a layout nobody named
-    QList<QList<Placement>> pages() const;
+    QList<QList<Placement>> pages(QSizeF area = {}) const; // ready-made ones for a page of this size; the one there is if empty
     QList<Placement> placements() const; // of the page on screen
     bool keepsAll() const; // the cameras of other pages run on, so turning is instant
     void showPager();
     void editPage(int page);
     void addEditPage();
+    void fitTo(QSizeF area); // while customizing: arranges the cameras anew for a page of this shape
+    QSizeF screenArea() const; // what a layout has in full screen
     void removeEditPage();
     QRect page() const; // the part of the canvas the layout uses
     void clearTiles();
@@ -195,11 +198,12 @@ private:
     QToolButton *m_followButton;
     QLabel *m_followText;
     double m_editShape = 0;
+    QSizeF m_editWindow; // the room there was before the editing tools took some
     QList<QList<Placement>> m_editFrom, m_editPages; // as it was before editing, and now
     int m_editAt = 0, m_page = 0;
     QTimer *m_turnTimer, *m_fluentTimer;
     Pager *m_pager, *m_pagerOver, *m_editPager;
-    QToolButton *m_addPage, *m_removePage;
+    QToolButton *m_addPage, *m_removePage, *m_fit;
     QString m_editName;
     bool m_active = false, m_filling = false, m_boxes = false;
 

@@ -11,7 +11,7 @@ Choose how your cameras are arranged on the Live page, or make your own arrangem
 
 ## Good to know
 
-- **Black bars?** Leave **Keep video proportions** on while you resize, or pick **Fit to video proportions** from the list.
+- **Black bars?** Leave **Keep video proportions** on while you resize. The ready-made layouts adapt to any window; your own keep the shape you chose with **Fit to…**.
 - **Snapping gets in the way?** Hold `Alt` while you drag.
 - **Don't need a layout anymore?** Pick it, then click the trash button next to the list.
 - **Too many cameras for one screen?** Click **Add page** while customizing, or pick one of the **Pages** layouts.
@@ -34,7 +34,14 @@ Choose how your cameras are arranged on the Live page, or make your own arrangem
 - **Add camera** adds another camera, and **Remove** takes the selected one out of the layout.
 - **Left, Top, Width and Height** place the selected camera exactly, in percent.
 - **Labels** can be dragged, too. **Reset labels** moves all camera names back to the top left.
+- **Fit to…** rearranges the cameras for your screen, your window or a common shape such as 16:9. They keep their order, and one or two large views stay large.
 - **Cancel** or `Esc` discards your changes.
+
+## Different screens
+
+A new layout gets the shape of your screen, so it fits best in [full screen](live.md). It leaves room for the sidebars you keep open in full screen. To change those, press `F`, open or close them, press `F` again, then pick **Fit to…** and **This screen**. If you usually keep ReoStation in a window, pick **Fit to…** and **This window** instead. Wherever the shape is different, your arrangement stays the same, with bars where needed.
+
+To move a layout to another screen, open it there, click **Customize…**, then **Fit to…** and **This screen**. Save it under a new name to keep both. If you often switch screens, such as with a docked laptop, a ready-made layout adapts by itself.
 
 ## Pages that change by themselves
 
