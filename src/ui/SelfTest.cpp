@@ -546,6 +546,11 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             waitFor([] { return false; }, 500);
             live->edit();
             check("whatever the window looks like", near(shape(), full));
+            auto *keep = live->findChild<QCheckBox *>(QStringLiteral("keepShape"));
+            keep->setChecked(false);
+            live->cancelEdit();
+            live->edit();
+            check("video proportions are kept again the next time", keep->isChecked());
             ed->setTiles({{second, QRectF(0.7, 0, 0.3, 0.3)}, {first, QRectF(0, 0, 0.7, 0.7)}, {w->cameras()[2].channel, QRectF(0, 0.7, 0.2, 0.2)}});
             const auto mine = ed->tiles();
             QMenu *fit = live->findChild<QToolButton *>(QStringLiteral("fitTo"))->menu();
