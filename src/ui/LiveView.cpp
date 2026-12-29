@@ -339,6 +339,7 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     row1->addWidget(m_delete);
     m_keepShape = new QCheckBox(tr("Keep video proportions"));
     m_keepShape->setToolTip(tr("Resize without adding black bars"));
+    m_keepShape->setObjectName(QStringLiteral("keepShape"));
     m_keepShape->setChecked(true);
     row2->addWidget(m_keepShape);
     row2->addSpacing(12);
@@ -2036,6 +2037,7 @@ void LiveView::edit()
     m_editShape = area.width() / qMax(1.0, area.height());
     m_name->setText(m_state.current.startsWith(kCustom) ? m_state.current.mid(kCustom.size()) : freeName());
     m_editName = m_name->text();
+    m_keepShape->setChecked(true); // every time: turned off, it is for this once
     m_editPanel->show();
     m_editor->show();
     layout()->activate();
