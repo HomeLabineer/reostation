@@ -4,12 +4,14 @@
 #include "Devices.h"
 #include "NvrHttp.h"
 #include "Settings.h"
+#include <QDeadlineTimer>
 #include <QMainWindow>
 #include <QMap>
 #include <QPointer>
 #include <QSet>
 #include <functional>
 
+class EditorStart;
 class AboutPage;
 class HelpPage;
 class HelpPanel;
@@ -85,6 +87,7 @@ public:
     QString lastNotice() const { return m_lastNotice; } // on the desktop
     QString lastTold() const { return m_lastTold; } // about who is there, in the window or on the desktop
     void report();
+    Sidebar *dayColumn() const { return m_dayColumn; }
     CameraWindow *openWindow(int channel); // of its own; there is one for each camera at most
     void showMoment(int channel, const QDateTime &at); // in the recordings, from a little earlier
     static inline int freshMs = 30000; // so long an alert is about what is happening now; for tests
@@ -149,6 +152,8 @@ private:
     QDialog *m_pinDialog = nullptr;
     std::function<void()> m_afterPin;
     void openSave(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
+    void saveLast(int channel, int seconds);
+    void offerSave(const QList<Camera> &offered, const QList<int> &channels, const QDateTime &from, const QDateTime &to, const QDeadlineTimer &ready, const QString &name);
     void note(const QString &text, const QString &action = {}, const std::function<void()> &run = {});
     void placeToast();
     void applyFull();
@@ -272,6 +277,9 @@ private:
     QLabel *m_toastText;
     QPushButton *m_toastAction;
     QTimer *m_toastTimer, *m_mouseTimer;
+    EditorStart *m_editorStart;
+    void resumeCut();
+    Sidebar *m_dayColumn = nullptr; // of Recordings, inside of the page
     Sidebar *m_nav, *m_alerts = nullptr;
     int m_helpRoom = 0; // what the page leaves to the help panel
     Sidebar *m_kept = nullptr; // the one that stays where there is no room for both

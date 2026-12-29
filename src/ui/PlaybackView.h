@@ -5,14 +5,18 @@
 #include "Groups.h"
 #include "Recordings.h"
 #include <QDate>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QWidget>
 #include <memory>
 
 class MpvWidget;
+class TimelinePreview;
+class Filmstrip;
 class CameraPick;
 class DayCalendar;
 class QComboBox;
+class QHBoxLayout;
 class QLabel;
 class QListWidget;
 class QPushButton;
@@ -39,7 +43,13 @@ public:
     void setClear(bool on);
     void addTool(QAction *a); // next to the full-screen button
     void setBoxes(bool on);
+    TimelinePreview *preview() const { return m_preview; }
+    Filmstrip *film() const { return m_film; }
     void setLargeOnly(bool on); // only the pictures, for full screen
+    QWidget *side() const { return m_side; } // calendar and detections
+    QHBoxLayout *sideHead() const { return m_sideHead; }
+    void setSideEdge(Qt::Edge e);
+    DayCalendar *dayPicker() const { return m_dayPick; }
     void setFree(int right); // so much of the right edge is for something else than buttons
 
     QDateTime now() const { return m_now; }
@@ -69,6 +79,7 @@ signals:
     void message(const QString &text);
     void boxesChanged(bool on);
     void fullScreenRequested();
+    void sideWanted(); // or not, by the keyboard
     void enlargedChanged();
     void channelsChanged();
     void groupWanted(const QSet<int> &cameras, const QString &name); // see CameraPick
@@ -143,10 +154,15 @@ private:
     QWidget *m_transport, *m_options, *m_actions; // its parts
     bool m_folded = false;
     Timeline *m_timeline;
+    TimelinePreview *m_preview;
+    Filmstrip *m_film;
     QTimer *m_sync;
-    DayCalendar *m_calendar;
+    DayCalendar *m_calendar, *m_dayPick; // beside the picture, and behind the date below it
+    QHBoxLayout *m_sideHead;
+    QElapsedTimer m_opened; // this day or these cameras
     QListWidget *m_list;
-    QLabel *m_clock, *m_eventTitle, *m_empty;
+    QLabel *m_eventTitle, *m_empty;
+    QToolButton *m_clock;
     QToolButton *m_play, *m_mute, *m_fluentButton, *m_clearButton, *m_boxButton, *m_back;
     CameraPick *m_pick;
     QComboBox *m_speed;

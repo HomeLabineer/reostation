@@ -26,6 +26,8 @@ class QProgressBar;
 class QToolButton;
 class Talker;
 class Timeline;
+class TimelinePreview;
+class Filmstrip;
 
 class LiveView : public QWidget
 {
@@ -47,6 +49,8 @@ public:
     static inline int minuteMs = 60000, batteryMs = 180000; // for tests
     bool asleep(int channel) const; // a battery camera nobody has asked for
     Timeline *timeline() const { return m_strip; }
+    TimelinePreview *preview() const { return m_preview; }
+    Filmstrip *film() const { return m_film; }
     int eventsKnown() const { return int(m_stripEvents.size()); }
     bool showsNow(int channel) const; // it is on screen, not on another page
     void setOnline(int channel, bool on);
@@ -116,6 +120,7 @@ signals:
     void fullScreenRequested();
     void windowRequested(int channel); // for a window of its own
     void recordingRequested(int channel, const QDateTime &at);
+    void lastRequested(int channel, int seconds); // to save what was recorded up to now
     void message(const QString &text);
     void followChanged(bool on);
     void groupsWanted(); // to change them
@@ -232,10 +237,13 @@ private:
     bool m_resting = false;
     const bool m_alone;
     bool m_atHome = false; // the open camera shows the part it starts with
-    QToolButton *m_own, *m_keep, *m_stripButton;
+    QToolButton *m_own, *m_keep, *m_stripButton, *m_last;
     int m_returnAfter = 0;
     QTimer *m_idle, *m_stripTimer;
     Timeline *m_strip;
+    TimelinePreview *m_preview;
+    Filmstrip *m_film;
+    QList<Span> m_stripFootage;
     struct Look; // a search for the strip that is under way
     std::shared_ptr<Look> m_look;
     int m_stripFor = -1;

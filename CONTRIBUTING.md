@@ -74,6 +74,10 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `awake` | The screen stays on in full screen, with a stand-in for the desktop | |
 | `extras` | Own windows, volumes, default zoom, doorbell messages, finding devices | `BATTERY=2` |
 | `buttons`, `zones`, `care`, `guard` | Lights, sirens and the PIN, zones, maintenance, and what goes wrong sooner or later | `care` wants `CAMERA=3` |
+| `copy` | Settings of one camera copied to others, with one that refuses and one whose line breaks | |
+| `hover` | Pictures above the timeline of recordings | |
+| `columns` | What can be put away: the column of Recordings, the player of Events, the last cut | |
+| `last` | Saving the last minutes from live view | `AHEAD=` the seconds from now to 14:34:45 on 2026-12-24 |
 | `two` | Several recorders | `RECORDERS=2` |
 | `fluent` | Fluent over one connection of Reolink's own protocol and over RTSP, compared; layouts, a camera watched twice, silent cameras, lost connections, devices that only show one camera at a time | |
 | `outage` | Live video while the network, the recorder or a single stream goes away for a while | |

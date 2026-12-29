@@ -53,6 +53,8 @@ public:
     QPushButton *saveAll() const { return m_saveAll; }
     void play(int index, int offset); // tenths of a second from the start of the event
     void setPaused(bool on);
+    bool playerOpen() const { return m_event.has_value(); }
+    bool escape(); // closes the player
 
     EventList *list() const { return m_list; }
     MpvWidget *video() const { return m_video; }

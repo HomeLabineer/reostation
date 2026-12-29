@@ -9,7 +9,7 @@ Most of what you do often has a key.
 | `Ctrl+1` | Live |
 | `Ctrl+2` | Recordings |
 | `Ctrl+3` | Recorder page |
-| `Ctrl+4` | Last cut |
+| `Ctrl+4` | Video editor |
 | `Ctrl+5` | Events |
 | `Ctrl+,` | Settings |
 | `F1` | Help |
@@ -63,6 +63,7 @@ Most of what you do often has a key.
 | `Shift` and drag | Select a part of the timeline |
 | `S` | Save clip |
 | `C` | Cut |
+| `E` | Show or hide the calendar and detections |
 
 ## Events
 
@@ -72,10 +73,11 @@ Most of what you do often has a key.
 | `Right` and `Left` | Show more pictures, or close them |
 | `Space` | Play or pause |
 | `M` | Mute or unmute |
+| `Esc` | Close the player |
 | `S` | Save clip |
 | `R` | Open in Recordings |
 
-## Cutting
+## Video editor
 
 | Key | Does |
 |---|---|

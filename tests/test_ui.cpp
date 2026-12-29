@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QTemporaryDir>
 #include "SaveDialog.h"
+#include "PastPictures.h"
 #include "Theme.h"
 #include "Timeline.h"
 #include "Autostart.h"
@@ -193,6 +194,11 @@ private slots:
         s.groups.removeFirst();
         s.save();
         QVERIFY(Settings::load().groups.size() == 1 && Settings::load().groups[0].id == back);
+
+        QVERIFY(s.previews && s.dayColumn);
+        s.previews = s.dayColumn = false;
+        s.save();
+        QVERIFY(!Settings::load().previews && !Settings::load().dayColumn);
 
         // A recorder is removed.
         groups::forget(all, 1);
@@ -1613,6 +1619,24 @@ private slots:
         QCOMPARE(heard, 0);
         job.start("test", [&](LongJob::Run &run) { run.tell([&] { ++heard; }); });
         QTRY_COMPARE(heard, 1);
+    }
+    void momentsOnTheTimeline()
+    {
+        const QDate day(2026, 12, 24);
+        const auto t = [&](int h, int m, int s = 0) { return QDateTime(day, QTime(h, m, s)); };
+        const QList<Span> all{{t(1, 0), t(3, 0)}, {t(10, 4, 7), t(10, 4, 40)}, {t(12, 0), t(12, 0, 2)}};
+        // The whole day on a page of 1200 pixels: every ten minutes. Closer up it gets finer.
+        QCOMPARE(PastPictures::moment(all, t(1, 27, 13), 72), t(1, 20));
+        QCOMPARE(PastPictures::moment(all, t(1, 27, 13), 12), t(1, 26));
+        QCOMPARE(PastPictures::moment(all, t(1, 27, 13), 0.05), t(1, 27, 10));
+        // Never outside of the recording it points at, or the recorder would refuse and hang up.
+        QCOMPARE(PastPictures::moment(all, t(10, 4, 20), 72), t(10, 4, 7));
+        QCOMPARE(PastPictures::moment(all, t(2, 59, 59), 0.05), t(2, 59, 50));
+        QCOMPARE(PastPictures::moment(all, t(10, 4, 39), 0.05), t(10, 4, 30));
+        QCOMPARE(PastPictures::moment(all, t(12, 0, 1), 72), t(12, 0));
+        for (const QDateTime &gap : {t(0, 59, 59), t(3, 0), t(9, 0), t(10, 4, 50), t(23, 0)})
+            QVERIFY(!PastPictures::moment(all, gap, 72));
+        QVERIFY(!PastPictures::moment({}, t(1, 0), 72));
     }
     void namesStayInsideTheFolder()
     {

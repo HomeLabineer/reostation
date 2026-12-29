@@ -12,6 +12,7 @@ class EventStore
 public:
     using Role = eventpictures::Shot::Role;
     static constexpr int Width = 480; // of a picture, in pixels
+    static constexpr qint64 Most = 500'000'000; // bytes on disk, all pictures together
     struct Entry {
         QHash<int, int> main;  // Begin, Best and End: when, in tenths of a second
         QList<int> seconds;    // in order

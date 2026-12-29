@@ -73,6 +73,7 @@ void Timeline::setDay(const QDate &day)
     m_from = 0;
     m_length = dayLength();
     update();
+    emit viewChanged();
 }
 
 void Timeline::setPlayhead(const QDateTime &t)
@@ -124,6 +125,7 @@ void Timeline::clampView()
 {
     m_length = qBound(60.0, m_length, dayLength());
     m_from = qBound(0.0, m_from, dayLength() - m_length);
+    emit viewChanged();
 }
 
 void Timeline::paintEvent(QPaintEvent *)
@@ -220,6 +222,7 @@ void Timeline::wheelEvent(QWheelEvent *e)
     }
     clampView();
     update();
+    tellHover();
     e->accept();
 }
 
@@ -232,6 +235,7 @@ void Timeline::mousePressEvent(QMouseEvent *e)
     m_selecting = e->modifiers() & Qt::ShiftModifier;
     m_pressX = e->position().x();
     m_pressFrom = m_from;
+    tellHover();
 }
 
 void Timeline::mouseMoveEvent(QMouseEvent *e)
@@ -246,6 +250,7 @@ void Timeline::mouseMoveEvent(QMouseEvent *e)
         clampView();
     }
     update();
+    tellHover();
 }
 
 void Timeline::mouseReleaseEvent(QMouseEvent *e)
@@ -257,4 +262,17 @@ void Timeline::mouseReleaseEvent(QMouseEvent *e)
         emit selectionChanged();
     else if (!m_panning && m_day.isValid())
         emit timePicked(timeAt(e->position().x()));
+}
+
+void Timeline::leaveEvent(QEvent *)
+{
+    m_hover = -1;
+    update();
+    tellHover();
+}
+
+void Timeline::tellHover()
+{
+    const bool there = m_hover >= 0 && m_hover < width() && !m_pressed && m_day.isValid();
+    emit hovered(there ? timeAt(m_hover) : QDateTime(), m_hover);
 }

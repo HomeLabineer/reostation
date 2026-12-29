@@ -597,6 +597,131 @@ private slots:
         NvrHttp::readOnly = false;
         QCOMPARE(nvr.sent.size(), sent);
     }
+    void copyingToOtherCameras()
+    {
+        using namespace device;
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        const Page from = load(http, 4, 0), bell = load(http, 7, 0);
+        const auto pick = [](const Page &p, const QString &command, const QString &path, const QString &ai = {}, const QString &title = {}) {
+            for (const Group &g : p.groups)
+                for (const Field &f : g.fields)
+                    if (g.command == command && f.path == path && g.aiType == ai && (title.isEmpty() || g.title == title))
+                        return Place{&g, &f};
+            return Place{};
+        };
+        // What belongs to one camera is never offered, and nothing of the recorder's own.
+        for (const auto &[c, path, ai] : {std::tuple("Osd", "osdChannel.name", ""), {"Enc", "mainStream.size", ""}, {"Enc", "subStream.bitRate", ""}, {"MdAlarm", "scope.table", ""}, {"AiAlarm", "scope.area", "people"},
+                                          {"Mask", "enable", ""}, {"Mask", "area", ""}, {"Isp", "rotation", ""}, {"Isp", "mirroring", ""}}) {
+            const Place p = pick(from, c, path, ai);
+            if (p.field)
+                QVERIFY2(!copyable(*p.group, *p.field), path);
+        }
+        for (const Group &g : bell.groups)
+            for (const Field &f : g.fields)
+                if (g.command == "AutoReply")
+                    QVERIFY(!copyable(g, f));
+        for (const Group &g : load(http, -1, 4).groups)
+            for (const Field &f : g.fields)
+                QVERIFY2(!copyable(g, f), qPrintable(f.path));
+
+        // The same path in another group is another setting.
+        const Place people = pick(from, "AiAlarm", "sensitivity", "people"), vehicles = pick(from, "AiAlarm", "sensitivity", "vehicle");
+        QVERIFY(people.field && vehicles.field);
+        QVERIFY(!accepts(*people.group, *people.field, *vehicles.group, *vehicles.field));
+        const Place record = pick(from, "RecV20", "schedule.table.MD"), siren = pick(from, "AudioAlarmV20", "schedule.table.MD");
+        QVERIFY(record.field && siren.field);
+        QVERIFY(!accepts(*record.group, *record.field, *siren.group, *siren.field));
+        QCOMPARE(counterpart(bell, *people.group, *people.field).group->aiType, "people");
+        QVERIFY(accepts(*people.group, *people.field, *counterpart(bell, *people.group, *people.field).group, *counterpart(bell, *people.group, *people.field).field));
+
+        // Numbers on the same scale, choices the other one has, hours that can be read.
+        Field n = *people.field;
+        n.max += 1;
+        QVERIFY(!accepts(*people.group, *people.field, *people.group, n));
+        Field choice;
+        choice.kind = Field::Choice;
+        choice.path = "dayNight";
+        choice.value = "Color";
+        choice.choices = {{"Auto", ""}, {"Color", ""}};
+        Group isp;
+        isp.command = "Isp";
+        Field less = choice;
+        QVERIFY(accepts(isp, choice, isp, less));
+        less.choices = {{"Auto", ""}};
+        QVERIFY(!accepts(isp, choice, isp, less));
+        Field hours = *record.field;
+        for (const auto &[value, good] : {std::pair(QString(), true), {QString("0-24"), true}, {QString("18-6"), true}, {QString(168, '1'), true}, {QString("days"), false}, {QString(167, '1') + 'x', false}, {QString("never"), false}}) {
+            hours.value = value;
+            QCOMPARE(accepts(*record.group, hours, *record.group, *record.field), good);
+            QCOMPARE(accepts(*record.group, *record.field, *record.group, hours), good);
+        }
+        // Set another way there: the number that is shown isn't the one in force.
+        auto old = nvr.replies["GetMdAlarm-7"].toObject();
+        if (!old.isEmpty()) {
+            auto v = old["value"].toObject(), m = v["MdAlarm"].toObject();
+            m["useNewSens"] = 0;
+            v["MdAlarm"] = m;
+            old["value"] = v;
+            nvr.replies["GetMdAlarm-7"] = old;
+            const Place a = pick(from, "MdAlarm", "newSens.sensDef"), b = pick(load(http, 7, 0), "MdAlarm", "newSens.sensDef");
+            if (a.field && b.field)
+                QVERIFY(!accepts(*a.group, *a.field, *b.group, *b.field));
+        }
+    }
+    void copyingChangesNothingElse()
+    {
+        using namespace device;
+        StandIn nvr;
+        NvrHttp http({"h", 1, "u", "p"}, {});
+        QSet<QString> asked;
+        const auto answer = NvrHttp::standIn;
+        NvrHttp::standIn = [&](const QString &c, const QJsonObject &p) { asked << c; return answer(c, p); };
+        const Page page = load(http, 7, 0, false, {"RecV20"}, http.abilities(7));
+        QCOMPARE(asked.contains("GetImage"), false); // only what was wanted
+        QCOMPARE(page.groups.size(), 1);
+        const Group &g = page.groups[0];
+        const auto rec = [&] { return nvr.replies["GetRecV20-7"].toObject()["value"].toObject()["Rec"].toObject(); };
+        const auto before = rec();
+        const auto field = [&](const QString &path) { for (const Field &f : g.fields) if (f.path == path) return f; return Field(); };
+        // What is the same already isn't sent.
+        QCOMPARE(copy(http, g, {{"scheduleEnable", field("scheduleEnable").value}}).refused, QStringList());
+        QVERIFY(nvr.sent.isEmpty());
+        // A changed one takes along what the camera has, not what the other camera has.
+        const QString hours = field("schedule.table.MD").value.toString() == u"1-3" ? "2-4" : "1-3";
+        const Copied done = copy(http, g, {{"schedule.table.MD", hours}});
+        QVERIFY(done.refused.isEmpty() && done.changed.isEmpty() && !done.unsure && done.error.isEmpty());
+        QCOMPARE(nvr.sent.size(), 1);
+        auto expect = before, schedule = expect["schedule"].toObject(), table = schedule["table"].toObject();
+        table["MD"] = tableOf(hours);
+        schedule["table"] = table;
+        schedule["channel"] = 7;
+        expect["schedule"] = schedule;
+        QCOMPARE(nvr.sent.last().second["Rec"].toObject(), expect);
+        // It is different by now from what `g` was read with, so somebody else's change stays.
+        const Copied again = copy(http, g, {{"schedule.table.MD", "5-9"}});
+        QCOMPARE(again.changed, QStringList{field("schedule.table.MD").label});
+        QCOMPARE(nvr.sent.size(), 1);
+        // The line is lost after sending: nobody knows, and that is what it says.
+        const Group now = load(http, 7, 0, false, {"RecV20"}).groups[0];
+        bool cut = false;
+        NvrHttp::standIn = [&](const QString &c, const QJsonObject &p) -> QJsonObject {
+            if (cut)
+                throw bc::Error("gone");
+            cut = c.startsWith("Set");
+            return answer(c, p);
+        };
+        const Copied lost = copy(http, now, {{"schedule.table.MD", "5-9"}});
+        QVERIFY(lost.unsure && lost.refused.isEmpty() && !lost.error.isEmpty());
+        // Gone before anything was sent: an error, but no doubt.
+        const Copied never = copy(http, now, {{"schedule.table.MD", "5-10"}});
+        QVERIFY(!never.unsure && !never.error.isEmpty());
+        NvrHttp::standIn = answer;
+        // It says no.
+        const Group last = load(http, 7, 0, false, {"RecV20"}).groups[0];
+        NvrHttp::standIn = [&](const QString &c, const QJsonObject &p) -> QJsonObject { return c.startsWith("Set") ? QJsonObject{{"code", 1}, {"error", QJsonObject{{"detail", "no"}}}} : answer(c, p); };
+        QCOMPARE(copy(http, last, {{"schedule.table.MD", "7-9"}}).refused, QStringList{field("schedule.table.MD").label});
+    }
     void daysThatDiffer()
     {
         const QString always = device::tableOf("0-24");

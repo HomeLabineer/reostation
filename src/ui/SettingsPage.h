@@ -4,10 +4,12 @@
 #pragma once
 #include "DeviceSettings.h"
 #include "Devices.h"
+#include <QPointer>
 #include <QWidget>
 
 class QLabel;
 class PinLock;
+class CopySettings;
 class QListWidget;
 class QPushButton;
 class QScrollArea;
@@ -49,6 +51,7 @@ private:
     void show(const device::Page &page);
     void save();
     void updateBar();
+    void copy(); // to other cameras
     void say(const QString &text);
     void takeProgram(); // out of the scroll area, which deletes what it holds when it gets something else
     QWidget *editor(int group, const device::Field &f);
@@ -71,4 +74,6 @@ private:
     QWidget *m_program, *m_bar;
     QLabel *m_barText;
     QPushButton *m_save, *m_undo;
+    QPointer<QPushButton> m_copy; // on a camera's page
+    QPointer<CopySettings> m_copying;
 };

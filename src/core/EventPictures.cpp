@@ -258,6 +258,32 @@ movie::Picture glance(bc::Session &s, const Camera &cam, int width, int kinds)
     return out;
 }
 
+movie::Picture past(bc::Session &s, const Camera &cam, const QDateTime &at, int width)
+{
+    movie::Picture out;
+    MediaFrame first;
+    MediaParser parser([&](MediaFrame &&f) {
+        if (f.kind == MediaFrame::Video && f.key && first.data.isEmpty())
+            first = std::move(f);
+    });
+    // Whole pictures can be four seconds apart. Asking for more takes a recorder hardly any longer.
+    recordings::fetch(s, cam, at, at.addSecs(6), false, [&](const QByteArray &data) {
+        if (first.data.isEmpty())
+            parser.feed(data);
+        return true;
+    });
+    if (first.data.isEmpty())
+        return out;
+    Decoder decoder(first.codec, 1);
+    const auto got = [&](const AVFrame *p, qint64) {
+        Upright up;
+        out = movie::scaled(up.of(p), QRectF(0, 0, 1, 1), width);
+    };
+    decoder.feed(&first.data, 0, got);
+    decoder.feed(nullptr, 0, got);
+    return out;
+}
+
 void seconds(bc::Session &s, const Camera &cam, const Detection &d, int width, const Sink &sink)
 {
     const Range range = rangeOf(d);

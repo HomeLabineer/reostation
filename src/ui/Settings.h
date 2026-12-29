@@ -28,6 +28,8 @@ struct Settings {
     QString clipFolder;
     QString theme = QStringLiteral("system");
     bool boxes = false; // draw what the cameras recognise
+    bool dayColumn = true; // calendar and detections beside recordings
+    bool previews = true; // a picture above a timeline, of where the pointer is
     bool names = true, clock = false; // the camera's name, and date and time, on its picture
     bool sidebar = true, sidebarFull = false; // shown in a window, and in full screen
     bool swapped = false; // the sidebars: this one on the right, recent alerts on the left

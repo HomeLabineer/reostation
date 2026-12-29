@@ -13,7 +13,7 @@ Watch all your cameras at once, or open one to see it large.
 ## Good to know
 
 - **What does Follow do?** It puts the camera with activity in the largest view. The doorbell comes first, then people, vehicles, animals and motion. It needs a layout with a large view, so it may change yours, and picking a grid or pages turns it off.
-- **What happened earlier?** With a camera open, turn on the timeline button to see the last four hours. Click a moment to open its recording.
+- **What happened earlier?** With a camera open, turn on the timeline button to see the last four hours. Move the pointer along it for small pictures, or open a row of them with the little arrow above it, and click a moment to open its recording.
 - **Want the latest alerts next to the video?** Click the small arrow at the edge of the window, or press `E`. Click an alert to open it on the [Events](events.md) page.
 - **A battery camera isn't playing?** It pauses to save power. Click it to watch.
 
@@ -41,6 +41,15 @@ The list beside the video shows the latest alerts, with the best view of each. A
 - **A number and an arrow on an alert?** The camera saw the same kind of activity again and again, like the dogs in the yard, or you mowing the lawn. That's one alert, with the time from start to end. Click it to see each one, and click one of those to play it. People, vehicles, animals and motion stay separate. After a break of five minutes, there's a new alert. To see every alert for a moment, turn off **Group repeated alerts** in the menu at the top. For good, change it in [ReoStation settings](settings.md), under **Grouped alerts**.
 - **Older alerts?** The list goes back up to seven days and holds 40 alerts. Everything else is on the Events page.
 - **Battery cameras** aren't woken up for this. Their alerts appear when they notice something, or once you've seen that day on the Events page.
+
+## Save what just happened
+
+1. Open the camera, and click the button with the arrow pointing down at the top right.
+2. Choose the last 30 seconds, or the last 2, 5 or 15 minutes.
+3. Change the name if you like, and click **Save clip**.
+
+- **Where does it come from?** From your recorder, in Clear, so nothing is recorded on your computer all the time. It only works for times your camera recorded.
+- **Need a little more?** Change the times before you save. You can add other cameras of the same recorder, too.
 
 ## Keep a zoom
 

@@ -15,6 +15,7 @@ The long list. It will move to the docs website later.
 - Swap the navigation and the recent alerts with a right-click on either sidebar or its arrow.
 - Show the last four hours below an open camera. Click a moment to open its recording.
 - Listen to one camera at a time, with a separate volume for each camera if you want one.
+- Save the last 30 seconds to 15 minutes of an open camera, from what the recorder recorded.
 - Hold to talk, for up to two minutes at a time, or play one of the doorbell's recorded messages.
 - Turn on one floodlight or all of them, and sound one siren or all of them. ReoStation asks first, and can require your PIN. Each button can be turned off.
 - Return to all cameras after no activity.
@@ -24,6 +25,7 @@ The long list. It will move to the docs website later.
 ## Recordings, events and clips
 
 - A timeline for each day with the recorder's own detections, at 0.25x to 16x speed.
+- Small pictures above the timeline, here and in live view, show what was recorded where the pointer is. A whole row of them can be opened, as many as fit, each above its time. They are kept with those of events.
 - Several cameras side by side, in sync, with sound from all of them or only some. How many play at once depends on the recorder; those that don't fit say so.
 - Boxes around people, vehicles and animals, for a single camera in Clear.
 - Events of one day or of up to 14 at once: pick more in the calendar with `Ctrl` or `Shift`, and each day gets a heading.
@@ -31,7 +33,7 @@ The long list. It will move to the docs website later.
 - Camera groups, such as "Front of house": save the cameras you picked on the Events or Recordings page, then show only them there or in live view with one click. A group can have cameras of several recorders.
 - Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reostation/events`, or `%LOCALAPPDATA%\reostation\cache\events` on Windows, 500 MB at most.
 - Clips are always saved in Clear, exactly as recorded, with optional notes.
-- Cuts of up to 30 minutes: split, remove parts, zoom, switch cameras or show them side by side. Save each camera's original parts, or one finished video. Your last cut is kept.
+- Cuts of up to 30 minutes: split, remove parts, zoom, switch cameras or show them side by side. Save each camera's original parts, or one finished video. Your last cut is kept until you start another one or discard it.
 - Pictures of anything on screen, in full quality.
 
 ## Alerts
@@ -50,6 +52,7 @@ The long list. It will move to the docs website later.
 ## Settings
 
 - Names, picture, video quality, lights, detection, recording and alert hours, clock, email, FTP and network. You only see what your device offers, and ReoStation checks that each change was kept.
+- Copy settings from one camera to others. Cameras that can't take one say so, and each change is checked.
 - Detection zones and privacy masks, drawn on the camera's picture.
 - Users, disks, firmware, network address and restart. A single camera on a recorder can be restarted, too.
 - An optional PIN for the settings.

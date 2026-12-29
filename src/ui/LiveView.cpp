@@ -12,6 +12,7 @@
 #include "Talker.h"
 #include "Theme.h"
 #include "Timeline.h"
+#include "Filmstrip.h"
 #include "Volumes.h"
 
 #include <QActionGroup>
@@ -271,13 +272,21 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
         save();
         showStrip();
     });
+    m_last = button({}, tr("Save the last few minutes as a clip"));
+    m_last->setObjectName(QStringLiteral("saveLast"));
+    m_last->setIcon(theme::icon(QStringLiteral("save")));
+    m_last->setAccessibleName(m_last->toolTip());
+    m_last->setPopupMode(QToolButton::InstantPopup);
+    m_last->setMenu(new QMenu(m_last));
+    for (const auto &[seconds, text] : {std::pair(30, tr("Last 30 seconds")), {120, tr("Last 2 minutes")}, {300, tr("Last 5 minutes")}, {900, tr("Last 15 minutes")}})
+        m_last->menu()->addAction(text, this, [this, seconds] { emit lastRequested(m_single, seconds); });
     m_own = button({}, tr("Open this camera in a separate window (W)"));
     m_own->setObjectName(QStringLiteral("ownWindow"));
     m_own->setIcon(theme::icon(QStringLiteral("window")));
     m_own->setAccessibleName(m_own->toolTip());
     m_own->setShortcut(QKeySequence(Qt::Key_W));
     connect(m_own, &QToolButton::clicked, this, [this] { emit windowRequested(m_single); });
-    for (QToolButton *b : {m_keep, m_stripButton, m_own}) {
+    for (QToolButton *b : {m_keep, m_stripButton, m_last, m_own}) {
         b->setIconSize({20, 20});
         bar->addWidget(b);
     }
@@ -512,12 +521,34 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     pictures->addWidget(m_canvas, 1);
     m_strip = new Timeline;
     m_strip->hide();
-    pictures->addWidget(m_strip);
+    m_preview = new TimelinePreview(m_strip, this);
+    m_film = new Filmstrip(m_strip, m_preview);
+    m_film->hide();
+    m_preview->setAbove(m_film);
+    auto *below = new QVBoxLayout;
+    below->setSpacing(0);
+    below->addWidget(m_film);
+    below->addWidget(m_strip);
+    pictures->addLayout(below);
     box->addLayout(pictures, 1);
-    connect(m_strip, &Timeline::timePicked, this, [this](const QDateTime &at) {
+    const auto open = [this](const QDateTime &at) {
         if (m_single >= 0 && at < QDateTime::currentDateTime().addSecs(-5))
             emit recordingRequested(m_single, at);
-    });
+    };
+    connect(m_strip, &Timeline::timePicked, this, open);
+    connect(m_film, &Filmstrip::picked, this, open);
+    m_preview->source = [this]() -> std::optional<TimelinePreview::Source> {
+        const Tile *t = tile(m_single);
+        if (!t || m_stripFor < 0)
+            return {};
+        Camera cam = t->cam;
+        cam.channel = m_stripFor; // the timeline is about the first lens
+        return TimelinePreview::Source{cam, m_stripFootage};
+    };
+    m_preview->ready = [this] {
+        const Tile *t = tile(m_single);
+        return t && t->view->hasPicture();
+    };
     m_stripTimer = new QTimer(this);
     m_stripTimer->setInterval(10000);
     connect(m_stripTimer, &QTimer::timeout, this, &LiveView::fillStrip);
@@ -1070,7 +1101,7 @@ void LiveView::updateBar()
 {
     const bool single = m_single >= 0;
     // What goes, goes first: with both kinds in the bar for a moment, the window would grow and stay so.
-    for (QWidget *w : single ? QList<QWidget *>{m_layouts, m_trash, m_groupButton, m_edit, m_followButton, m_followText, m_pager} : QList<QWidget *>{m_back, m_own, m_stripButton, m_keep, m_quality})
+    for (QWidget *w : single ? QList<QWidget *>{m_layouts, m_trash, m_groupButton, m_edit, m_followButton, m_followText, m_pager} : QList<QWidget *>{m_back, m_own, m_last, m_stripButton, m_keep, m_quality})
         w->hide();
     m_quality->setVisible(single);
     m_boxButton->setEnabled(single);
@@ -1081,6 +1112,7 @@ void LiveView::updateBar()
     m_own->setVisible(single && !m_alone);
     m_stripButton->setVisible(single && !m_alone);
     m_stripButton->setChecked(m_state.timeline);
+    m_last->setVisible(single && !m_alone);
     m_keep->setVisible(single && !m_alone);
     const bool kept = m_state.zooms.contains(m_single), zoomed = open && open->view->zoom() > 1;
     m_keep->setChecked(kept && m_atHome);
@@ -1292,14 +1324,18 @@ void LiveView::showStrip()
     const Tile *t = tile(m_single);
     const bool on = m_state.timeline && t && t->cam.online && m_active && !m_bar->isHidden();
     m_strip->setVisible(on);
+    m_film->setVisible(on);
     if (!on) {
         m_stripTimer->stop();
         leaveStrip();
+        m_preview->leave();
         m_stripFor = -1;
         return;
     }
     if (m_stripFor != devices::firstLens(m_single)) {
         leaveStrip();
+        m_preview->drop();
+        m_stripFootage.clear();
         m_stripFor = devices::firstLens(m_single);
         m_stripUntil = {};
         m_stripEvents.clear();
@@ -1318,6 +1354,8 @@ void LiveView::fillStrip()
     if (m_stripUntil.isValid() && m_stripUntil.date() != now.date()) { // midnight
         m_stripUntil = {};
         m_stripEvents.clear();
+        m_stripFootage.clear();
+        m_preview->drop();
         m_strip->setDay(now.date());
     }
     m_strip->setNow(now);
@@ -1365,7 +1403,7 @@ void LiveView::fillStrip()
     };
     const auto take = [this](const Got &g) {
         if (!g.footage.isEmpty())
-            m_strip->setFootage(g.footage);
+            m_strip->setFootage(m_stripFootage = g.footage);
         for (const Detection &e : g.events) { // one that was still going on comes again, longer
             m_stripEvents.removeIf([&](const Detection &x) { return x.start == e.start; });
             m_stripEvents << e;

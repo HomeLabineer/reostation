@@ -463,6 +463,57 @@ bool CutPage::hasSaved()
     return std::any_of(dirs.begin(), dirs.end(), [](const QFileInfo &d) { return QFileInfo::exists(d.filePath() + QStringLiteral("/cut.json")); });
 }
 
+std::optional<CutPage::Saved> CutPage::saved()
+{
+    const auto dirs = QDir(folder()).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+    for (const QString &d : dirs) {
+        const QString dir = folder() + u'/' + d;
+        QFile in(dir + QStringLiteral("/cut.json"));
+        if (!in.open(QIODevice::ReadOnly))
+            continue;
+        const QJsonObject o = QJsonDocument::fromJson(in.readAll()).object();
+        const auto edit = Edit::fromJson(o["edit"].toObject());
+        Saved s;
+        s.touched = QFileInfo(in).lastModified();
+        const auto all = o["footage"].toArray();
+        for (const auto &f : all)
+            s.cameras << f.toObject()["name"].toString();
+        if (!edit || s.cameras.isEmpty())
+            continue;
+        s.from = QDateTime::fromMSecsSinceEpoch(edit->nextKept(0).value_or(edit->footage().from));
+        for (const QFileInfo &f : QDir(dir).entryInfoList(QDir::Files))
+            s.bytes += f.size();
+        return s;
+    }
+    return {};
+}
+
+void CutPage::touch()
+{
+    const auto dirs = QDir(folder()).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+    for (const QString &d : dirs)
+        if (QFile f(folder() + u'/' + d + QStringLiteral("/cut.json")); f.open(QIODevice::ReadWrite | QIODevice::ExistingOnly)) {
+            f.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+            return;
+        }
+}
+
+void CutPage::discard()
+{
+    for (const QString &d : QDir(folder()).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot))
+        QDir(folder() + u'/' + d).removeRecursively();
+}
+
+void CutPage::putAway()
+{
+    if (!isOpen())
+        return;
+    if (m_storeLater->isActive())
+        store();
+    close();
+    emit openChanged();
+}
+
 bool CutPage::restore()
 {
     const auto dirs = QDir(folder()).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);

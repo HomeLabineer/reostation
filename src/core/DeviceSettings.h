@@ -6,6 +6,7 @@
 #include "NvrHttp.h"
 #include <QHash>
 #include <QJsonValue>
+#include <QSet>
 
 namespace device {
 
@@ -23,6 +24,7 @@ struct Field {
     int columns = 0, rows = 0;
     QString risk; // what to say before changing it
     bool riskOnlyOff = false; // only switching it off needs saying
+    bool idle = false; // the device goes by another setting at the moment, which isn't shown here
 };
 
 struct Group {
@@ -50,11 +52,37 @@ struct Page {
 
 // camera < 0: the recorder itself, with `any` a camera that is online.
 // single: it is a camera without a recorder, and gets called one.
-Page load(NvrHttp &http, int camera, int any, bool single = false);
+// only: just the groups with these ids, to ask for less. abilities: the camera's, if they are known already.
+Page load(NvrHttp &http, int camera, int any, bool single = false, const QSet<QString> &only = {}, const QJsonObject &abilities = {});
+inline QString idOf(const Group &g) { return g.command + g.aiType; } // of the answer it comes from
 QString called(QString text, bool single); // "the recorder" or "the camera" in a sentence
 // Reads the group again, changes only what is asked, writes it and looks whether the device kept it.
 // Returns the labels of settings it did not keep.
 QStringList save(NvrHttp &http, const Group &g, const Changes &changes);
+
+// Whether a change could lose something, and `risk` is to be said first.
+bool takesAway(const Field &f, const QJsonValue &to);
+
+// ---- The same setting on another camera ----
+// What makes sense there at all. Names, zones, masks and video sizes belong to one camera.
+bool copyable(const Group &g, const Field &f);
+// The field of `page` that is the same setting; null if that camera has none.
+struct Place {
+    const Group *group = nullptr;
+    const Field *field = nullptr;
+};
+Place counterpart(const Page &page, const Group &g, const Field &f);
+// Whether the other one can be set to exactly this value. Groups count, too: people and vehicles have the same paths.
+bool accepts(const Group &fromGroup, const Field &from, const Group &toGroup, const Field &to);
+QJsonValue carried(const Field &from, const Field &to); // its value, as the other one writes it
+struct Copied {
+    QStringList refused; // by label
+    QStringList changed; // somebody else changed these since they were read, so they were left alone
+    bool unsure = false; // sent, but the camera could not be asked whether it kept it
+    QString error; // it could not be reached
+};
+// Like save(), but only over the values that `to` was read with. What is the same already isn't sent.
+Copied copy(NvrHttp &http, const Group &to, const Changes &wanted);
 
 // The parts of the above that need no device.
 Group describe(const Group &wanted, const QJsonObject &value, const QJsonObject &range, const QJsonObject &abilities);

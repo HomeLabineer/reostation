@@ -8,10 +8,12 @@
 #include <QStyle>
 #include <QToolButton>
 
-Sidebar::Sidebar(QWidget *panel, QHBoxLayout *head, const QString &show, const QString &hide, QWidget *page) : QObject(page), m_panel(panel), m_head(head)
+Sidebar::Sidebar(QWidget *panel, QHBoxLayout *head, const QString &show, const QString &hide, QWidget *page, bool edge) : QObject(page), m_panel(panel), m_head(head), m_atEdge(edge)
 {
-    panel->setAttribute(Qt::WA_StyledBackground);
-    panel->setFixedWidth(Width);
+    if (edge) {
+        panel->setAttribute(Qt::WA_StyledBackground);
+        panel->setFixedWidth(Width);
+    }
     m_hide = new QToolButton;
     m_hide->setObjectName(panel->objectName() + QStringLiteral("Hide"));
     m_hide->setIconSize({18, 18});
@@ -38,7 +40,8 @@ void Sidebar::setEdge(Qt::Edge e)
     m_head->setDirection(left ? QBoxLayout::LeftToRight : QBoxLayout::RightToLeft); // the button is on the inner side
     m_hide->setIcon(theme::icon(left ? QStringLiteral("sidebar") : QStringLiteral("sidebar-right"), m_hide));
     m_handle->setText(left ? QStringLiteral("›") : QStringLiteral("‹"));
-    style(m_panel, "side", e);
+    if (m_atEdge)
+        style(m_panel, "side", e);
     style(m_handle, "handle", e);
 }
 
