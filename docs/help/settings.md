@@ -27,18 +27,18 @@ These settings only change ReoStation on this computer, not your cameras.
 - **Doorbell and Alerts:** what ReoStation tells you about. See [Alerts](alerts.md).
 - **Grouped alerts:** when a camera keeps seeing the same kind of activity, show that as one row. Choose which kinds, and how long a break starts a new row. **Advanced** has choices for each camera. See [Events](events.md).
 - **Background:** keep running in the tray, start when you sign in, and open in full screen.
-- **Updates:** let ReoStation tell you about a new version once a day. This is off until you turn it on. New versions come with your system's other updates either way, see [Problems and fixes](problems.md).
+- **Updates:** let ReoStation tell you about a new version once a day. This is off until you turn it on. On Linux, new versions come with your system's other updates either way, see [Problems and fixes](problems.md).
 - **Floodlights and sirens:** which buttons work, and which ask for your PIN.
 
 ## A screen that only shows cameras
 
 1. Under **Background**, turn on **Open in full screen** and **Start ReoStation when I sign in**.
-2. In your desktop's settings, let the computer sign in by itself.
+2. In your system's settings, let the computer sign in by itself.
 3. Restart the computer to try it. Your cameras come up with the last layout you used.
 
 If the recorder isn't on yet, ReoStation keeps trying. Press `Esc` or `F` to leave full screen.
 
-**The screen stays on** and doesn't lock while live video or a playing recording is in full screen, also in a camera's separate window. Once you leave full screen, pause the recording or minimize the window, your desktop's own settings count again.
+**The screen stays on** and doesn't lock while live video or a playing recording is in full screen, also in a camera's separate window. Once you leave full screen, pause the recording or minimize the window, your system's own settings count again.
 
 ## More about the PIN
 

@@ -12,7 +12,7 @@ Add your recorder once, and all its cameras show up on their own.
 ## Good to know
 
 - **Does a name work instead of an IP address?** Yes, if your network knows it, such as `recorder.local`. It keeps working when the address changes.
-- **Where does the password go?** Into your desktop's keyring, not into a file.
+- **Where does the password go?** Into your desktop's keyring, or into Windows Credential Manager. Never into a file.
 - **Do I add each camera?** No. Cameras on a recorder are added automatically. Only add a camera yourself if it has no recorder.
 - **It asks to turn on web access?** New Reolink cameras come with it turned off. ReoStation needs it for settings and the calendar, so click **Turn on HTTPS**.
 

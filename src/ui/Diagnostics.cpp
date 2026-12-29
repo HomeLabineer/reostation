@@ -4,9 +4,14 @@
 #include "Async.h"
 #include "DeviceSettings.h"
 
+#include <QtGlobal>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
+#endif
 
 #include <QCheckBox>
 #include <QClipboard>
@@ -44,6 +49,33 @@ static QString marker()
     return dir + QStringLiteral("/running");
 }
 
+#ifdef Q_OS_WIN
+static HANDLE s_marker = INVALID_HANDLE_VALUE;
+
+// Held for as long as it runs: nobody else can open it meanwhile.
+void begin()
+{
+    const HANDLE h = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(marker()).utf16()), GENERIC_READ | GENERIC_WRITE | DELETE, 0, nullptr, OPEN_ALWAYS,
+                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) // another one is running, and that is no crash
+        return;
+    char c;
+    DWORD n = 0;
+    s_crashed = ReadFile(h, &c, 1, &n, nullptr) && n == 1;
+    if (!s_crashed)
+        WriteFile(h, "1", 1, &n, nullptr);
+    s_marker = h;
+}
+
+void end()
+{
+    if (s_marker == INVALID_HANDLE_VALUE)
+        return;
+    CloseHandle(s_marker);
+    QFile::remove(marker());
+    s_marker = INVALID_HANDLE_VALUE;
+}
+#else
 static int s_marker = -1;
 
 // Held for as long as it runs. A process number wouldn't do: in a Flatpak it is nearly always the same one.
@@ -71,6 +103,7 @@ void end()
     ::close(s_marker);
     s_marker = -1;
 }
+#endif
 
 static QtMessageHandler s_before = nullptr;
 
@@ -144,6 +177,7 @@ Scrubber scrubber(const State &s)
     }
     x.hide(QSysInfo::machineHostName(), QStringLiteral("<computer>"));
     x.hide(qEnvironmentVariable("USER"), QStringLiteral("<user>"));
+    x.hide(qEnvironmentVariable("USERNAME"), QStringLiteral("<user>")); // Windows
     return x;
 }
 

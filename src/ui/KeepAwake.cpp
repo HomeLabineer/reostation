@@ -5,16 +5,19 @@
 #include "MpvWidget.h"
 #include "Report.h"
 
+#ifndef Q_OS_WIN
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
+#endif
 #include <QEvent>
 #include <QRandomGenerator>
 #include <QTimer>
 #include <QWindow>
 
+#ifndef Q_OS_WIN // see KeepAwake_win.cpp
 static const QString kPortal = QStringLiteral("org.freedesktop.portal.Desktop"), kRequest = QStringLiteral("org.freedesktop.portal.Request");
 static const QString kSaver = QStringLiteral("org.freedesktop.ScreenSaver");
 
@@ -28,6 +31,7 @@ static void uninhibit(uint cookie)
     QDBusMessage m = QDBusMessage::createMethodCall(kSaver, QStringLiteral("/org/freedesktop/ScreenSaver"), kSaver, QStringLiteral("UnInhibit"));
     QDBusConnection::sessionBus().send(m << cookie);
 }
+#endif
 
 KeepAwake::KeepAwake(QObject *parent) : QObject(parent)
 {
@@ -43,6 +47,7 @@ KeepAwake::KeepAwake(QObject *parent) : QObject(parent)
         if (m_wanted && m_by == Nobody && m_asking == Nobody)
             ask(Portal);
     });
+#ifndef Q_OS_WIN
     auto *services = new QDBusServiceWatcher(this);
     services->setConnection(QDBusConnection::sessionBus());
     services->setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
@@ -56,6 +61,7 @@ KeepAwake::KeepAwake(QObject *parent) : QObject(parent)
         if (m_wanted && m_by == Nobody)
             m_again->start();
     });
+#endif
 }
 
 KeepAwake::~KeepAwake() { release(); }
@@ -123,6 +129,7 @@ void KeepAwake::look()
     wanted ? ask(Portal) : release();
 }
 
+#ifndef Q_OS_WIN
 // The portal also works inside a sandbox. Not every desktop has it, or lets it do this.
 void KeepAwake::ask(By by)
 {
@@ -207,3 +214,4 @@ void KeepAwake::listen(bool on)
     else if (!m_request.isEmpty())
         bus.disconnect(kPortal, m_request, kRequest, signal, this, SLOT(answered(uint, QVariantMap)));
 }
+#endif

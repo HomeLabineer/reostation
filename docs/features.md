@@ -29,7 +29,7 @@ The long list. It will move to the docs website later.
 - Events of one day or of up to 14 at once: pick more in the calendar with `Ctrl` or `Shift`, and each day gets a heading.
 - Events from all cameras or only the ones you pick; the choice is remembered.
 - Camera groups, such as "Front of house": save the cameras you picked on the Events or Recordings page, then show only them there or in live view with one click. A group can have cameras of several recorders.
-- Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reostation/events`, 500 MB at most.
+- Events with a start, best and end picture, or one for every second. The pictures are kept in `~/.cache/reostation/events`, or `%LOCALAPPDATA%\reostation\cache\events` on Windows, 500 MB at most.
 - Clips are always saved in Clear, exactly as recorded, with optional notes.
 - Cuts of up to 30 minutes: split, remove parts, zoom, switch cameras or show them side by side. Save each camera's original parts, or one finished video. Your last cut is kept.
 - Pictures of anything on screen, in full quality.
@@ -65,10 +65,11 @@ The long list. It will move to the docs website later.
 
 - Check for a new version by hand on the About page, or once a day. The daily check is off until you turn it on in the settings.
 - ReoStation only tells you, with the command that fits how you installed it. It never downloads or installs anything itself.
-- New versions come with your system's other updates. The .deb adds a signed update source for that, and so does the Flatpak.
+- On Linux, new versions come with your system's other updates. The .deb adds a signed update source for that, and so does the Flatpak.
 - To turn that off on Ubuntu or Debian, change `Enabled: yes` to `no` in `/etc/apt/sources.list.d/reostation.sources`, or delete the file. With the Flatpak, run `flatpak mask io.github.homelabineer.ReoStation`.
 - To say no before you install the .deb, run `echo path-exclude=/etc/apt/sources.list.d/reostation.sources | sudo tee /etc/dpkg/dpkg.cfg.d/no-reostation-source` first.
 - After an upgrade to a new Ubuntu version, the source is off, like all sources that aren't Ubuntu's own. Change `no` back to `yes`.
+- On Windows, open the setup file of the new version. `reostation-…-windows-setup.exe /S` installs without asking anything.
 
 ## Help
 
@@ -78,10 +79,12 @@ The long list. It will move to the docs website later.
 ## When something goes wrong
 
 - *Report a problem* on the About page writes a report you can read and then paste into an issue. It leaves out names, addresses and passwords.
-- Errors go into `~/.local/state/reostation/reostation.log`, or inside `~/.var/app/io.github.homelabineer.ReoStation` with the Flatpak. The log never holds passwords, but may name cameras and addresses. It stays on your computer and under 2 MB.
+- Errors go into `~/.local/state/reostation/reostation.log`, or inside `~/.var/app/io.github.homelabineer.ReoStation` with the Flatpak. On Windows it's `%LOCALAPPDATA%\reostation\reostation.log`. The log never holds passwords, but may name cameras and addresses. It stays on your computer and under 2 MB.
 
 ## Known limits
 
 - No connection by Reolink ID (UID). Away from home, connect to your own network in a secure way first, such as a VPN, a tailnet (Tailscale and the like) or a proxy or tunnel that passes on ports 9000 and 443, and 554 for cameras that need RTSP. Don't open the recorder's ports to the internet.
 - Battery cameras only work through a recorder or a hub.
 - Passwords can't be changed here. Use the Reolink app.
+- On Windows, alerts have no picture and no buttons. A click opens the camera live, or the recording if the alert is older. The setup file isn't signed yet, so Windows warns about it.
+- Uninstalling on Windows leaves your settings in `%APPDATA%\reostation` and `%LOCALAPPDATA%\reostation`, and your password in Credential Manager.

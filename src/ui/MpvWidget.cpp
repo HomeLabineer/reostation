@@ -196,7 +196,11 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     set("vo", "libmpv");
     // Copying modes on purpose: Intel's driver crashes if a video is closed while one of its own
     // frames is still being drawn. A copy costs little at camera frame rates.
+#ifdef Q_OS_WIN
+    set("hwdec", "d3d11va-copy,nvdec-copy,vulkan-copy");
+#else
     set("hwdec", "vaapi-copy,nvdec-copy,vulkan-copy");
+#endif
     set("terminal", "no");
     set("osc", "no");
     set("osd-level", "0");

@@ -1,11 +1,11 @@
 <p align="center"><img src="packaging/icon-128.png" width="96" alt=""></p>
 <h1 align="center">ReoStation</h1>
-<p align="center"><b>Your Reolink cameras and recorders on Linux, in a native app.</b><br>Live view, recordings, events, alerts and settings. Free and open source.<br><sub>Not affiliated with Reolink.</sub></p>
-<p align="center"><b><a href="https://github.com/HomeLabineer/reostation/releases/latest">Download</a></b> for Ubuntu 26.04 and Debian 13, or as a Flatpak for Fedora and others · <a href="#install">How to install</a> · <a href="docs/help/README.md">Documentation</a></p>
+<p align="center"><b>Your Reolink cameras and recorders on Linux and Windows, in a native app.</b><br>Live view, recordings, events, alerts and settings. Free and open source.<br><sub>Not affiliated with Reolink.</sub></p>
+<p align="center"><b><a href="https://github.com/HomeLabineer/reostation/releases/latest">Download</a></b> for Windows, Ubuntu 26.04 and Debian 13, or as a Flatpak for Fedora and others · <a href="#install">How to install</a> · <a href="docs/help/README.md">Documentation</a></p>
 <p align="center">
 <a href="https://github.com/HomeLabineer/reostation/releases/latest"><img src="docs/images/badges/version.svg" alt="Latest version"></a>
 <a href="LICENSE"><img src="docs/images/badges/license.svg" alt="License: GPL 3.0 or later"></a>
-<a href="#install"><img src="docs/images/badges/platform.svg" alt="Platform: Linux"></a>
+<a href="#install"><img src="docs/images/badges/platform.svg" alt="Platforms: Linux and Windows"></a>
 <a href="https://github.com/HomeLabineer/reostation/actions/workflows/gitleaks.yml"><img src="https://github.com/HomeLabineer/reostation/actions/workflows/gitleaks.yml/badge.svg?branch=main" alt="Secret scan"></a>
 <a href="https://ko-fi.com/homelabineer"><img src="docs/images/badges/ko-fi.svg" alt="Leave a tip on Ko-fi"></a>
 </p>
@@ -22,7 +22,7 @@
 - **Clips and cuts:** save a clip exactly as recorded, or trim, zoom and switch between cameras and save one finished video.
 - **Alerts:** desktop alerts for people, vehicles, animals, motion and the doorbell, with a picture. Click one to see it live or watch the recording. The latest ones can also stay next to your live video. If the dogs are out for an hour, that's one row instead of 60, and you can open it to see each sighting.
 - **Settings:** change your recorder's and cameras' settings, draw detection zones and privacy masks, and lock it all with a PIN.
-- **Updates:** new versions come with your system's other updates.
+- **Updates:** on Linux, new versions come with your system's other updates. On Windows, ReoStation can tell you when there is one.
 - **Built-in help:** press F1 for steps and tips about the screen you're on, or search all topics. It works offline.
 
 It works with several recorders at once, and with cameras that don't have one.
@@ -49,7 +49,21 @@ Click a picture to see it larger.
 
 ## Install
 
-For PCs with a 64-bit Intel or AMD processor. On Ubuntu and Debian, download the file from the [latest release](https://github.com/HomeLabineer/reostation/releases/latest) and run the command in the folder you saved it to.
+For PCs with a 64-bit Intel or AMD processor. Download the file from the [latest release](https://github.com/HomeLabineer/reostation/releases/latest).
+
+### Windows
+
+Open `reostation-…-windows-setup.exe` and follow it. It installs ReoStation for you only and needs no administrator rights.
+
+**Windows will probably warn you** with "Windows protected your PC", because ReoStation isn't signed yet. Click **More info**, then **Run anyway**. If your PC has Smart App Control turned on, Windows may block ReoStation completely. We plan to offer it in the Microsoft Store, which takes care of both.
+
+The Windows version is new. So far it has only been tried in a virtual machine with Windows 11, so please [tell us how it goes](../../issues/new?template=it_works.yml).
+
+To update, open the setup file of the new version. Your settings stay.
+
+### Linux
+
+On Ubuntu and Debian, run the command in the folder you saved the file to.
 
 | System | File | Command |
 |---|---|---|
@@ -59,9 +73,11 @@ For PCs with a 64-bit Intel or AMD processor. On Ubuntu and Debian, download the
 
 You only do this once: new versions come with your system's other updates. If you don't want that, see [Updates](docs/features.md#updates).
 
-Or build it from source: five commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build).
+ReoStation runs on Wayland and X11. You can also build it from source: five commands on Fedora, listed in [CONTRIBUTING.md](CONTRIBUTING.md#build).
 
-ReoStation runs on Wayland and X11. When it starts, enter your recorder's address, or let it find Reolink devices on your network.
+### First start
+
+Enter your recorder's address, or let it find Reolink devices on your network.
 
 ## Tested with
 
@@ -69,10 +85,10 @@ ReoStation runs on Wayland and X11. When it starts, enter your recorder's addres
 |---|---|---|
 | **Recorders** | <ul><li>RLN36</li></ul> | <ul><li>Several recorders at once</li></ul> |
 | **Cameras** | <ul><li>Duo 2 PoE</li><li>Duo Floodlight PoE</li><li>RLC-520</li><li>RLC-520A</li><li>Video Doorbell PoE</li></ul> | <ul><li>PTZ cameras</li><li>Dual-lens cameras</li><li>Duo 3</li><li>Battery cameras</li><li>Cameras without a recorder</li></ul> |
-| **Desktop** | <ul><li>Fedora 45 with KDE Plasma 6.8, on Wayland</li><li>Ubuntu 26.04 with its GNOME desktop, on Wayland</li></ul> |  |
+| **Desktop** | <ul><li>Fedora 45 with KDE Plasma 6.8, on Wayland</li><li>Ubuntu 26.04 with its GNOME desktop, on Wayland</li></ul> | <ul><li>Windows 11, in a virtual machine</li></ul> |
 | **Graphics** | <ul><li>Intel Arc integrated graphics (Meteor Lake) with Mesa 26.3 and Intel's media driver</li><li>Intel N150 with Mesa 26.0, with and without Intel's media driver</li></ul> |  |
 
-Not tried at all yet: the Home Hub, and AMD and NVIDIA graphics. If you have one, or anything from the right-hand column, we'd love to [hear how it goes](../../issues/new?template=it_works.yml). It takes a minute.
+Not tried at all yet: the Home Hub, AMD and NVIDIA graphics, Windows on a real PC, and Windows 10. If you have one, or anything from the right-hand column, we'd love to [hear how it goes](../../issues/new?template=it_works.yml). It takes a minute.
 
 ### Battery cameras
 
@@ -94,9 +110,9 @@ ReoStation talks to your own devices, and to nothing outside your network unless
 - **Checking for updates** asks GitHub for the latest version number. It happens when you click the button, or once a day if you turn that on. It's off by default.
 - **Reporting a problem** opens GitHub in your browser. You post the report yourself, after reading it. It leaves out names, addresses and passwords.
 
-Installing ReoStation adds its update source to your system. The system then looks there for new versions, on GitHub, as it does for all its software. You can [turn that off](docs/features.md#updates).
+On Linux, installing ReoStation adds its update source to your system. The system then looks there for new versions, on GitHub, as it does for all its software. You can [turn that off](docs/features.md#updates).
 
-Your password stays in your desktop's keyring, and nothing on a device changes unless you tell it to.
+Your password stays in your desktop's keyring, or in Windows Credential Manager, and nothing on a device changes unless you tell it to.
 
 ## Help
 

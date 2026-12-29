@@ -29,5 +29,5 @@ def badge(name, left, right, colour):
 
 badge("version", "version", version + " beta", "#b26a00")
 badge("license", "license", "GPL 3.0 or later", "#1f7a37")
-badge("platform", "platform", "Linux", "#1168a7")
+badge("platform", "platforms", "Linux, Windows", "#1168a7")
 badge("ko-fi", "Ko-fi", "leave a tip", "#c93c37")

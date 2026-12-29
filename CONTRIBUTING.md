@@ -30,6 +30,26 @@ Then open ReoStation from your app menu, or run `reostation`.
 
 Add `-DREOSTATION_SANITIZE=ON` to the first `cmake` command for memory checks. If you package ReoStation, set `-DREOSTATION_CHANNEL=dnf`, `apt`, `file` (something people download by hand) or the name of your package manager, so the update check gives the right advice. Flatpak is recognized automatically.
 
+### On Windows
+
+Install [MSYS2](https://www.msys2.org), open its **UCRT64** shell and run these. The last one makes the installer.
+
+```bash
+pacman -S --needed git mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,qt6-base,qt6-svg,qt6-imageformats,mpv,ffmpeg,openssl,mesa,nsis}
+```
+
+```bash
+git clone https://github.com/HomeLabineer/reostation.git && cd reostation
+```
+
+```bash
+packaging/windows/build.sh ~/installer
+```
+
+The program itself is then in `build-installer/app`. For working on ReoStation, `cmake -B build -G Ninja && ninja -C build` and `ctest --test-dir build` do the same as on Linux.
+
+What differs from Linux is in files that end in `_win.cpp`: passwords, the microphone, starting at sign-in and keeping the screen on.
+
 ## Test
 
 `ctest --test-dir build` covers parsing, encryption, settings and the widgets that work without video.

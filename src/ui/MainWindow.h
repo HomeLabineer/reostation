@@ -259,6 +259,10 @@ private:
     AlertSettings *m_alertSettings;
     GroupingSettings *m_groupingSettings;
     QSystemTrayIcon *m_tray = nullptr;
+    int m_shownNotice = -1; // on Windows: the one a click on the tray's message belongs to
+    QSystemTrayIcon *m_noticeIcon = nullptr; // for messages while there is no icon in the tray
+    QTimer *m_noticeGone = nullptr;
+    void noticeClicked();
     QCheckBox *m_trayBox, *m_autoBox, *m_fullBox;
     QHash<int, int> m_able;
     bool m_quitting = false, m_resting = false;

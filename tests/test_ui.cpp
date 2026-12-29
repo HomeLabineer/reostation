@@ -39,9 +39,16 @@
 #include "Talker.h"
 #include <QTcpServer>
 #include <QThreadPool>
+#ifdef Q_OS_WIN
+#include <winsock2.h>
+#undef near // names from the days of 16 bits
+#undef far
+#undef small
+#else
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 #include <QLocalSocket>
 #include <QWheelEvent>
 #include <QtTest>
@@ -52,6 +59,14 @@
 struct Unreachable {
     QList<int> fds;
     bc::Endpoint ep;
+#ifdef Q_OS_WIN // refuses at once when the queue is full, so an address that belongs to nobody
+    Unreachable()
+    {
+        ep.host = QStringLiteral("192.0.2.1");
+        ep.port = 9000;
+        ep.password = QStringLiteral("demo");
+    }
+#else
     Unreachable()
     {
         sockaddr_in a{};
@@ -71,13 +86,36 @@ struct Unreachable {
         ep.password = QStringLiteral("demo");
     }
     ~Unreachable() { for (int fd : fds) ::close(fd); }
+#endif
 };
+
+#ifdef Q_OS_WIN
+static void hangUp(qintptr s) { ::closesocket(SOCKET(s)); }
+static bool hungUp(qintptr s) // by the other side
+{
+    char b[256];
+    u_long now = 1;
+    ::ioctlsocket(SOCKET(s), FIONBIO, &now);
+    int n;
+    while ((n = ::recv(SOCKET(s), b, sizeof b, 0)) > 0) { }
+    return n == 0 || ::WSAGetLastError() != WSAEWOULDBLOCK;
+}
+#else
+static void hangUp(qintptr s) { ::close(int(s)); }
+static bool hungUp(qintptr s)
+{
+    char b[256];
+    ssize_t n;
+    while ((n = ::recv(int(s), b, sizeof b, MSG_DONTWAIT)) > 0) { }
+    return n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK);
+}
+#endif
 
 // Takes every connection and never says a word. Counts how many were open at the same time.
 class Silent : public QTcpServer
 {
 public:
-    QList<int> open;
+    QList<qintptr> open;
     int most = 0, all = 0;
     bc::Endpoint ep;
     Silent()
@@ -87,16 +125,13 @@ public:
         ep.port = serverPort();
         ep.password = QStringLiteral("demo");
     }
-    ~Silent() override { for (int fd : open) ::close(fd); }
+    ~Silent() override { for (qintptr s : open) hangUp(s); }
     int count()
     {
-        open.removeIf([](int fd) {
-            char b[256];
-            ssize_t n;
-            while ((n = ::recv(fd, b, sizeof b, MSG_DONTWAIT)) > 0) { }
-            const bool gone = n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK);
+        open.removeIf([](qintptr s) {
+            const bool gone = hungUp(s);
             if (gone)
-                ::close(fd);
+                hangUp(s);
             return gone;
         });
         return int(open.size());
@@ -106,7 +141,7 @@ protected:
     void incomingConnection(qintptr fd) override
     {
         count();
-        open << int(fd);
+        open << fd;
         ++all;
         most = qMax(most, int(open.size()));
     }
@@ -1427,10 +1462,12 @@ private slots:
         const auto back = qScopeGuard([] { autostart::set(false); QStandardPaths::setTestModeEnabled(false); });
         QVERIFY(autostart::set(false) && !autostart::on());
         QVERIFY(autostart::set(true) && autostart::on());
+#ifndef Q_OS_WIN
         QFile f(autostart::path());
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QByteArray t = f.readAll();
         QVERIFY(t.startsWith("[Desktop Entry]\n") && t.contains("--hidden\n") && t.contains("Exec=\"/"));
+#endif
         QVERIFY(autostart::set(false) && !autostart::on());
     }
     void weeksArePainted()

@@ -2,6 +2,22 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.45.0 (2026-12-29)
+
+### Added
+
+- ReoStation for Windows, with an installer. It's new and has only been tried in a virtual machine so far
+- *Fit to…* in the layout editor arranges your cameras for your screen, your window or a common shape such as 16:9
+
+### Changed
+
+- A new custom layout gets the shape of your screen, so it fills it in full screen
+- *Keep video proportions* is on again each time you customize a layout
+
+### Fixed
+
+- The gap between one large upright camera and the smaller ones
+
 ## 0.44.1 (2026-12-28)
 
 ### Added
