@@ -47,8 +47,12 @@ cp packaging/windows/licenses/*.txt "$app/licenses/" # which MSYS2's packages le
     field() { awk -v f="%$1%" '$0==f{on=1;next} /^$/{on=0} on' "$d" | paste -sd' '; }
     printf '%s %s (%s)\n    https://repo.msys2.org/mingw/sources/%s-%s.src.tar.zst\n' "${p#mingw-w64-ucrt-x86_64-}" "$(field VERSION)" "$(field LICENSE)" "$(field BASE)" "$(field VERSION | sed 's/:/~/')"
     l=/ucrt64/share/licenses/${p#mingw-w64-ucrt-x86_64-}
-    if [ -d "$l" ]; then cp -r "$l" "$app/licenses/"
-    else pacman -Qlq "$p" | grep -iE '/(license|copying)[^/]*$' | xargs -r cp -t "$(mkdir -p "$app/licenses/${l##*/}" && echo "$app/licenses/${l##*/}")"; rmdir "$app/licenses/${l##*/}" 2>/dev/null || true; fi
+    to=$app/licenses/${l##*/}
+    if [ -d "$l" ]; then
+      cp -r "$l" "$app/licenses/"
+    elif found=$(pacman -Qlq "$p" | grep -iE '/(license|copying)[^/]*[^/]$'); then
+      mkdir -p "$to" && xargs cp -t "$to" <<< "$found"
+    fi
   done < "$work/packages.txt"
 } > "$app/licenses/SOURCES.txt"
 unix2dos -q "$app"/licenses/*.txt 2>/dev/null || sed -i 's/\r*$/\r/' "$app"/licenses/*.txt
