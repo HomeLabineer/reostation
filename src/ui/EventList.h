@@ -45,7 +45,7 @@ public:
     const QList<Item> &items() const { return m_items; } // the rows: with those inside the open visits
     void setEmptyText(const QString &t);
     QString emptyText() const { return m_empty; }
-    void setTwo(bool on); // rows side by side, if there is room; those that are open stand in the middle
+    void setTwo(bool on); // rows side by side, if there is room; each column for itself
     bool two() const { return m_two && viewport()->width() >= kTwoFrom; }
     void setStep(int seconds); // between the pictures of an open row
     void setOpen(int index, bool on);
@@ -95,9 +95,9 @@ private:
     std::optional<int> offsetAt(const Spot &s) const;
     QList<int> shown(int index) const; // the offsets of an open row's pictures, as far as known
     void measure();
-    int rowAt(int y) const; // y in the contents; of two side by side the left one
-    int lastAt(int y) const; // or the right one
-    int across() const; // how wide a row is that isn't open
+    int rowAt(int y) const; // the first one that ends below y in the contents
+    QList<int> between(int from, int to) const; // all that can be seen there, from the top down
+    int across() const; // how wide a column is
     int left(int index) const; // where it begins, without its inset
     QRect rowRect(int index) const;
     QSize mainSize() const;
@@ -113,8 +113,7 @@ private:
     QList<Item> m_given, m_items;
     QList<Head> m_givenHeads;
     QStringList m_keys;
-    QList<bool> m_right; // the second one of two
-    QList<bool> m_half;  // one of two
+    QList<bool> m_right; // in the second column
     QList<int> m_tops, m_high; // of the rows, in the contents
     QList<Head> m_heads;
     QList<int> m_headTops;

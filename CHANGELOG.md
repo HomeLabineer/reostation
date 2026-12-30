@@ -6,7 +6,7 @@ Every version lists what was **added**, **changed**, **fixed** or **removed**, a
 
 ### Changed
 
-- Events in two columns: one that is open keeps its width and stands in the middle
+- Events in two columns: opening one only moves what is below it in the same column
 - The About page has a link to the new website, reostation.com
 - Report a problem by email, too: you no longer need a GitHub account
 

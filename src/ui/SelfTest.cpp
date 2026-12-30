@@ -2367,10 +2367,10 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             click(list->arrowRect(v + 1));
             click(list->pictureRect(v + 2, 0));
             check("and can be played", waitFor([&] { return ev->video()->hasPicture() && ev->now() >= dogs[2].start.addSecs(-5) && ev->now() <= dogs[2].end.addSecs(6) && list->selected() == v + 2; }, 12000));
-            check("without the player all of it stands in the middle", ev->escape() && list->two() && list->arrowRect(v).x() > 100 && list->pictureRect(v, 0).x() == list->pictureRect(v + 1, 0).x()
-                  && list->pictureRect(v + 1, 0).x() == list->pictureRect(v + 4, 0).x() && qAbs(list->arrowRect(v).x() + list->pictureRect(v, 2).right() - list->viewport()->width()) < 24);
+            check("without the player all of it stays in one column", ev->escape() && list->two() && list->pictureRect(v, 0).x() == list->pictureRect(v + 1, 0).x() && list->pictureRect(v + 1, 0).x() == list->pictureRect(v + 4, 0).x());
+            check("with the next one beside it", list->arrowRect(v + 5).y() < list->arrowRect(v + 4).y() && qAbs(list->arrowRect(v + 5).x() - list->arrowRect(v).x()) > 400);
             rest(300);
-            shot(QStringLiteral("visits-middle"));
+            shot(QStringLiteral("visits-column"));
             click(list->arrowRect(v));
             check("closed, the row stands for all", list->items().size() == rows && list->selected() == v);
             // As it is set.
@@ -3785,17 +3785,12 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("events", waitFor([&] { return list->items().size() >= 6; }, 20000));
             check("two side by side while nothing plays", !ev->playerOpen() && list->two() && list->arrowRect(0).y() == list->arrowRect(1).y() && list->arrowRect(1).x() > list->arrowRect(0).x() + 400 && list->arrowRect(2).y() > list->arrowRect(1).y());
             waitFor([&] { return ev->store().entry(EventStore::key(list->items()[3].channel, list->items()[3].what)).ready(); }, 30000);
+            const auto from0 = [&](int i) { return list->arrowRect(i).topLeft() - list->arrowRect(0).topLeft(); };
+            const QPoint was1 = from0(1), was2 = from0(2), was3 = from0(3), was4 = from0(4);
             list->setOpen(1, true);
             rest(200);
-            {
-                const int wide = list->viewport()->width(), one = list->arrowRect(3).x() - list->arrowRect(2).x();
-                const auto middle = [&](int l, int r) { return qAbs(l + r - wide) < 24 && r - l < one; };
-                int far = 0;
-                for (int k = 0; list->secondRect(1, k).y() == list->secondRect(1, 0).y(); ++k)
-                    far = list->secondRect(1, k).right();
-                check("an open one stands in the middle, as wide as the others", list->arrowRect(1).y() > list->arrowRect(0).y() && list->arrowRect(2).y() > list->secondRect(1, 0).bottom()
-                      && list->arrowRect(1).x() > 100 && list->pictureRect(1, 2).right() < list->arrowRect(1).x() + one && middle(list->secondRect(1, 0).x(), far));
-            }
+            check("an open one stays in its column, and the other one stays put", from0(1) == was1 && from0(2) == was2 && from0(4) == was4 && list->secondRect(1, 0).x() > list->pictureRect(0, 2).right());
+            check("what is below it moves down", from0(3).x() == was3.x() && from0(3).y() > was3.y() && list->arrowRect(3).y() > list->secondRect(1, 0).bottom());
             shot(QStringLiteral("columns-events"));
             list->setOpen(1, false);
             QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->pictureRect(3, 1).center());
