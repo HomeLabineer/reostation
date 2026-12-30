@@ -1710,7 +1710,12 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     static_cast<QDialog *>(log->window())->reject();
                 }
                 const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/reostation");
-                if (!NvrHttp::readOnly) { // only with settings of its own
+#ifdef Q_OS_WIN
+                const bool lockable = false; // files can be written there all the same
+#else
+                const bool lockable = true;
+#endif
+                if (lockable && !NvrHttp::readOnly) { // only with settings of its own
                     const auto was = QFile::permissions(folder);
                     QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner);
                     Settings::readOnly = false;
@@ -2371,6 +2376,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("with the next one beside it", list->arrowRect(v + 5).y() < list->arrowRect(v + 4).y() && qAbs(list->arrowRect(v + 5).x() - list->arrowRect(v).x()) > 400);
             rest(300);
             shot(QStringLiteral("visits-column"));
+            list->select(v, false); // its arrow may be out of sight in a low window
             click(list->arrowRect(v));
             check("closed, the row stands for all", list->items().size() == rows && list->selected() == v);
             // As it is set.
