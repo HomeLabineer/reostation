@@ -45,6 +45,9 @@
 #include "Updates.h"
 #include "ZoneEditor.h"
 
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QApplication>
 #ifndef Q_OS_WIN
 #include <QDBusInterface>
@@ -119,6 +122,15 @@ static void openMenu(QToolButton *b)
     b->showMenu();
 #endif
 }
+
+class MailCatcher : public QObject // instead of a mail program
+{
+    Q_OBJECT
+public:
+    QUrl got;
+public slots:
+    void take(const QUrl &u) { got = u; }
+};
 
 static bool waitFor(const std::function<bool()> &done, int ms)
 {
@@ -4297,6 +4309,12 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     QFile f(dir + QStringLiteral("/report.txt"));
                     if (f.open(QIODevice::WriteOnly))
                         f.write(t.toUtf8());
+                    MailCatcher catcher;
+                    QDesktopServices::setUrlHandler(QStringLiteral("mailto"), &catcher, "take");
+                    d->findChild<QPushButton *>(QStringLiteral("reportMail"))->click();
+                    QDesktopServices::unsetUrlHandler(QStringLiteral("mailto"));
+                    const QUrl mail = catcher.got;
+                    check("it can go by email, and only the report itself is copied", mail.path() == QLatin1StringView(diagnostics::kEmail) && !mail.toString().contains(QStringLiteral(REOSTATION_VERSION)) && QGuiApplication::clipboard()->text() == t);
                     d->grab().save(dir + QStringLiteral("/report.png"));
                     QStringList leaks;
                     for (const QString &x : {QStringLiteral("127.0.0.1"), QStringLiteral("Cabin"), QStringLiteral("Boathouse"), QStringLiteral("Front Yard"), QStringLiteral("Backyard"), QStringLiteral("Driveway"),
@@ -5030,3 +5048,5 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         QApplication::exit(failures ? 1 : 0);
     });
 }
+
+#include "SelfTest.moc"

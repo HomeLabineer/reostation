@@ -116,7 +116,7 @@ Your password stays in your desktop's keyring, or in Windows Credential Manager,
 
 ## Help
 
-- **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues/new/choose).
+- **Something's wrong?** In ReoStation, open About and choose *Report a problem*, then [open an issue](../../issues/new/choose) or write to hello@homelabineer.com.
 - **How do I…?** Press F1 in ReoStation, or read the [help](docs/help/README.md) here. See also [all features and known limits](docs/features.md).
 - **Support the project:** [leave a tip on Ko-fi](https://ko-fi.com/homelabineer). ReoStation is free either way.
 - **Want to help?** Bug reports and ideas are welcome. For code, see [CONTRIBUTING.md](CONTRIBUTING.md#send-a-change) first. What's new is in [CHANGELOG.md](CHANGELOG.md).

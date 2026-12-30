@@ -8,6 +8,7 @@ Every version lists what was **added**, **changed**, **fixed** or **removed**, a
 
 - Events in two columns: one that is open keeps its width and stands in the middle
 - The About page has a link to the new website, reostation.com
+- Report a problem by email, too: you no longer need a GitHub account
 
 ## 0.46.0 (2026-12-29)
 

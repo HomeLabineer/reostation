@@ -81,7 +81,7 @@ The long list. It will move to the docs website later.
 
 ## When something goes wrong
 
-- *Report a problem* on the About page writes a report you can read and then paste into an issue. It leaves out names, addresses and passwords.
+- *Report a problem* on the About page writes a report you can read and then send by email or paste into an issue. It leaves out names, addresses and passwords.
 - Errors go into `~/.local/state/reostation/reostation.log`, or inside `~/.var/app/io.github.homelabineer.ReoStation` with the Flatpak. On Windows it's `%LOCALAPPDATA%\reostation\reostation.log`. The log never holds passwords, but may name cameras and addresses. It stays on your computer and under 2 MB.
 
 ## Known limits
