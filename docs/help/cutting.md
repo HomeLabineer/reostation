@@ -27,7 +27,7 @@ Keep the parts you want, from one camera or several, and save one video.
 
 <!-- more -->
 
-![The cutting page with a lane for each camera](../images/cutting.webp)
+![The video editor with a lane for each camera](../images/cutting.webp)
 
 ## Zoom in on something
 

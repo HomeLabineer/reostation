@@ -36,7 +36,7 @@ Click a picture to see it larger.
 <td align="center" width="33%"><a href="docs/images/ptz.webp"><img src="docs/images/ptz.webp" alt="A single camera with its controls"></a><br>Pan, tilt and zoom</td>
 </tr>
 <tr>
-<td align="center" width="33%"><a href="docs/images/cutting.webp"><img src="docs/images/cutting.webp" alt="The cutting page with a lane for each camera"></a><br>Cut several cameras together</td>
+<td align="center" width="33%"><a href="docs/images/cutting.webp"><img src="docs/images/cutting.webp" alt="The video editor with a lane for each camera"></a><br>Cut several cameras together</td>
 <td align="center" width="33%"><a href="docs/images/light-theme.webp"><img src="docs/images/light-theme.webp" alt="Three cameras playing back in sync, in the light theme"></a><br>Side by side, in light</td>
 <td align="center" width="33%"><a href="docs/images/recent-alerts.webp"><img src="docs/images/recent-alerts.webp" alt="Live video of four cameras with a list of the latest alerts and their pictures on the right"></a><br>Latest alerts, repeated ones in one row</td>
 </tr>
