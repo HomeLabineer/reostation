@@ -145,7 +145,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
   <div><h3>Do I need a recorder?</h3><p>No. You can add cameras directly by their address. Most battery cameras need a recorder or hub, though.</p></div>
   <div><h3>Can I use it away from home?</h3><p>Yes, with a VPN to your home network. Connecting with a Reolink ID (UID) isn't supported.</p></div>
   <div><h3>Does it send my video anywhere?</h3><p>No. It talks to your own devices. It only asks GitHub for a new version if you want it to.</p></div>
-  <div><h3>Is there a Mac version?</h3><p>No, only Linux and Windows.</p></div>
+  <div><h3>Is there a Mac version?</h3><p>Not yet. For now, ReoStation is for Linux and Windows only.</p></div>
  </div>
 </div></section>
 </main>
