@@ -2581,6 +2581,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             ev->setCamera(-1);
             ev->setDay(last);
             wait();
+            check("the date can be read", button->width() >= button->sizeHint().width());
             check("one day needs no dates", list->heads().size() == all.size() && list->heads()[0].about.endsWith(QStringLiteral("events")) && !list->heads()[0].about.contains(u'·'));
             list->verticalScrollBar()->setValue(0);
             pictures();

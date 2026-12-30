@@ -2,6 +2,21 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.48.0 (2026-12-30)
+
+### Added
+
+- *By camera* on the Events page puts the events of each camera together: in sections, or with a column or a row for each camera
+- Drag the name of a camera to change the order there. ReoStation remembers the layout and the order
+
+### Changed
+
+- Filter buttons on the Events and Recordings pages show more clearly whether they are on, above all in light mode
+
+### Fixed
+
+- The date on the Events page could be cut off after going back from several days to one
+
 ## 0.47.0 (2026-12-29)
 
 ### Added
