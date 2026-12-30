@@ -43,9 +43,17 @@ packaging/updates/apt.sh PACKAGES SITE KEY
 packaging/updates/flatpak.sh FLATPAKS SITE KEY
 ```
 
-4. Commit the site as the branch's only commit and push it. Old packages would otherwise stay in the history forever.
-5. On a fresh system, see that `apt update` offers the new version.
-6. Publish the release on GitHub, last. The app's update check looks there, and by then the system has to know the version too.
+4. Write the web page for the new version into an empty folder and publish that at https://reostation.com. Its text is in `packaging/site`, its pictures come from `docs/images`:
+
+```bash
+packaging/site/page.sh FOLDER
+```
+
+The update site's own `index.html` is `packaging/site/moved.html`. It sends people there and needs no change.
+
+5. Commit the site as the branch's only commit and push it. Old packages would otherwise stay in the history forever.
+6. On a fresh system, see that `apt update` offers the new version.
+7. Publish the release on GitHub, last. The app's update check looks there, and by then the system has to know the version too.
 
 The release page carries the two `.deb` files and `reostation.flatpakref`, but no `.flatpak`: one of those never updates. **Don't build it with `--repo-url` to fix that.** Installed over an older `.flatpak`, it does get updates, but Flatpak then doesn't check their signatures.
 

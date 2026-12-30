@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
+     SPDX-License-Identifier: GPL-3.0-or-later
+     page.sh fills in the version. The page loads nothing from anywhere else. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReoStation: Reolink cameras on Linux and Windows</title>
+<meta name="description" content="A free, open source desktop app for Reolink cameras and recorders on Linux and Windows. Live view, recordings, events with pictures, alerts and camera settings.">
+<link rel="canonical" href="https://reostation.com/">
+<link rel="icon" href="reostation.svg">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ReoStation: Reolink cameras on Linux and Windows">
+<meta property="og:description" content="A free, open source desktop app for Reolink cameras and recorders. Not affiliated with Reolink.">
+<meta property="og:url" content="https://reostation.com/">
+<meta property="og:image" content="https://reostation.com/images/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ReoStation","softwareVersion":"@VERSION@",
+"operatingSystem":"Linux, Windows 11","applicationCategory":"MultimediaApplication","license":"https://www.gnu.org/licenses/gpl-3.0.html",
+"url":"https://reostation.com/","downloadUrl":"https://github.com/HomeLabineer/reostation/releases/latest",
+"description":"A native desktop app for Reolink cameras and recorders.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
+<style>
+:root{color-scheme:light dark;--sun:#f6ab3c;--deep:#e98a1b;--night:#14171f;--on:#231500;
+ --bg:light-dark(#fff,#0f1116);--ink:light-dark(#1b1a17,#eceef3);--soft:light-dark(#5a554c,#a5abb8);
+ --field:light-dark(#fdf0db,#1a1e28);--line:light-dark(#ecd9b8,#2c3240);--link:light-dark(#8a4b00,#ffc068)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;overflow-x:clip}
+a{color:var(--link)} img,video{display:block;max-width:100%;height:auto}
+h1,h2,h3{line-height:1.12;letter-spacing:-.015em;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,4.7vw,58px);font-weight:800} h2{font-size:clamp(28px,3.4vw,42px);font-weight:800} h3{font-size:21px;font-weight:700}
+p{margin:0} :focus-visible{outline:3px solid currentColor;outline-offset:3px;border-radius:6px}
+.band{padding:clamp(48px,6vw,88px) max(5vw,20px)} .in{max-width:1240px;margin:auto}
+/* The first screen */
+.top{background:linear-gradient(155deg,#ffc56a,var(--sun) 45%,var(--deep));color:var(--on);overflow:clip}
+.top a{color:inherit}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px 26px;padding:18px max(5vw,20px);font-weight:600}
+nav .name{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:800;text-decoration:none;margin-right:auto}
+nav a:not(.name){text-decoration:none;padding:10px 0} nav a:hover{text-decoration:underline}
+.first{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,64px);align-items:center;padding:clamp(20px,3vw,48px) 0 clamp(44px,6vw,84px) max(5vw,20px)}
+.first p{font-size:20px;margin-top:20px;max-width:30em} .first .small{font-size:16px;margin-top:22px}
+.shot{border-radius:12px;box-shadow:0 2px 4px #3a1f0033,0 28px 60px #3a1f0066}
+.first .shot{width:100%;border-radius:14px 0 0 14px}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.b{display:inline-flex;align-items:center;min-height:50px;padding:0 24px;border-radius:10px;font-weight:700;text-decoration:none;background:var(--night);color:#fff}
+.top .b{color:#fff} .top .b+.b{background:#fff;color:var(--on)} .b:hover{filter:brightness(1.12)}
+/* The clip */
+.film{background:var(--night);color:#eef0f5} .film .in{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,8fr);gap:clamp(24px,4vw,56px);align-items:center}
+.film p{color:#b3b9c6;margin-top:16px} .film video{width:100%;border-radius:12px}
+/* What it does */
+.does{display:grid;gap:clamp(48px,6vw,88px)}
+.row{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(24px,4vw,64px);align-items:center}
+.row:nth-child(even) .txt{order:2} .row:nth-child(even){grid-template-columns:minmax(0,7fr) minmax(0,4fr)}
+.row p{margin-top:14px;color:var(--soft)} .row .shot{box-shadow:0 18px 44px #0004}
+.more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px clamp(24px,3vw,48px);margin-top:clamp(48px,6vw,80px);padding-top:clamp(36px,4vw,56px);border-top:1px solid var(--line)}
+.more p{margin-top:6px;color:var(--soft)}
+/* Downloads */
+.get{background:var(--field)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,3vw,48px);margin-top:36px}
+.three>div{display:flex;flex-direction:column;gap:14px;align-items:flex-start} .get p{color:var(--soft)}
+.get .lead{margin-top:14px;max-width:44em} .get .b{background:var(--sun);color:var(--on)}
+.cmd{display:flex;width:100%;background:var(--night);color:#f3f4f8;border-radius:10px;align-items:stretch}
+.cmd code{flex:1;overflow-wrap:anywhere;padding:14px 16px;font:14.5px/1.5 ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace}
+.cmd button{flex:none;min-width:68px;border:0;border-left:1px solid #323848;background:none;color:#ffc068;font:600 14.5px system-ui,sans-serif;cursor:pointer;border-radius:0 10px 10px 0}
+.pair{display:flex;flex-wrap:wrap;gap:10px}
+/* Hardware and questions */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px clamp(28px,5vw,80px)}
+.hard p{margin-top:12px;color:var(--soft)} .hard ul{margin:14px 0 0;padding-left:1.15em} .hard li{margin:5px 0}
+.hard h2,.ask h2{margin-bottom:32px} .ask{border-top:1px solid var(--line)} .ask p{margin-top:8px;color:var(--soft)}
+footer{background:var(--night);color:#b3b9c6} footer a{color:#fff} footer p{max-width:60em} footer p+p{margin-top:12px}
+footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} footer .links a{padding:10px 0;font-weight:600}
+@media(max-width:900px){
+ .first,.film .in,.row,.row:nth-child(even){grid-template-columns:minmax(0,1fr)} .first{padding-right:max(5vw,20px);padding-bottom:0}
+ .first .shot{width:160%;max-width:none;border-radius:12px 0 0 0} .row:nth-child(even) .txt{order:0}
+ .three,.more{grid-template-columns:minmax(0,1fr)} .more{gap:22px}}
+@media(min-width:601px) and (max-width:900px){.more{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.two{grid-template-columns:minmax(0,1fr)} nav a:not(.name):nth-of-type(n+3):not(:last-child){display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="top">
+ <nav><a class="name" href="#"><img src="reostation.svg" width="36" height="36" alt="">ReoStation</a><a href="#features">Features</a><a href="#hardware">Cameras</a><a href="#questions">Questions</a><a href="https://github.com/HomeLabineer/reostation">GitHub</a><a href="#contact">Contact</a></nav>
+ <div class="first">
+  <div>
+   <h1>Your Reolink cameras on Linux and Windows</h1>
+   <p>ReoStation is a free desktop app for Reolink cameras and recorders. Watch live, find what happened, save the clip and change your cameras' settings.</p>
+   <div class="go"><a class="b" href="#download">Download</a><a class="b" href="#clip">See it in use</a></div>
+   <p class="small">Early beta, version @VERSION@. Open source. Not affiliated with Reolink.</p>
+  </div>
+  <img class="shot" src="images/recent-alerts.webp" width="1440" height="880" alt="Live video of four cameras, with the latest alerts and their pictures on the right">
+ </div>
+</header>
+<main>
+<section class="band film" id="clip"><div class="in">
+ <div><h2>From the doorbell to a saved video</h2><p>Someone rings, you answer. Then you look through the day's events, find the dog in the backyard, and keep just that part.</p><p>The house and everyone in it are computer models.</p></div>
+ <video src="images/demo.mp4" poster="images/demo.webp" width="960" height="640" muted loop playsinline controls preload="none" aria-label="A short demo of ReoStation without sound"></video>
+</div></section>
+
+<section class="band" id="features"><div class="in">
+ <div class="does">
+  <div class="row"><div class="txt"><h2>Find it by its picture</h2><p>Events shows pictures of everything your cameras detected, for one day or several. Filter by people, vehicles, animals or the doorbell, and click a picture to play it.</p><p>If the dog is out for an hour, that's one row instead of 60.</p></div><img class="shot" loading="lazy" src="images/grouped-events.webp" width="1440" height="880" alt="Events with pictures of a dog in the backyard, one of them playing"></div>
+  <div class="row"><div class="txt"><h2>Play several cameras in sync</h2><p>Follow someone from the driveway to the door. The timeline shows what was detected, and small pictures above it help you find the moment.</p></div><img class="shot" loading="lazy" src="images/light-theme.webp" width="1584" height="880" alt="Three cameras playing back together above one timeline, in the light theme"></div>
+  <div class="row"><div class="txt"><h2>Save the part that matters</h2><p>Save a clip exactly as it was recorded. Or use the video editor to trim it, zoom in and switch between cameras, and get one finished video.</p></div><img class="shot" loading="lazy" src="images/cutting.webp" width="1440" height="880" alt="The video editor with a lane for each of three cameras"></div>
+ </div>
+ <div class="more">
+  <div><h3>Desktop alerts</h3><p>For people, vehicles, animals and the doorbell, with a picture. Click one to see it live.</p></div>
+  <div><h3>Your own layouts</h3><p>Give every camera its size and place, or open it in a window of its own.</p></div>
+  <div><h3>Talk, light and siren</h3><p>Answer the doorbell, move PTZ cameras, and turn on floodlights.</p></div>
+  <div><h3>Camera settings</h3><p>Change them, copy them to other cameras, and draw detection zones and privacy masks.</p></div>
+  <div><h3>Several recorders</h3><p>All their cameras on one screen, and cameras without a recorder too.</p></div>
+  <div><h3>Private</h3><p>No account and no tracking. Your password stays in your computer's own password store.</p></div>
+ </div>
+</div></section>
+
+<section class="band get" id="download"><div class="in">
+ <h2>Download ReoStation @VERSION@</h2>
+ <p class="lead">For PCs with a 64-bit Intel or AMD processor. On first start, enter your recorder's address or let ReoStation find it on your network.</p>
+ <div class="three">
+  <div><h3>Windows</h3><a class="b" href="https://github.com/HomeLabineer/reostation/releases/download/v@VERSION@/reostation-@VERSION@-windows-setup.exe">Download for Windows</a>
+   <p>Windows will probably say "Windows protected your PC", because ReoStation isn't signed yet. Click <b>More info</b>, then <b>Run anyway</b>.</p><p>This version is new and has only been tried on Windows 11 in a virtual machine.</p></div>
+  <div><h3>Ubuntu and Debian</h3><div class="pair"><a class="b" href="https://github.com/HomeLabineer/reostation/releases/download/v@VERSION@/reostation-@VERSION@-ubuntu26.04.deb">Ubuntu 26.04</a><a class="b" href="https://github.com/HomeLabineer/reostation/releases/download/v@VERSION@/reostation-@VERSION@-debian13.deb">Debian 13</a></div>
+   <p>Then run this in the folder you saved it to:</p><div class="cmd"><code>sudo apt install ./reostation-*.deb</code><button type="button">Copy</button></div><p>New versions come with your system's other updates.</p></div>
+  <div><h3>Fedora and other Linux</h3><p>There's nothing to download first. Run this:</p><div class="cmd"><code>flatpak install --user https://homelabineer.github.io/reostation/reostation.flatpakref</code><button type="button">Copy</button></div><p>New versions come with your other Flatpak updates.</p></div>
+ </div>
+</div></section>
+
+<section class="band hard" id="hardware"><div class="in">
+ <h2>Which cameras work?</h2>
+ <div class="two">
+  <div><h3>Tried on real devices</h3><ul><li>RLN36 recorder</li><li>Duo 2 PoE and Duo Floodlight PoE</li><li>RLC-520 and RLC-520A</li><li>Video Doorbell PoE</li></ul></div>
+  <div><h3>Should work, but only simulated so far</h3><ul><li>PTZ and dual-lens cameras, Duo 3</li><li>Several recorders at once</li><li>Cameras without a recorder</li><li>Battery cameras on a recorder that accepts them</li></ul></div>
+ </div>
+ <p>Do you have something else, or a Home Hub? <a href="https://github.com/HomeLabineer/reostation/issues/new?template=it_works.yml">Tell us on GitHub</a>, or <a href="mailto:hello@homelabineer.com?subject=ReoStation%20works%20with">send an email</a>.</p>
+</div></section>
+
+<section class="band ask" id="questions"><div class="in">
+ <h2>Questions</h2>
+ <div class="two">
+  <div><h3>Is there a Reolink client for Linux?</h3><p>ReoStation is one, made by a Reolink owner, not by Reolink. It's a native Linux app and needs neither Wine nor a browser.</p></div>
+  <div><h3>What does it cost?</h3><p>Nothing. ReoStation is free software under the GPL. If you like it, you can <a href="https://ko-fi.com/homelabineer">leave a tip</a>.</p></div>
+  <div><h3>Do I need a recorder?</h3><p>No. You can add cameras directly by their address. Most battery cameras need a recorder or hub, though.</p></div>
+  <div><h3>Can I use it away from home?</h3><p>Yes, with a VPN to your home network. Connecting with a Reolink ID (UID) isn't supported.</p></div>
+  <div><h3>Does it send my video anywhere?</h3><p>No. It talks to your own devices. It only asks GitHub for a new version if you want it to.</p></div>
+  <div><h3>Is there a Mac version?</h3><p>Not yet. For now, ReoStation is for Linux and Windows only.</p></div>
+ </div>
+</div></section>
+
+<section class="band get" id="contact"><div class="in">
+ <h2>Contact</h2>
+ <p class="lead">Questions, ideas, or something that doesn't work? Write to us. You don't need an account.</p>
+ <div class="pair" style="margin-top:26px"><a class="b" href="mailto:hello@homelabineer.com?subject=ReoStation">hello@homelabineer.com</a></div>
+ <p class="lead">For a problem, tell us your ReoStation version, your system, and your recorder or camera model. Please don't send passwords. If you have a GitHub account, you can also <a href="https://github.com/HomeLabineer/reostation/issues">report it there</a>, where others can follow along.</p>
+</div></section>
+</main>
+<footer class="band"><div class="in">
+ <div class="links"><a href="https://github.com/HomeLabineer/reostation">Source code</a><a href="https://github.com/HomeLabineer/reostation/blob/main/docs/help/README.md">Help</a><a href="https://github.com/HomeLabineer/reostation/blob/main/CHANGELOG.md">What's new</a><a href="https://github.com/HomeLabineer/reostation/issues">Report a problem</a><a href="#contact">Contact</a><a href="https://ko-fi.com/homelabineer">Ko-fi</a></div>
+ <p>© 2026 HomeLabineer and contributors. AI wrote nearly all of the code and text, directed by HomeLabineer and tested on real cameras. Not affiliated with Reolink.</p>
+</div></footer>
+<script>
+{
+ const v = document.querySelector('video');
+ if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  new IntersectionObserver(e => e.at(-1).isIntersecting ? v.play().catch(() => {}) : v.pause(), {threshold: .4}).observe(v);
+ for (const b of document.querySelectorAll('.cmd button'))
+  b.onclick = async () => {
+   const c = b.previousElementSibling;
+   try { await navigator.clipboard.writeText(c.textContent); b.textContent = 'Copied'; }
+   catch { getSelection().selectAllChildren(c); b.textContent = 'Selected'; }
+   setTimeout(() => b.textContent = 'Copy', 1800);
+  };
+}
+</script>
+</body>
+</html>
