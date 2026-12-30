@@ -20,7 +20,8 @@
     <p>ReoStation is not affiliated with Reolink.</p>
   </description>
   <launchable type="desktop-id">io.github.homelabineer.ReoStation.desktop</launchable>
-  <url type="homepage">https://github.com/HomeLabineer/reostation</url>
+  <url type="homepage">https://reostation.com</url>
+  <url type="vcs-browser">https://github.com/HomeLabineer/reostation</url>
   <url type="bugtracker">https://github.com/HomeLabineer/reostation/issues</url>
   <url type="donation">https://ko-fi.com/homelabineer</url>
   <screenshots>
@@ -31,6 +32,7 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.47.0" date="2026-12-29"/>
     <release version="0.46.0" date="2026-12-29"/>
     <release version="0.45.0" date="2026-12-29"/>
     <release version="0.44.1" date="2026-12-28"/>

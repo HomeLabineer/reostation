@@ -2,6 +2,18 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.47.0 (2026-12-29)
+
+### Added
+
+- Contact by email, without a GitHub account: the address is on the About page, and *Report a problem* can start an email
+
+### Changed
+
+- Events in two columns: opening one only moves what is below it in the same column
+- The About page links to the new website, reostation.com
+- New pictures in the help
+
 ## 0.46.0 (2026-12-29)
 
 ### Added

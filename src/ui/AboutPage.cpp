@@ -24,7 +24,9 @@
 static const struct {
     const char *name, *what, *url;
 } kLinks[] = {
+    {QT_TRANSLATE_NOOP("AboutPage", "Website"), QT_TRANSLATE_NOOP("AboutPage", "What ReoStation does, downloads and common questions"), "https://reostation.com"},
     {QT_TRANSLATE_NOOP("AboutPage", "GitHub"), QT_TRANSLATE_NOOP("AboutPage", "Source code, releases and bug reports"), "https://github.com/HomeLabineer/reostation"},
+    {QT_TRANSLATE_NOOP("AboutPage", "Email"), QT_TRANSLATE_NOOP("AboutPage", "hello@homelabineer.com, for questions and ideas"), "mailto:hello@homelabineer.com?subject=ReoStation"},
     {QT_TRANSLATE_NOOP("AboutPage", "Support the project"), QT_TRANSLATE_NOOP("AboutPage", "Leave a tip on Ko-fi. ReoStation stays free either way."), "https://ko-fi.com/homelabineer"},
 };
 
@@ -133,7 +135,7 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
 
     auto *trouble = card(all, tr("Having trouble?"));
     auto *help = new QHBoxLayout;
-    help->addWidget(label(tr("Create a report for GitHub. It lists your system, recorders, cameras and recent errors, but no names, addresses or passwords. You can review it before you share it."), "muted"), 1);
+    help->addWidget(label(tr("Create a report to send by email or post on GitHub. It lists your system, recorders, cameras and recent errors, but no names, addresses or passwords. You can review it before you share it."), "muted"), 1);
     auto *report = new QPushButton(tr("Report a problem…"));
     report->setObjectName(QStringLiteral("report"));
     connect(report, &QPushButton::clicked, this, &AboutPage::reportRequested);

@@ -47,6 +47,9 @@ What to try when something doesn't work.
 
 1. Open the About page with the button at the bottom of the sidebar.
 2. Click **Report a problem…**. The report leaves out names, addresses and passwords.
-3. Read it, then click **Copy and open GitHub** and paste it into the form.
+3. Read it, then click **Copy and write email**. If you have a GitHub account, you can click **Copy and open GitHub** instead.
+4. Paste the report into the email or the form, and say what happened.
+
+Our address is hello@homelabineer.com. Anyone can read what you post on GitHub.
 
 The About page also has **View log…**, which shows the errors ReoStation wrote down. That log can contain camera names and addresses, so share the report instead.

@@ -236,11 +236,11 @@ QSize EventList::mainSize() const
 int EventList::across() const { return two() ? (viewport()->width() - kGap) / 2 : viewport()->width(); }
 int EventList::left(int i) const { return m_right[i] ? across() + kGap : 0; }
 
-int EventList::columns(int i) const { return qMax(1, (viewport()->width() - inset(i) - 2 * kPad + kGap) / (132 + kGap)); }
+int EventList::columns(int i) const { return qMax(1, (across() - inset(i) - 2 * kPad + kGap) / (132 + kGap)); }
 
 QSize EventList::secondSize(int i) const
 {
-    const int c = columns(i), w = (viewport()->width() - inset(i) - 2 * kPad - (c - 1) * kGap) / c;
+    const int c = columns(i), w = (across() - inset(i) - 2 * kPad - (c - 1) * kGap) / c;
     return {w, w * 9 / 16};
 }
 
@@ -270,34 +270,29 @@ void EventList::measure()
 {
     m_tops.clear();
     m_high.clear();
-    m_half.clear();
     m_right.clear();
     m_headTops.clear();
-    int y = 0;
+    // Each column goes its own way, so what is open only moves what comes after it in the same one. A new day begins below both.
+    int y = 0, ends[2] = {0, 0};
     const int closed = mainSize().height() + 2 * kPad;
-    bool beginning = true; // of a day; never beside one of the day before
     const auto rows = [&](qsizetype until) {
+        ends[0] = ends[1] = y;
+        bool right = true;
         while (m_tops.size() < until) {
             const int i = int(m_tops.size());
-            const bool half = two() && !isOpen(i) && !m_items[i].inside, right = half && i > 0 && !beginning && m_half[i - 1] && !m_right[i - 1];
-            beginning = false;
-            m_half << half;
-            m_right << right;
-            if (right) {
-                m_tops << m_tops[i - 1];
-                m_high << closed;
-                continue;
-            }
-            m_tops << y;
+            if (!m_items[i].inside) // or else it goes with the one before
+                right = two() && !right;
             const int c = columns(i);
+            m_right << right;
+            m_tops << ends[right];
             m_high << closed + (isOpen(i) && !isVisit(i) ? (secondCount(i) + c - 1) / c * (secondSize(i).height() + kGap) : 0);
-            y += m_high.last() + kGap;
+            ends[right] += m_high.last() + kGap;
         }
+        y = qMax(ends[0], ends[1]);
     };
     for (const Head &h : std::as_const(m_heads)) {
         m_headTops << y;
         y += kHead;
-        beginning = true;
         rows(qMin(m_tops.size() + h.rows, m_items.size()));
     }
     rows(m_items.size());
@@ -309,17 +304,26 @@ int EventList::top() const { return verticalScrollBar()->value() + over(); }
 
 int EventList::rowAt(int y) const
 {
-    const int at = lastAt(y);
-    return at > 0 && at < m_right.size() && m_right[at] ? at - 1 : at;
+    int found = -1;
+    const int n = int(qMin(m_items.size(), m_tops.size())); // asked in between by a scroll bar that comes or goes
+    for (int i = 0; i < n; ++i)
+        if (m_tops[i] + m_high[i] + kGap > y && (found < 0 || m_tops[i] < m_tops[found]))
+            found = i;
+    return found < 0 ? qMax(0, int(m_items.size()) - 1) : found;
 }
 
-int EventList::lastAt(int y) const
+QList<int> EventList::between(int from, int to) const
 {
-    const auto it = std::upper_bound(m_tops.begin(), m_tops.end(), y);
-    return qBound(0, int(it - m_tops.begin()) - 1, qMax(0, int(m_items.size()) - 1));
+    QList<int> out;
+    const int n = int(qMin(m_items.size(), m_tops.size()));
+    for (int i = 0; i < n; ++i)
+        if (m_tops[i] < to && m_tops[i] + m_high[i] > from)
+            out << i;
+    std::ranges::stable_sort(out, {}, [this](int i) { return m_tops[i]; });
+    return out;
 }
 
-QRect EventList::rowRect(int i) const { return {left(i) + inset(i), m_tops[i] - verticalScrollBar()->value(), (m_half[i] ? across() : viewport()->width()) - inset(i), m_high[i]}; }
+QRect EventList::rowRect(int i) const { return {left(i) + inset(i), m_tops[i] - verticalScrollBar()->value(), across() - inset(i), m_high[i]}; }
 
 QRect EventList::headRect(int i) const
 {
@@ -345,17 +349,19 @@ QRect EventList::secondRect(int i, int which) const
 {
     const QSize s = secondSize(i);
     const int c = columns(i);
-    return {QPoint(inset(i) + kPad + which % c * (s.width() + kGap), rowRect(i).y() + kPad + mainSize().height() + kGap + which / c * (s.height() + kGap)), s};
+    return {QPoint(left(i) + inset(i) + kPad + which % c * (s.width() + kGap), rowRect(i).y() + kPad + mainSize().height() + kGap + which / c * (s.height() + kGap)), s};
 }
 
 EventList::Spot EventList::spotAt(const QPoint &p) const
 {
     if (m_items.isEmpty() || p.y() < over())
         return {};
-    int i = rowAt(p.y() + verticalScrollBar()->value());
-    if (!rowRect(i).contains(p) && i + 1 < m_items.size() && m_right[i + 1])
-        ++i;
-    if (!rowRect(i).contains(p))
+    const int y = p.y() + verticalScrollBar()->value();
+    int i = -1;
+    for (int k : between(y, y + 1))
+        if (rowRect(k).contains(p))
+            i = k;
+    if (i < 0)
         return {};
     if (arrowRect(i).contains(p))
         return {i, Spot::Arrow, 0};
@@ -392,15 +398,11 @@ std::optional<EventList::Wanted> EventList::wanted() const
     if (m_items.isEmpty() || viewport()->height() <= 0)
         return {};
     const int bottom = verticalScrollBar()->value() + viewport()->height();
-    int first = rowAt(top());
-    const int last = lastAt(bottom);
-    while (first < last && m_tops[first] + m_high[first] <= top()) // only a heading is left of its day
-        ++first;
     // Someone opened a row to see it, so that comes before the rest.
-    for (int i = first; i <= last; ++i)
+    for (int i : between(top(), bottom))
         if (const auto &e = m_store->entry(m_keys[i]); isOpen(i) && !isVisit(i) && !e.all && !e.failed)
             return Wanted{m_items[i], true};
-    for (int i = first; i <= qMin(last + 3, int(m_items.size()) - 1); ++i) // and a few below, for scrolling
+    for (int i : between(top(), bottom + 3 * (mainSize().height() + 2 * kPad + kGap))) // and a few below, for scrolling
         if (isVisit(i)) {
             for (const Item &one : shots(m_items[i]))
                 if (const auto &e = m_store->entry(EventStore::key(one.channel, one.what)); !e.ready() && !e.failed)
@@ -455,7 +457,7 @@ void EventList::paintRow(QPainter &p, int i) const
     const bool open = isOpen(i), chosen = m_keys[i] == m_selected;
     const QRect r = rowRect(i);
     if (item.inside) // a line along all of them, up to the row they belong to
-        p.fillRect(QRect(9, r.y() - kGap, 3, r.height() + kGap), Timeline::colour(Timeline::mainKind(item.what.kinds)));
+        p.fillRect(QRect(left(i) + 9, r.y() - kGap, 3, r.height() + kGap), Timeline::colour(Timeline::mainKind(item.what.kinds)));
     p.setPen(chosen ? QPen(c.accent, 1.5) : QPen(c.border, 1));
     p.setBrush(c.surface);
     p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 10, 10);
@@ -540,7 +542,7 @@ void EventList::paintEvent(QPaintEvent *)
         return;
     }
     const int y = verticalScrollBar()->value();
-    for (int i = rowAt(y), last = lastAt(y + viewport()->height()); i <= last && i < m_items.size(); ++i)
+    for (int i : between(y, y + viewport()->height()))
         paintRow(p, i);
     paintHeads(p);
 }

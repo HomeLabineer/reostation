@@ -45,6 +45,9 @@
 #include "Updates.h"
 #include "ZoneEditor.h"
 
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QApplication>
 #ifndef Q_OS_WIN
 #include <QDBusInterface>
@@ -119,6 +122,15 @@ static void openMenu(QToolButton *b)
     b->showMenu();
 #endif
 }
+
+class MailCatcher : public QObject // instead of a mail program
+{
+    Q_OBJECT
+public:
+    QUrl got;
+public slots:
+    void take(const QUrl &u) { got = u; }
+};
 
 static bool waitFor(const std::function<bool()> &done, int ms)
 {
@@ -1698,7 +1710,12 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     static_cast<QDialog *>(log->window())->reject();
                 }
                 const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/reostation");
-                if (!NvrHttp::readOnly) { // only with settings of its own
+#ifdef Q_OS_WIN
+                const bool lockable = false; // files can be written there all the same
+#else
+                const bool lockable = true;
+#endif
+                if (lockable && !NvrHttp::readOnly) { // only with settings of its own
                     const auto was = QFile::permissions(folder);
                     QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner);
                     Settings::readOnly = false;
@@ -1707,7 +1724,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     Settings::readOnly = true;
                     QFile::setPermissions(folder, was);
                     check("unsaved settings are told", waitFor([&] { return w->toastText().startsWith(QStringLiteral("Couldn't save your settings")); }, 2000));
-                    check("and logged, once", [] { const auto said = logbook::last(20).filter(QStringLiteral("settings: couldn't be saved")); return said.size() == 1 && !said.first().contains(QStringLiteral("times")); }());
+                    check("and logged, once", [] { const auto said = logbook::last(1000).filter(QStringLiteral("settings: couldn't be saved")); return said.size() == 1 && !said.first().contains(QStringLiteral("times")); }());
                 }
             }
             check("nobody is asked unasked", asked == 0 && !daily->isChecked());
@@ -2355,6 +2372,11 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             click(list->arrowRect(v + 1));
             click(list->pictureRect(v + 2, 0));
             check("and can be played", waitFor([&] { return ev->video()->hasPicture() && ev->now() >= dogs[2].start.addSecs(-5) && ev->now() <= dogs[2].end.addSecs(6) && list->selected() == v + 2; }, 12000));
+            check("without the player all of it stays in one column", ev->escape() && list->two() && list->pictureRect(v, 0).x() == list->pictureRect(v + 1, 0).x() && list->pictureRect(v + 1, 0).x() == list->pictureRect(v + 4, 0).x());
+            check("with the next one beside it", list->arrowRect(v + 5).y() < list->arrowRect(v + 4).y() && qAbs(list->arrowRect(v + 5).x() - list->arrowRect(v).x()) > 400);
+            rest(300);
+            shot(QStringLiteral("visits-column"));
+            list->select(v, false); // its arrow may be out of sight in a low window
             click(list->arrowRect(v));
             check("closed, the row stands for all", list->items().size() == rows && list->selected() == v);
             // As it is set.
@@ -3769,9 +3791,12 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("events", waitFor([&] { return list->items().size() >= 6; }, 20000));
             check("two side by side while nothing plays", !ev->playerOpen() && list->two() && list->arrowRect(0).y() == list->arrowRect(1).y() && list->arrowRect(1).x() > list->arrowRect(0).x() + 400 && list->arrowRect(2).y() > list->arrowRect(1).y());
             waitFor([&] { return ev->store().entry(EventStore::key(list->items()[3].channel, list->items()[3].what)).ready(); }, 30000);
+            const auto from0 = [&](int i) { return list->arrowRect(i).topLeft() - list->arrowRect(0).topLeft(); };
+            const QPoint was1 = from0(1), was2 = from0(2), was3 = from0(3), was4 = from0(4);
             list->setOpen(1, true);
             rest(200);
-            check("an open one has the whole width", list->arrowRect(1).y() > list->arrowRect(0).y() && list->arrowRect(1).x() == list->arrowRect(0).x() && list->arrowRect(2).y() > list->secondRect(1, 0).bottom());
+            check("an open one stays in its column, and the other one stays put", from0(1) == was1 && from0(2) == was2 && from0(4) == was4 && list->secondRect(1, 0).x() > list->pictureRect(0, 2).right());
+            check("what is below it moves down", from0(3).x() == was3.x() && from0(3).y() > was3.y() && list->arrowRect(3).y() > list->secondRect(1, 0).bottom());
             shot(QStringLiteral("columns-events"));
             list->setOpen(1, false);
             QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->pictureRect(3, 1).center());
@@ -3861,6 +3886,8 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("by the recorder's clock", times[0]->dateTime().secsTo(times[1]->dateTime()) == 120 && qAbs(times[1]->dateTime().secsTo(QDateTime(when.date(), QTime(14, 35)))) < 60);
             check("named after the camera", d->titleEdit()->text() == QStringLiteral("Backyard"));
             d->grab().save(dir + QStringLiteral("/last-window.png"));
+            // The pretend recorder's clock starts at the same time in every run, so an earlier one may have saved the very same.
+            d->titleEdit()->setText(QStringLiteral("Backyard %1").arg(QDateTime::currentMSecsSinceEpoch()));
             QString saved;
             QObject::connect(d, &SaveDialog::saved, w, [&](const QString &s, const QString &) { saved = s; });
             QElapsedTimer t;
@@ -4285,6 +4312,18 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     QFile f(dir + QStringLiteral("/report.txt"));
                     if (f.open(QIODevice::WriteOnly))
                         f.write(t.toUtf8());
+                    MailCatcher catcher;
+                    QDesktopServices::setUrlHandler(QStringLiteral("mailto"), &catcher, "take");
+                    d->findChild<QPushButton *>(QStringLiteral("reportMail"))->click();
+                    QDesktopServices::unsetUrlHandler(QStringLiteral("mailto"));
+                    const QUrl mail = catcher.got;
+                    check("it can go by email, and only the report itself is copied", mail.path() == QLatin1StringView(diagnostics::kEmail) && !mail.toString().contains(QStringLiteral(REOSTATION_VERSION)) && QGuiApplication::clipboard()->text() == t);
+                    waitFor([] { return false; }, 200);
+                    QLabel *told = nullptr;
+                    for (auto *l : d->findChildren<QLabel *>())
+                        if (l->text().contains(QLatin1StringView(diagnostics::kEmail)))
+                            told = l;
+                    check("and the address can be read, for those without a mail program", told && told->width() >= told->sizeHint().width());
                     d->grab().save(dir + QStringLiteral("/report.png"));
                     QStringList leaks;
                     for (const QString &x : {QStringLiteral("127.0.0.1"), QStringLiteral("Cabin"), QStringLiteral("Boathouse"), QStringLiteral("Front Yard"), QStringLiteral("Backyard"), QStringLiteral("Driveway"),
@@ -5018,3 +5057,5 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
         QApplication::exit(failures ? 1 : 0);
     });
 }
+
+#include "SelfTest.moc"

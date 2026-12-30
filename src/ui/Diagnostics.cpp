@@ -33,12 +33,14 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 #include <mpv/client.h>
 
 namespace diagnostics {
 
 const char *const kIssues = "https://github.com/HomeLabineer/reostation/issues/new?template=bug_report.yml";
+const char *const kEmail = "hello@homelabineer.com";
 
 static bool s_crashed = false;
 
@@ -263,7 +265,7 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(20, 18, 20, 18);
     box->setSpacing(12);
-    auto *intro = new QLabel(tr("Include this with a bug report to help track down the problem. It leaves out camera and recorder names, addresses, serial numbers and passwords. Nothing is sent automatically. Review it, edit or delete anything you like, then paste it into the form on GitHub, where anyone can see it."));
+    auto *intro = new QLabel(tr("Include this with a bug report to help track down the problem. It leaves out camera and recorder names, addresses, serial numbers and passwords. Nothing is sent automatically. Review it and edit or delete anything you like. Then paste it into an email to us, or into the form on GitHub, where anyone can see it."));
     intro->setWordWrap(true);
     box->addWidget(intro);
     m_text = new QPlainTextEdit;
@@ -287,12 +289,27 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
     save->setAutoDefault(false);
     m_copy = buttons->addButton(tr("Copy"), QDialogButtonBox::ActionRole);
     m_copy->setAutoDefault(false);
+    m_mail = buttons->addButton(tr("Copy and write email"), QDialogButtonBox::ActionRole);
+    m_mail->setObjectName(QStringLiteral("reportMail"));
+    m_mail->setAutoDefault(false);
+    m_mail->setToolTip(QString::fromLatin1(diagnostics::kEmail));
     m_open = buttons->addButton(tr("Copy and open GitHub"), QDialogButtonBox::ActionRole);
     m_open->setProperty("primary", true);
     m_open->setToolTip(QString::fromLatin1(diagnostics::kIssues));
     connect(m_copy, &QPushButton::clicked, this, [this] {
         QGuiApplication::clipboard()->setText(text());
         m_status->setText(tr("Copied"));
+    });
+    connect(m_mail, &QPushButton::clicked, this, [this] {
+        const QString to = QString::fromLatin1(diagnostics::kEmail);
+        QGuiApplication::clipboard()->setText(text());
+        m_status->setText(tr("Report copied. Paste it into an email to %1").arg(to)); // says where to, for those without a mail program
+        QUrl u(QStringLiteral("mailto:") + to);
+        QUrlQuery q;
+        q.addQueryItem(QStringLiteral("subject"), QStringLiteral("ReoStation problem"));
+        q.addQueryItem(QStringLiteral("body"), QString::fromLatin1(QUrl::toPercentEncoding(tr("What happened:\n\n\nReport (paste it here):\n"))));
+        u.setQuery(q);
+        QDesktopServices::openUrl(u);
     });
     connect(m_open, &QPushButton::clicked, this, [this] {
         QGuiApplication::clipboard()->setText(text());
@@ -312,13 +329,13 @@ ReportDialog::ReportDialog(const diagnostics::State &s, QWidget *parent) : QDial
     m_devices = QStringLiteral("asking…\n");
     fill();
     m_status->setText(tr("Loading from the recorder…"));
-    for (QPushButton *b : {m_copy, m_open, save})
+    for (QPushButton *b : {m_copy, m_mail, m_open, save})
         b->setEnabled(false);
     runAsync(this, [s] { return diagnostics::devices(s); }, [this, save](const QString &t) {
         m_devices = t;
         m_ready = true;
         m_status->clear();
-        for (QPushButton *b : {m_copy, m_open, save})
+        for (QPushButton *b : {m_copy, m_mail, m_open, save})
             b->setEnabled(true);
         fill();
     }, [](const QString &) {});

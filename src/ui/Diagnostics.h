@@ -37,6 +37,7 @@ void end();
 void listen(); // keeps what Qt has to complain about
 
 extern const char *const kIssues; // where new ones are written
+extern const char *const kEmail;  // for those without an account there
 
 } // namespace diagnostics
 
@@ -56,5 +57,5 @@ private:
     QPlainTextEdit *m_text;
     QCheckBox *m_log;
     QLabel *m_status;
-    QPushButton *m_copy, *m_open;
+    QPushButton *m_copy, *m_mail, *m_open;
 };
