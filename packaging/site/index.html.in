@@ -66,6 +66,12 @@ nav a:not(.name){text-decoration:none;padding:10px 0} nav a:hover{text-decoratio
 .cmd code{flex:1;overflow-wrap:anywhere;padding:14px 16px;font:14.5px/1.5 ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace}
 .cmd button{flex:none;min-width:68px;border:0;border-left:1px solid #323848;background:none;color:#ffc068;font:600 14.5px system-ui,sans-serif;cursor:pointer;border-radius:0 10px 10px 0}
 .pair{display:flex;flex-wrap:wrap;gap:10px}
+/* Tips */
+.tip{background:linear-gradient(155deg,#ffc56a,var(--sun) 45%,var(--deep));color:var(--on)}
+.tip .in{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(28px,4vw,72px);align-items:center}
+.tip p{font-size:19px;margin-top:16px;max-width:34em} .tip .ways{display:grid;gap:14px}
+.way{display:block;padding:26px 30px;border-radius:12px;background:var(--night);color:#fff;text-decoration:none}
+.way b{display:block;font-size:24px} .way span{font-size:16px;opacity:.85} .way:hover{filter:brightness(1.12)}
 /* Hardware and questions */
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px clamp(28px,5vw,80px)}
 .hard p{margin-top:12px;color:var(--soft)} .hard ul{margin:14px 0 0;padding-left:1.15em} .hard li{margin:5px 0}
@@ -75,7 +81,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
 @media(max-width:900px){
  .first,.film .in,.row,.row:nth-child(even){grid-template-columns:minmax(0,1fr)} .first{padding-right:max(5vw,20px);padding-bottom:0}
  .first .shot{width:160%;max-width:none;border-radius:12px 0 0 0} .row:nth-child(even) .txt{order:0}
- .three,.more{grid-template-columns:minmax(0,1fr)} .more{gap:22px}}
+ .tip .in,.three,.more{grid-template-columns:minmax(0,1fr)} .more{gap:22px}}
 @media(min-width:601px) and (max-width:900px){.more{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.two{grid-template-columns:minmax(0,1fr)} nav a:not(.name):nth-of-type(n+3):not(:last-child){display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -83,7 +89,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
 </head>
 <body>
 <header class="top">
- <nav><a class="name" href="#"><img src="reostation.svg" width="36" height="36" alt="">ReoStation</a><a href="#features">Features</a><a href="#hardware">Cameras</a><a href="#questions">Questions</a><a href="https://github.com/HomeLabineer/reostation">GitHub</a><a href="#contact">Contact</a></nav>
+ <nav><a class="name" href="#"><img src="reostation.svg" width="36" height="36" alt="">ReoStation</a><a href="#features">Features</a><a href="#hardware">Cameras</a><a href="#questions">Questions</a><a href="https://github.com/HomeLabineer/reostation">GitHub</a><a href="#tip">Leave a tip</a><a href="#contact">Contact</a></nav>
  <div class="first">
   <div>
    <h1>Your Reolink cameras on Linux and Windows</h1>
@@ -147,6 +153,11 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
   <div><h3>Does it send my video anywhere?</h3><p>No. It talks to your own devices. It only asks GitHub for a new version if you want it to.</p></div>
   <div><h3>Is there a Mac version?</h3><p>Not yet. For now, ReoStation is for Linux and Windows only.</p></div>
  </div>
+</div></section>
+
+<section class="band tip" id="tip"><div class="in">
+ <div><h2>Keep ReoStation going</h2><p>ReoStation is free, and it stays free. If it's useful to you, a tip helps pay for cameras to test with and for signing the Windows app, so that Windows stops warning about it.</p></div>
+ <div class="ways"><a class="way" href="https://ko-fi.com/homelabineer"><b>Leave a tip on Ko-fi</b><span>Any amount helps</span></a></div>
 </div></section>
 
 <section class="band get" id="contact"><div class="in">
