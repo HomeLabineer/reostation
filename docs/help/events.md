@@ -59,6 +59,20 @@ In the calendar, `Ctrl` and a click adds a day or takes it out. `Shift` and a cl
 
 You can pick up to 14 days. The newest is at the top, and each day has a heading. The arrows beside the button go to the day before or after the ones you picked. To see only one day again, click it without `Ctrl` or `Shift`.
 
+## By camera
+
+Click **By camera** above the list to put the events of each camera together. Click it again to see all events by time. The arrow beside it has three ways to do it:
+
+- **Sections** are the usual rows, under the name of each camera. With several days, each day has its own heading.
+- **A column for each camera** puts your cameras side by side, with the newest events at the top.
+- **A row for each camera** has the newest events on the left. To see more, scroll sideways, or hold `Shift` and turn the mouse wheel.
+
+Columns and rows show one picture of each event. Click it to play the event from the start. A number, such as **4**, stands for a whole visit. Click it to see each sighting.
+
+**Another order?** Drag the name of a camera to where you want it, or select one of its events and press `Ctrl` with an arrow key. This only changes the Events page. **Usual camera order** in the same menu brings the old order back.
+
+You see the cameras you picked in the camera menu, and any without events are left out. ReoStation remembers all of this.
+
 ## Which filters there are
 
 - **People, Vehicles and Animals** need a camera that can tell them apart.

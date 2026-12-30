@@ -88,6 +88,10 @@ Settings Settings::load()
     };
     s.noLight = numbers(QStringLiteral("buttons/noLight"));
     s.eventCameras = numbers(QStringLiteral("events/cameras"));
+    s.eventsByCamera = f.value(QStringLiteral("events/byCamera"), s.eventsByCamera).toBool();
+    s.eventsShape = qBound(0, f.value(QStringLiteral("events/shape")).toInt(), 2);
+    for (const QString &n : f.value(QStringLiteral("events/order")).toString().split(u' ', Qt::SkipEmptyParts))
+        s.eventsOrder << n.toInt();
     s.recentOnScreen = f.value(QStringLiteral("recent/onScreen"), s.recentOnScreen).toBool();
     s.recentCameras = numbers(QStringLiteral("recent/cameras"));
     s.noSiren = numbers(QStringLiteral("buttons/noSiren"));
@@ -170,6 +174,12 @@ void Settings::save() const
     };
     f.setValue(QStringLiteral("buttons/noLight"), text(noLight));
     f.setValue(QStringLiteral("events/cameras"), text(eventCameras));
+    f.setValue(QStringLiteral("events/byCamera"), eventsByCamera);
+    f.setValue(QStringLiteral("events/shape"), eventsShape);
+    QStringList order; // unlike text(), as it is
+    for (int n : eventsOrder)
+        order << QString::number(n);
+    f.setValue(QStringLiteral("events/order"), order.join(u' '));
     f.setValue(QStringLiteral("recent/on"), recent);
     f.setValue(QStringLiteral("recent/full"), recentFull);
     f.setValue(QStringLiteral("recent/kinds"), recentKinds);

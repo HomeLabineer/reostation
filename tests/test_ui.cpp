@@ -836,6 +836,62 @@ private slots:
         QVERIFY(list.headRect(1).y() == head && !list.wanted());
         list.grab();
     }
+    // Many cameras in columns and lines: what is out of sight sideways comes in, and has no pictures fetched before.
+    void eventsAsCards()
+    {
+        EventStore store;
+        EventList list(&store);
+        QList<EventList::Item> items;
+        QList<EventList::Head> heads;
+        for (int c = 0; c < 12; ++c) {
+            for (int i = 0; i < 9; ++i) {
+                const QDateTime t(day, QTime(20, 0).addSecs(-i * 600 - c));
+                items << EventList::Item{{t, t.addSecs(20), Detection::Person}, c, QStringLiteral("Camera %1").arg(c)};
+            }
+            heads << EventList::Head{items.last().camera, "9 events", 9, c};
+        }
+        list.resize(800, 600);
+        list.show();
+        for (const auto shape : {EventList::Shape::Columns, EventList::Shape::Lines}) {
+            const bool columns = shape == EventList::Shape::Columns;
+            list.setShape(shape);
+            list.setItems(items, heads);
+            auto *side = list.horizontalScrollBar();
+            QVERIFY(side->maximum() > 0 && list.verticalScrollBar()->maximum() > 0);
+            const QRect view = list.viewport()->rect();
+            for (int i : {107, 0, 50, 8, 99}) {
+                list.select(i, false);
+                QVERIFY2(view.contains(list.pictureRect(i, 0)), qPrintable(QString::number(i)));
+            }
+            list.select(0, false);
+            QSignalSpy picked(&list, &EventList::picked);
+            QTest::keyClick(&list, columns ? Qt::Key_Down : Qt::Key_Right);
+            QTest::keyClick(&list, columns ? Qt::Key_Right : Qt::Key_Down);
+            QCOMPARE(picked.value(0).value(0).toInt(), 1);
+            QCOMPARE(picked.value(1).value(0).toInt(), 10);
+            QSignalSpy moved(&list, &EventList::moved);
+            QTest::keyClick(&list, Qt::Key_Up, Qt::ControlModifier); // from the second place to the first
+            QCOMPARE(moved.takeFirst(), QVariantList({1, 0, false}));
+            QTest::keyClick(&list, Qt::Key_Right, Qt::ControlModifier);
+            QCOMPARE(moved.takeFirst(), QVariantList({1, 2, true}));
+            list.verticalScrollBar()->setValue(0);
+            side->setValue(side->maximum());
+            const auto w = list.wanted();
+            QVERIFY(w && !w->seconds && (columns ? w->item.channel > 5 : w->item.what.start < items[2].what.start));
+            const int old = side->value();
+            QWheelEvent turn({300, 300}, list.viewport()->mapToGlobal(QPointF(300, 300)), {}, {0, 120}, Qt::NoButton, Qt::ShiftModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(list.viewport(), &turn);
+            QVERIFY(side->value() < old);
+            list.grab();
+        }
+        list.setShape(EventList::Shape::Rows);
+        list.setItems(items);
+        QCOMPARE(list.horizontalScrollBar()->maximum(), 0);
+        list.setShape(EventList::Shape::Columns);
+        list.setItems({});
+        QVERIFY(!list.wanted());
+        list.grab();
+    }
     // A row that is selected or open stays so while its event goes on.
     void eventsGrow()
     {
@@ -1223,13 +1279,18 @@ private slots:
         QTemporaryDir dir;
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         Settings s = Settings::load();
-        QVERIFY(!s.recent && s.recentKinds == recent::Usual && s.eventCameras.isEmpty());
+        QVERIFY(!s.recent && s.recentKinds == recent::Usual && s.eventCameras.isEmpty() && !s.eventsByCamera);
+        s.eventsByCamera = true;
+        s.eventsShape = 2;
+        s.eventsOrder = {1003, 0, 2};
         s.recent = true;
         s.recentKinds = Detection::Animal | Detection::Motion;
         QVERIFY(s.recentOnScreen && s.recentCameras.isEmpty());
         s.recentOnScreen = false;
         s.recentCameras = {2, 1003};
         s.save();
+        QVERIFY(Settings::load().eventsByCamera && Settings::load().eventsShape == 2);
+        QCOMPARE(Settings::load().eventsOrder, (QList<int>{1003, 0, 2}));
         QVERIFY(Settings::load().recent && !Settings::load().recentFull); // full screen has its own
         {   // but it was one setting for both before
             QSettings f(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reostation"), QStringLiteral("reostation"));

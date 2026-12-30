@@ -62,6 +62,9 @@ struct Settings {
     QString toldUpdate; // the version it told about, so it does that once
     QList<CameraGroup> groups;
     QSet<int> eventCameras; // shown on the events page; empty for all
+    bool eventsByCamera = false; // or else by time
+    int eventsShape = 0; // by camera; see EventList::Shape
+    QList<int> eventsOrder; // of the cameras there, if it isn't the usual one
     bool recent = false, recentFull = false; // the latest alerts beside live video, in a window and in full screen
     int recentKinds = Detection::Person | Detection::Vehicle | Detection::Animal; // of those with a button there
     bool recentOnScreen = true; // of the cameras on screen, or else of these; empty for all

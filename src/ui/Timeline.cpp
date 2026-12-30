@@ -56,6 +56,24 @@ QIcon Timeline::dot(const QColor &c)
     return p;
 }
 
+QIcon Timeline::toggleDot(const QColor &c)
+{
+    QIcon out;
+    for (const bool on : {true, false}) {
+        QPixmap p(48, 48);
+        p.fill(Qt::transparent);
+        QPainter g(&p);
+        g.setRenderHint(QPainter::Antialiasing);
+        g.setPen(on ? QPen(Qt::NoPen) : QPen(QColor(0x858c99), 4)); // to be seen in light and dark
+        g.setBrush(on ? QBrush(c) : QBrush(Qt::NoBrush));
+        const double r = on ? 12 : 10;
+        g.drawEllipse(QPointF(24, 24), r, r);
+        g.end();
+        out.addPixmap(p, QIcon::Normal, on ? QIcon::On : QIcon::Off);
+    }
+    return out;
+}
+
 Timeline::Timeline(QWidget *parent) : QWidget(parent)
 {
     setMouseTracking(true);

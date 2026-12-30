@@ -238,7 +238,7 @@ PlaybackView::PlaybackView(QWidget *parent) : QWidget(parent)
                                              {Detection::Animal, tr("Animals")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, lines and zones")}};
     for (const auto &[kind, name] : kinds) {
         auto *b = new QToolButton;
-        b->setIcon(Timeline::dot(Timeline::colour(kind)));
+        b->setIcon(Timeline::toggleDot(Timeline::colour(kind)));
         b->setText(name);
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
