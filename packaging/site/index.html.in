@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
      SPDX-License-Identifier: GPL-3.0-or-later
-     page.sh fills in the version. The page loads nothing from anywhere else. -->
+     page.sh fills in the version. Cloudflare adds its visitor statistics. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -118,7 +118,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
   <div><h3>Talk, light and siren</h3><p>Answer the doorbell, move PTZ cameras, and turn on floodlights.</p></div>
   <div><h3>Camera settings</h3><p>Change them, copy them to other cameras, and draw detection zones and privacy masks.</p></div>
   <div><h3>Several recorders</h3><p>All their cameras on one screen, and cameras without a recorder too.</p></div>
-  <div><h3>Private</h3><p>No account and no tracking. Your password stays in your computer's own password store.</p></div>
+  <div><h3>Private</h3><p>The app needs no account and doesn't track you. Your password stays in your computer's own password store.</p></div>
  </div>
 </div></section>
 
@@ -170,6 +170,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
 <footer class="band"><div class="in">
  <div class="links"><a href="https://github.com/HomeLabineer/reostation">Source code</a><a href="https://github.com/HomeLabineer/reostation/blob/main/docs/help/README.md">Help</a><a href="https://github.com/HomeLabineer/reostation/blob/main/CHANGELOG.md">What's new</a><a href="https://github.com/HomeLabineer/reostation/issues">Report a problem</a><a href="#contact">Contact</a><a href="https://ko-fi.com/homelabineer">Ko-fi</a></div>
  <p>© 2026 HomeLabineer and contributors. AI wrote nearly all of the code and text, directed by HomeLabineer and tested on real cameras. Not affiliated with Reolink.</p>
+ <p>This website counts visits with Cloudflare Web Analytics, without cookies.</p>
 </div></footer>
 <script>
 {
