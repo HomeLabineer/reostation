@@ -83,7 +83,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
 </head>
 <body>
 <header class="top">
- <nav><a class="name" href="#"><img src="reostation.svg" width="36" height="36" alt="">ReoStation</a><a href="#features">Features</a><a href="#hardware">Cameras</a><a href="#questions">Questions</a><a href="https://github.com/HomeLabineer/reostation">GitHub</a></nav>
+ <nav><a class="name" href="#"><img src="reostation.svg" width="36" height="36" alt="">ReoStation</a><a href="#features">Features</a><a href="#hardware">Cameras</a><a href="#questions">Questions</a><a href="https://github.com/HomeLabineer/reostation">GitHub</a><a href="#contact">Contact</a></nav>
  <div class="first">
   <div>
    <h1>Your Reolink cameras on Linux and Windows</h1>
@@ -134,7 +134,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
   <div><h3>Tried on real devices</h3><ul><li>RLN36 recorder</li><li>Duo 2 PoE and Duo Floodlight PoE</li><li>RLC-520 and RLC-520A</li><li>Video Doorbell PoE</li></ul></div>
   <div><h3>Should work, but only simulated so far</h3><ul><li>PTZ and dual-lens cameras, Duo 3</li><li>Several recorders at once</li><li>Cameras without a recorder</li><li>Battery cameras on a recorder that accepts them</li></ul></div>
  </div>
- <p>Do you have something else, or a Home Hub? <a href="https://github.com/HomeLabineer/reostation/issues/new?template=it_works.yml">Tell us how it goes</a>. It takes a minute.</p>
+ <p>Do you have something else, or a Home Hub? <a href="https://github.com/HomeLabineer/reostation/issues/new?template=it_works.yml">Tell us on GitHub</a>, or <a href="mailto:hello@homelabineer.com?subject=ReoStation%20works%20with">send an email</a>.</p>
 </div></section>
 
 <section class="band ask" id="questions"><div class="in">
@@ -148,9 +148,16 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
   <div><h3>Is there a Mac version?</h3><p>Not yet. For now, ReoStation is for Linux and Windows only.</p></div>
  </div>
 </div></section>
+
+<section class="band get" id="contact"><div class="in">
+ <h2>Contact</h2>
+ <p class="lead">Questions, ideas, or something that doesn't work? Write to us. You don't need an account.</p>
+ <div class="pair" style="margin-top:26px"><a class="b" href="mailto:hello@homelabineer.com?subject=ReoStation">hello@homelabineer.com</a></div>
+ <p class="lead">For a problem, tell us your ReoStation version, your system, and your recorder or camera model. Please don't send passwords. If you have a GitHub account, you can also <a href="https://github.com/HomeLabineer/reostation/issues">report it there</a>, where others can follow along.</p>
+</div></section>
 </main>
 <footer class="band"><div class="in">
- <div class="links"><a href="https://github.com/HomeLabineer/reostation">Source code</a><a href="https://github.com/HomeLabineer/reostation/blob/main/docs/help/README.md">Help</a><a href="https://github.com/HomeLabineer/reostation/blob/main/CHANGELOG.md">What's new</a><a href="https://github.com/HomeLabineer/reostation/issues">Report a problem</a><a href="https://ko-fi.com/homelabineer">Ko-fi</a></div>
+ <div class="links"><a href="https://github.com/HomeLabineer/reostation">Source code</a><a href="https://github.com/HomeLabineer/reostation/blob/main/docs/help/README.md">Help</a><a href="https://github.com/HomeLabineer/reostation/blob/main/CHANGELOG.md">What's new</a><a href="https://github.com/HomeLabineer/reostation/issues">Report a problem</a><a href="#contact">Contact</a><a href="https://ko-fi.com/homelabineer">Ko-fi</a></div>
  <p>© 2026 HomeLabineer and contributors. AI wrote nearly all of the code and text, directed by HomeLabineer and tested on real cameras. Not affiliated with Reolink.</p>
 </div></footer>
 <script>
