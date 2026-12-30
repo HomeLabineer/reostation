@@ -123,7 +123,7 @@ People get new versions from our own apt and Flatpak repositories. How they are 
 
 ## The README's clip
 
-`demo` is a part that films the clip at the top of the README, and `tools/demo-set/clip.py` adds the pointer and captions. Its live view has a layout of its own:
+`demo` is a part that films the clip at the top of the README, and `tools/demo-set/clip.py` adds the pointer and captions. The demo cameras already have their names in the picture, so put `names=false` under `[view]` in `tools/demo-set/footage/app/config/reostation/reostation.ini` first. The live view has a layout of its own:
 
 ```bash
 mkdir -p /tmp/clip && cp tools/demo-set/clip-layout.json /tmp/clip/layouts.json
