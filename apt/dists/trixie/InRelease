@@ -5,18 +5,18 @@ Origin: ReoStation
 Label: ReoStation
 Suite: trixie
 Codename: trixie
-Date: Tue, 29 Dec 2026 08:25:12 +0000
+Date: Wed, 30 Dec 2026 01:41:58 +0000
 Architectures: amd64
 Components: main
 Description: ReoStation for trixie
 Acquire-By-Hash: yes
 SHA256:
- aa894a15279cfe5bd9f99831caf09a4019a0f3b0e1774ce73163caa0cd1d732d 4056 main/binary-amd64/Packages
- 9c95fdeb9831a8b2ac239be16391f73a42708c949b848d690010fc349a68d373 891 main/binary-amd64/Packages.gz
+ c688add8dff546da39f55b4919b36b582a16b35e76f8e7d36df87a6257fb28a7 4056 main/binary-amd64/Packages
+ de887f5b2855f2fbf2d51c8f9b071968829ac2af131be380a9a160556b47d2a8 897 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQSr4AFbN3ynm2fIvjNvMA8eR5/8jAUCazNuaAAKCRBvMA8eR5/8
-jLEaAQC+Nw9YZ8JqwH8oA3yBWbTKmKl8O8aMhcqR+Qg3i2ybSgD/esD4SiD0tJyl
-a8uqInN/BJBHmv2jLFFfa6XTWxsGUQU=
-=6ylD
+iHUEARYKAB0WIQSr4AFbN3ynm2fIvjNvMA8eR5/8jAUCazRhZgAKCRBvMA8eR5/8
+jAb+AQCbfdVirp5nwYDQcHxm6rU7hnFns+jcxXIfDhEcxtMv3gD+IZLbMi/JYvA2
+bWOO8rbCvq7vEPCJ4GuDHN+Fz5N/2AA=
+=NeSB
 -----END PGP SIGNATURE-----

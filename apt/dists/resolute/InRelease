@@ -5,18 +5,18 @@ Origin: ReoStation
 Label: ReoStation
 Suite: resolute
 Codename: resolute
-Date: Tue, 29 Dec 2026 08:25:12 +0000
+Date: Wed, 30 Dec 2026 01:41:58 +0000
 Architectures: amd64
 Components: main
 Description: ReoStation for resolute
 Acquire-By-Hash: yes
 SHA256:
- 922bdfe07d283cfcd9910614887096bb7f13c41d8b099be680f1a53ef7a1cd03 4089 main/binary-amd64/Packages
- 241820323ca3aabd87bf2463e3b40bb1fb6d0b5b92259cac8c25f5ed610460a5 901 main/binary-amd64/Packages.gz
+ 0489cbc120a68d4679d07aa36b0fe072a137bbe34b1cb4dcef96513b5d01c1f3 4089 main/binary-amd64/Packages
+ 821608e0669d84e1e991d4b1e8fa841a11c4eee34df8ac57d9caaa73ddd90111 907 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQSr4AFbN3ynm2fIvjNvMA8eR5/8jAUCazNuaAAKCRBvMA8eR5/8
-jGbXAP9OlITOMgX06gVCNBy7tmJ+RjWSHMiVgnFmdoItAKG9xQD+KStb9n9u2ufb
-t3LoTWKjQb1oxeApUYnIE7iEUBcWEAs=
-=ArHo
+iHUEARYKAB0WIQSr4AFbN3ynm2fIvjNvMA8eR5/8jAUCazRhZgAKCRBvMA8eR5/8
+jNLOAQDFf5aOvrBL4sr+nejJ76fVUgtaKUvTSvb0h5acjg0QPwEAqRUVSH1InAyU
+xHzEWKBZgvURrQb4vF8PKb+M4D2eiAY=
+=YMX4
 -----END PGP SIGNATURE-----
