@@ -15,6 +15,7 @@ class EventBar;
 class EventJob;
 class MpvWidget;
 class DayCalendar;
+class QAction;
 class QComboBox;
 class QLabel;
 class QMenu;
@@ -46,6 +47,9 @@ public:
     void setCamera(int channel) { choose(channel < 0 ? QSet<int>() : QSet<int>{channel}); }
     void toggleCamera(int channel); // one more, or one less
     QSet<int> chosen() const; // of those that are there; empty for all
+    // One camera after the other, or all of them by time; and how those of a camera are laid out.
+    void setByCamera(bool on, EventList::Shape shape);
+    void setOrder(const QList<int> &cameras); // others come after these, in their usual order
     void setGroups(const QList<CameraGroup> &all);
     void setRecognises(const QHash<int, int> &able); // what each camera can, as far as that is known
     void setBoxes(bool on) { m_boxes = on; }
@@ -68,6 +72,8 @@ signals:
     void saveRequested(const QList<int> &channels, const QDateTime &from, const QDateTime &to);
     void cameraChanged();
     void chosenByHand(const QSet<int> &channels); // to remember
+    void arranged(bool byCamera, EventList::Shape shape); // to remember
+    void ordered(const QList<int> &cameras);
     void groupWanted(const QSet<int> &cameras, const QString &name); // to save them; the name it may well get
     void groupsWanted(); // to change them
     void message(const QString &text);
@@ -101,6 +107,13 @@ private:
     QList<Camera> m_cams;
     QList<QDate> m_days{QDate::currentDate()}; // never empty, the newest first
     QDate m_today;
+    QList<Camera> inOrder() const;
+    void arrange(); // after a change by hand
+    void move(int channel, int beside, bool after);
+    QList<int> m_order; // may name cameras that aren't there right now
+    EventList::Shape m_shape = EventList::Shape::Rows; // by camera
+    QList<QAction *> m_shapes;
+    QAction *m_usual;
     QSet<int> m_chosen; // may name cameras that aren't there right now
     QList<CameraGroup> m_groups;
     QHash<std::pair<int, QDate>, EventStore::Found> m_found; // on these days, by camera
@@ -126,7 +139,7 @@ private:
     RecordingFeed *m_feed;
     EventBar *m_bar;
     DayCalendar *m_calendar;
-    QToolButton *m_dayButton, *m_later, *m_play, *m_sound;
+    QToolButton *m_dayButton, *m_later, *m_play, *m_sound, *m_byCamera;
     CameraPick *m_cameraButton;
     QComboBox *m_step;
     QList<QToolButton *> m_kinds;

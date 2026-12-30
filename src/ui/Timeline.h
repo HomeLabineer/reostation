@@ -30,6 +30,7 @@ public:
     static int mainKind(int kinds); // the one that gives a detection its colour
     static QString names(int kinds);
     static QIcon dot(const QColor &c);
+    static QIcon toggleDot(const QColor &c); // for a button: an empty ring while it is off, so it isn't only another colour
 
     double secondsPerPixel() const { return m_length / qMax(1, width()); }
     double firstSecond() const { return m_from; } // of the day, at the left edge

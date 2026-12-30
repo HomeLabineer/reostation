@@ -11,6 +11,7 @@
 #include "Theme.h"
 #include "Timeline.h"
 
+#include <QActionGroup>
 #include <QAccessible>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -20,6 +21,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QToolButton>
@@ -166,7 +168,7 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
                                              {Detection::Visitor, tr("Doorbell")}, {Detection::Motion, tr("Motion")}, {Detection::Special, tr("Packages, lines and zones")}};
     for (const auto &[kind, name] : kinds) {
         auto *b = new QToolButton;
-        b->setIcon(Timeline::dot(Timeline::colour(kind)));
+        b->setIcon(Timeline::toggleDot(Timeline::colour(kind)));
         b->setText(name);
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         b->setProperty("chip", true);
@@ -201,7 +203,44 @@ EventsPage::EventsPage(QWidget *parent) : QWidget(parent)
     connect(m_list, &EventList::picked, this, &EventsPage::play);
     auto *left = new QVBoxLayout;
     left->setSpacing(8);
-    left->addWidget(m_count);
+    m_byCamera = new QToolButton;
+    m_byCamera->setObjectName(QStringLiteral("eventsByCamera"));
+    m_byCamera->setText(tr("By camera"));
+    m_byCamera->setToolTip(tr("Put the events of each camera together"));
+    m_byCamera->setProperty("chip", true);
+    m_byCamera->setCheckable(true);
+    m_byCamera->setFocusPolicy(Qt::TabFocus);
+    m_byCamera->setPopupMode(QToolButton::MenuButtonPopup); // a click turns it on or off, the arrow has the ways to do it
+    auto *ways = new QMenu(m_byCamera);
+    auto *one = new QActionGroup(ways);
+    const std::pair<EventList::Shape, QString> shapes[] = {{EventList::Shape::Rows, tr("Sections")}, {EventList::Shape::Columns, tr("A column for each camera")}, {EventList::Shape::Lines, tr("A row for each camera")}};
+    for (const auto &[shape, name] : shapes) {
+        QAction *a = ways->addAction(name);
+        a->setCheckable(true);
+        a->setChecked(shape == m_shape);
+        a->setData(int(shape));
+        one->addAction(a);
+        connect(a, &QAction::triggered, this, [this, shape] {
+            m_shape = shape;
+            const QSignalBlocker quiet(m_byCamera);
+            m_byCamera->setChecked(true);
+            arrange();
+        });
+        m_shapes << a;
+    }
+    ways->addSeparator();
+    m_usual = ways->addAction(tr("Usual camera order"), this, [this] {
+        setOrder({});
+        emit ordered(m_order);
+    });
+    m_usual->setEnabled(false);
+    m_byCamera->setMenu(ways);
+    connect(m_byCamera, &QToolButton::toggled, this, &EventsPage::arrange);
+    connect(m_list, &EventList::moved, this, &EventsPage::move);
+    auto *above = new QHBoxLayout; // not in the bar, which is as wide as the window may get narrow
+    above->addWidget(m_count, 1);
+    above->addWidget(m_byCamera, 0, Qt::AlignTop);
+    left->addLayout(above);
     left->addWidget(m_list, 1);
 
     // The player
@@ -578,6 +617,55 @@ void EventsPage::toggleCamera(int channel)
 
 void EventsPage::fillCameras() { m_cameraButton->fill(m_cams, m_groups, m_chosen); }
 
+void EventsPage::setByCamera(bool on, EventList::Shape shape)
+{
+    m_shape = shape;
+    for (QAction *a : std::as_const(m_shapes))
+        a->setChecked(a->data().toInt() == int(shape));
+    const QSignalBlocker quiet(m_byCamera);
+    m_byCamera->setChecked(on);
+    fill();
+}
+
+void EventsPage::arrange()
+{
+    // What is playing or picked stays in sight; or else it starts at the top.
+    m_list->verticalScrollBar()->setValue(0);
+    m_list->horizontalScrollBar()->setValue(0);
+    fill();
+    m_list->select(m_list->selected(), false);
+    next();
+    emit arranged(m_byCamera->isChecked(), m_shape);
+}
+
+void EventsPage::setOrder(const QList<int> &cameras)
+{
+    m_order = cameras;
+    m_usual->setEnabled(!m_order.isEmpty());
+    fill();
+    next();
+}
+
+QList<Camera> EventsPage::inOrder() const
+{
+    QList<Camera> out = m_cams;
+    const auto place = [this](const Camera &c) { const auto at = m_order.indexOf(c.channel); return at < 0 ? m_order.size() : at; };
+    std::ranges::stable_sort(out, {}, place);
+    return out;
+}
+
+void EventsPage::move(int channel, int beside, bool after)
+{
+    QList<int> all = m_order; // with those that aren't there right now
+    for (const Camera &c : inOrder())
+        if (!all.contains(c.channel))
+            all << c.channel;
+    all.removeAll(channel);
+    all.insert(all.indexOf(beside) + after, channel);
+    setOrder(all);
+    emit ordered(m_order);
+}
+
 void EventsPage::setGroups(const QList<CameraGroup> &all)
 {
     m_groups = all;
@@ -676,9 +764,41 @@ void EventsPage::fill()
                                  : some.isEmpty() ? (hidden ? tr("None with these filters") : tr("No events")) : count(some.size()),
                                  int(rows.size())};
     }
+    const bool together = m_shape != EventList::Shape::Rows; // all days of a camera, whose cards have the date
+    m_list->setShape(m_byCamera->isChecked() ? m_shape : EventList::Shape::Rows);
+    m_step->setEnabled(m_list->shape() == EventList::Shape::Rows); // cards have one picture
+    if (m_byCamera->isChecked()) { // the same rows, and only cameras that have any
+        QList<EventList::Item> sorted;
+        QList<EventList::Head> named;
+        for (const Camera &c : inOrder()) {
+            auto from = items.cbegin();
+            qsizetype all = 0;
+            for (qsizetype i = 0; i < m_days.size(); ++i) {
+                const auto to = from + heads[i].rows;
+                qsizetype events = 0;
+                int rows = 0;
+                for (; from != to; ++from)
+                    if (from->channel == c.channel) {
+                        sorted << *from;
+                        events += qMax<qsizetype>(1, from->each.size());
+                        ++rows;
+                    }
+                if (rows && together && !named.isEmpty() && named.last().channel == c.channel) {
+                    named.last().rows += rows;
+                    all += events;
+                    named.last().about = count(all);
+                } else if (rows) {
+                    all = events;
+                    named << EventList::Head{c.name, m_days.size() == 1 || together ? count(events) : QStringLiteral("%1  ·  %2").arg(heads[i].text, count(events)), rows, c.channel};
+                }
+            }
+        }
+        items = sorted;
+        heads = named;
+    }
     m_kinds.last()->setVisible(special); // few cameras know them
     const bool all = loaded(), several = m_days.size() > 1;
-    if (!several || (all && items.isEmpty())) // then one text says it for all
+    if ((!several && !m_byCamera->isChecked()) || (all && items.isEmpty())) // then one text says it for all
         heads.clear();
     m_list->setItems(items, heads);
     findVisit();

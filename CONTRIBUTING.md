@@ -67,6 +67,7 @@ The last word is the part to test. Screenshots go to the folder, so use a new on
 | `live`, `pages`, `follow`, `fold`, `look` | Live view, layouts, narrow windows, light and dark | |
 | `recordings`, `split`, `events`, `cut` | Playback, several cameras, events, cutting | |
 | `days` | Events of several days | `DAYS=3` |
+| `arrange` | Events by camera, in columns and rows, and cameras dragged into another order | `DAYS=2` |
 | `visits` | Several sightings of the same kind in one row on the Events page | |
 | `alerts` | Desktop alerts and the tray | |
 | `groups` | Camera groups on the Events and Live pages | |

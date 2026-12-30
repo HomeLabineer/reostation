@@ -83,7 +83,8 @@ QPushButton[camera="true"]:disabled { color: @faint; }
 #segment QToolButton:checked { background: @segment; color: @text; border-color: @border; }
 #segment QToolButton:focus { border-color: @accent; }
 QToolButton[chip="true"] { background: transparent; border-color: @border; color: @muted; padding: 5px 9px; }
-QToolButton[chip="true"]:checked { background: @hover; color: @text; }
+QToolButton[chip="true"][popupMode="1"] { padding-right: 26px; }
+QToolButton[chip="true"]:checked { background: @chip; color: @text; border-color: @muted; }
 QToolButton[chip="true"]:focus { border-color: @accent; }
 
 QLineEdit, QPlainTextEdit, QAbstractSpinBox, QComboBox { background: @field; border: 1px solid @border; border-radius: 8px; padding: 6px 9px; selection-background-color: @accent; selection-color: @onAccent; }
@@ -140,7 +141,7 @@ QCalendarWidget QAbstractItemView { background: @surface; border: none; outline:
         {QStringLiteral("hover"), c.hover}, {QStringLiteral("border"), c.border}, {QStringLiteral("muted"), c.muted}, {QStringLiteral("accent"), c.accent},
         {QStringLiteral("onAccent"), c.onAccent}, {QStringLiteral("accentText"), c.accentText}, {QStringLiteral("accentHover"), c.accent.lighter(110)},
         {QStringLiteral("faint"), mix(c.muted, c.surface, 0.45)}, {QStringLiteral("segment"), c.dark ? c.border.lighter(125) : c.surface},
-        {QStringLiteral("field"), c.dark ? c.window : c.surface}, {QStringLiteral("toastLink"), c.dark ? kLight.accentText : kDark.accentText}};
+        {QStringLiteral("chip"), c.dark ? c.hover : c.surface}, {QStringLiteral("field"), c.dark ? c.window : c.surface}, {QStringLiteral("toastLink"), c.dark ? kLight.accentText : kDark.accentText}};
     static const QRegularExpression token(QStringLiteral("@([a-zA-Z]+)"));
     QString out;
     qsizetype at = 0;

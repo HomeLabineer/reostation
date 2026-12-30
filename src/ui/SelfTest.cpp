@@ -81,6 +81,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QTimer>
 #include <QToolButton>
 #include <QImage>
@@ -2547,6 +2548,51 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             // Cameras and filters are for all days
             ev->setDays({last, before});
             wait();
+            auto *sorted = ev->findChild<QToolButton *>(QStringLiteral("eventsByCamera"));
+            const auto inOrder = [&](const QList<int> &want) { // one camera after the other, each with its newest first
+                QList<int> cams;
+                for (int i = 0; i < list->items().size(); ++i) {
+                    const auto &x = list->items()[i];
+                    if (cams.isEmpty() || cams.last() != x.channel)
+                        cams << x.channel;
+                    else if (list->items()[i - 1].what.start < x.what.start)
+                        return false;
+                }
+                return cams == want;
+            };
+            QList<int> all;
+            for (const Camera &c : w->cameras())
+                if (std::ranges::any_of(list->items(), [&](const auto &i) { return i.channel == c.channel; }))
+                    all << c.channel;
+            const auto byTime = list->heads();
+            list->select(12, true);
+            waitFor([&] { return ev->video()->hasPicture(); }, 10000);
+            const QDateTime picked = list->items()[12].what.start;
+            QTest::mouseClick(sorted, Qt::LeftButton);
+            check("by camera", inOrder(all) && all.size() > 2 && list->items().size() == 18 && list->heads().size() == 2 * all.size());
+            check("what plays stays picked and in view", list->items().value(list->selected()).what.start == picked && ev->playerOpen() && list->viewport()->rect().contains(list->pictureRect(list->selected(), 0)));
+            check("each day of a camera has a heading", list->heads()[0].text == w->cameras()[all[0]].name && list->heads()[0].about.startsWith(byTime[0].text) && list->heads()[1].about.startsWith(byTime[1].text));
+            check("it is remembered", Settings::load().eventsByCamera || Settings::readOnly);
+            pictures();
+            shot(QStringLiteral("days-by-camera-playing"));
+            ev->escape();
+            ev->choose({all[0], all[2]});
+            check("only the chosen cameras", inOrder({all[0], all[2]}) && list->heads().size() == 4);
+            ev->setCamera(-1);
+            ev->setDay(last);
+            wait();
+            check("one day needs no dates", list->heads().size() == all.size() && list->heads()[0].about.endsWith(QStringLiteral("events")) && !list->heads()[0].about.contains(u'·'));
+            list->verticalScrollBar()->setValue(0);
+            pictures();
+            shot(QStringLiteral("days-by-camera"));
+            w->setTheme(QStringLiteral("light"));
+            rest(500);
+            shot(QStringLiteral("days-by-camera-light"));
+            w->setTheme(QStringLiteral("dark"));
+            QTest::mouseClick(sorted, Qt::LeftButton);
+            check("and by time again", list->heads().isEmpty() && list->items().size() == 9);
+            ev->setDays({last, before});
+            wait();
             ev->setCamera(3); // only an animal there
             check("one camera, on every day", list->items().size() == 2 && list->heads().size() == 2 && list->heads()[1].rows == 1);
             QToolButton *animals = nullptr, *people = nullptr;
@@ -2591,6 +2637,109 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("they stay while other pages are open", ev->days().size() == 3 && list->items().size() == 27);
             ev->setDays({QDate::currentDate().addDays(3)});
             check("there is no day after today", ev->days() == QList{QDate::currentDate()} && !tool(QStringLiteral("Next day"))->isEnabled());
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
+        if (part == u"arrange") { // DAYS=2: events by camera, in sections, columns and rows, and cameras dragged into another order
+            EventsPage *ev = w->events();
+            EventList *list = ev->list();
+            const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
+            const auto pictures = [&] { return waitFor([&] { return !list->wanted(); }, 40000); };
+            const QDate day = when.date();
+            const auto at = [&](const char *t, int kinds) { const QDateTime s(day, QTime::fromString(QString::fromLatin1(t), Qt::ISODate)); return Detection{s, s.addSecs(12), kinds}; };
+            const QList<Detection> dogs{at("14:26:20", Detection::Animal), at("14:27:10", Detection::Animal), at("14:28:00", Detection::Animal), at("14:29:00", Detection::Animal)};
+            ev->shared()->learn(3, day, day.startOfDay(), day.addDays(1).startOfDay().addSecs(120), dogs + QList{at("14:28:20", Detection::Person)});
+            w->showEvents();
+            ev->setDay(day);
+            check("events are found", waitFor([&] { return ev->loaded() && !list->items().isEmpty(); }, 30000));
+            auto *button = ev->findChild<QToolButton *>(QStringLiteral("eventsByCamera"));
+            const auto way = [&](int n) { button->menu()->actions()[n]->trigger(); rest(200); };
+            const auto names = [&] {
+                QStringList out;
+                for (const auto &h : list->heads())
+                    out << h.text;
+                return out;
+            };
+            const auto drag = [&](int head, QPoint by) {
+                const QPoint from = list->headRect(head).topLeft() + QPoint(30, 15);
+                QTest::mousePress(list->viewport(), Qt::LeftButton, {}, from);
+                for (int i = 1; i <= 4; ++i) {
+                    const QPoint to = from + by * i / 4;
+                    QMouseEvent e(QEvent::MouseMove, to, list->viewport()->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+                    QApplication::sendEvent(list->viewport(), &e);
+                }
+                return from + by;
+            };
+            const auto drop = [&](QPoint p) { QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, p); rest(100); };
+            const QStringList usual{w->cameras()[0].name, w->cameras()[1].name, w->cameras()[2].name, w->cameras()[3].name};
+            const auto visit = [&] { const auto all = list->items(); return int(std::ranges::find_if(all, [](const auto &i) { return !i.each.isEmpty(); }) - all.begin()); };
+            way(1);
+            check("columns: one beside the other, in the usual order", button->isChecked() && names() == usual && list->headRect(1).x() > list->headRect(0).right() && list->headRect(3).y() == 0);
+            check("all of them fit", list->headRect(3).right() <= list->viewport()->width() && !list->horizontalScrollBar()->maximum());
+            pictures();
+            shot(QStringLiteral("arrange-columns"));
+            const int v = visit(), rows = int(list->items().size());
+            check("a visit has its number", v < rows && list->pictureRect(v, 0).x() > list->headRect(3).x());
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->arrowRect(v).center());
+            check("which opens it below", list->items().size() == rows + 4 && list->pictureRect(v + 1, 0).y() > list->pictureRect(v, 0).bottom());
+            pictures();
+            shot(QStringLiteral("arrange-columns-open"));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->arrowRect(v).center());
+            QPoint p = drag(3, {-list->headRect(3).x() + 5, 0});
+            shot(QStringLiteral("arrange-columns-drag"));
+            drop(p);
+            const QStringList moved{usual[3], usual[0], usual[1], usual[2]};
+            check("a dragged camera goes there", names() == moved);
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->pictureRect(list->items().size() - 1, 0).center());
+            check("a click plays", waitFor([&] { return ev->video()->hasPicture(); }, 12000));
+            check("beside the player it stays in view", list->viewport()->rect().contains(list->pictureRect(list->selected(), 0)));
+            shot(QStringLiteral("arrange-columns-playing"));
+            const int was = list->selected();
+            list->setFocus();
+            QTest::keyClick(list, Qt::Key_Left);
+            check("an arrow key goes to the column beside it", list->selected() != was && list->items()[list->selected()].camera == moved[2]);
+            ev->escape();
+            way(2);
+            check("rows: one below the other, in the same order", names() == moved && list->headRect(1).y() > list->headRect(0).bottom() && list->pictureRect(1, 0).y() == list->pictureRect(0, 0).y() && list->pictureRect(1, 0).x() > list->pictureRect(0, 0).right());
+            pictures();
+            shot(QStringLiteral("arrange-rows"));
+            p = drag(0, {0, 60});
+            shot(QStringLiteral("arrange-rows-drag"));
+            QTest::keyClick(list, Qt::Key_Escape);
+            drop(p);
+            check("Esc leaves it where it was", names() == moved);
+            p = drag(0, {0, 60});
+            drop(p);
+            check("or it goes two further down", names() == QStringList({usual[0], usual[1], usual[3], usual[2]}));
+            ev->setDays({day, day.addDays(-1)});
+            waitFor([&] { return ev->loaded(); }, 20000);
+            check("several days share a row", list->heads().size() == 4);
+            pictures();
+            shot(QStringLiteral("arrange-rows-days"));
+            way(0);
+            check("sections keep the order, with a heading for each day", list->heads().size() == 8 && names().first() == usual[0] && names()[4] == usual[3]);
+            list->select(0, false);
+            QTest::keyClick(list, Qt::Key_Down, Qt::ControlModifier);
+            check("the keyboard moves a camera, too", names()[0] == usual[1] && names()[2] == usual[0]);
+            ev->choose({w->cameras()[0].channel, w->cameras()[3].channel});
+            check("only the chosen cameras", names() == QStringList({usual[0], usual[0], usual[3], usual[3]}));
+            p = drag(2, {0, -40});
+            drop(p);
+            check("dragged among those", names().first() == usual[3]);
+            ev->setCamera(-1);
+            check("the others keep their places", names()[0] == usual[1] && names()[2] == usual[3] && names()[4] == usual[0] && names()[6] == usual[2]);
+            button->menu()->actions().last()->trigger();
+            check("and back to the usual order", names()[0] == usual[0] && names()[6] == usual[3] && !button->menu()->actions().last()->isEnabled());
+            way(1);
+            w->setTheme(QStringLiteral("light"));
+            rest(500);
+            pictures();
+            shot(QStringLiteral("arrange-columns-light"));
+            button->click();
+            check("a click on the button turns it off", !button->isChecked() && list->heads().size() == 2);
+            button->click();
+            check("and on again as it was", list->shape() == EventList::Shape::Columns && list->heads().size() == 4);
             std::printf("%d failure(s)\n", failures);
             QApplication::exit(failures ? 1 : 0);
             return;

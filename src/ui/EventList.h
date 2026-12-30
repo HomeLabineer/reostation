@@ -36,17 +36,22 @@ public:
     struct Head { // above the first of its rows, and at the top while they scroll by
         QString text, about;
         int rows = 0;
+        int channel = -1; // of one camera, which can be dragged to another place
         bool operator==(const Head &) const = default;
     };
+    // Rows one below the other; or small cards with one picture each, for every heading a column of its own or a line of its own.
+    enum class Shape { Rows, Columns, Lines };
     explicit EventList(EventStore *store, QWidget *parent = nullptr);
     // As they are or as visits(), and heads count them like that. What is open, selected and in view stays so.
     void setItems(const QList<Item> &items, const QList<Head> &heads = {});
+    void setShape(Shape s) { m_shape = s; } // from the next setItems() on; cards need headings
+    Shape shape() const { return m_shape; }
     const QList<Head> &heads() const { return m_heads; }
     const QList<Item> &items() const { return m_items; } // the rows: with those inside the open visits
     void setEmptyText(const QString &t);
     QString emptyText() const { return m_empty; }
     void setTwo(bool on); // rows side by side, if there is room; each column for itself
-    bool two() const { return m_two && viewport()->width() >= kTwoFrom; }
+    bool two() const { return m_two && !cards() && viewport()->width() >= kTwoFrom; }
     void setStep(int seconds); // between the pictures of an open row
     void setOpen(int index, bool on);
     bool isOpen(int index) const { return m_open.contains(m_keys.value(index)); }
@@ -67,6 +72,7 @@ public:
 signals:
     void picked(int index, int offset); // play it from there; of a visit, from the start of the first sighting
     void viewChanged();
+    void moved(int channel, int beside, bool after); // a camera was dragged to the place before or after another one
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -75,8 +81,11 @@ protected:
     void mousePressEvent(QMouseEvent *) override;
     void mouseDoubleClickEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     bool viewportEvent(QEvent *) override;
+    bool event(QEvent *) override;
 
 private:
     static constexpr int kHead = 34, kTwoFrom = 1000;
@@ -87,6 +96,18 @@ private:
         bool operator==(const Spot &) const = default;
     };
     void build();
+    bool cards() const { return m_shape != Shape::Rows && !m_heads.isEmpty(); }
+    int cardWidth() const;
+    int cardHeight(int width) const;
+    void paintCard(QPainter &p, int index) const;
+    int headOf(int index) const;
+    int beside(int index, int heads) const; // the nearest one that many headings further
+    QList<int> cameras() const; // of the headings, each once
+    int headAt(const QPoint &p) const; // one that can be dragged
+    int dropAt() const; // the place among cameras() it has been dragged to
+    void drop(int channel, int place);
+    void paintDrag(QPainter &p) const;
+    bool expanded(int index) const { return isOpen(index) && !isVisit(index) && !cards(); } // with a picture for every few seconds
     bool isVisit(int index) const { return !m_items[index].each.isEmpty(); }
     int inset(int index) const { return index >= 0 && m_items[index].inside ? 22 : 0; }
     QList<Item> shots(const Item &visit) const; // the sightings whose pictures stand for all: first, middle and last
@@ -96,7 +117,7 @@ private:
     QList<int> shown(int index) const; // the offsets of an open row's pictures, as far as known
     void measure();
     int rowAt(int y) const; // the first one that ends below y in the contents
-    QList<int> between(int from, int to) const; // all that can be seen there, from the top down
+    QList<int> between(int from, int to, int ahead = 0) const; // all that can be seen there, from the top down
     int across() const; // how wide a column is
     int left(int index) const; // where it begins, without its inset
     QRect rowRect(int index) const;
@@ -114,6 +135,11 @@ private:
     QList<Head> m_givenHeads;
     QStringList m_keys;
     QList<bool> m_right; // in the second column
+    QList<int> m_lefts, m_wide; // of cards
+    bool m_dated = false; // they are of several days
+    Shape m_shape = Shape::Rows;
+    int m_pressed = -1, m_drag = -1; // the camera whose heading is held, and once it moves
+    QPoint m_from, m_to;
     QList<int> m_tops, m_high; // of the rows, in the contents
     QList<Head> m_heads;
     QList<int> m_headTops;

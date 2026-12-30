@@ -207,6 +207,15 @@ MainWindow::MainWindow()
         m_settings.eventCameras = some;
         m_settings.save();
     });
+    connect(m_events, &EventsPage::arranged, this, [this](bool on, EventList::Shape shape) {
+        m_settings.eventsByCamera = on;
+        m_settings.eventsShape = int(shape);
+        m_settings.save();
+    });
+    connect(m_events, &EventsPage::ordered, this, [this](const QList<int> &cameras) {
+        m_settings.eventsOrder = cameras;
+        m_settings.save();
+    });
     connect(m_events, &EventsPage::groupWanted, this, &MainWindow::saveGroup);
     connect(m_events, &EventsPage::groupsWanted, this, &MainWindow::editGroups);
     connect(m_playback, &PlaybackView::groupWanted, this, &MainWindow::saveGroup);
@@ -656,6 +665,8 @@ MainWindow::MainWindow()
     m_events->setBoxes(m_settings.boxes);
     setGroups(m_settings.groups);
     m_events->choose(m_settings.eventCameras);
+    m_events->setOrder(m_settings.eventsOrder);
+    m_events->setByCamera(m_settings.eventsByCamera, EventList::Shape(m_settings.eventsShape));
     updateList();
 }
 
