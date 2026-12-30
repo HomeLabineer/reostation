@@ -156,7 +156,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
 </div></section>
 
 <section class="band tip" id="tip"><div class="in">
- <div><h2>Keep ReoStation going</h2><p>ReoStation is free, and it stays free. If it's useful to you, a tip helps pay for cameras to test with and for signing the Windows app, so that Windows stops warning about it.</p></div>
+ <div><h2>Keep ReoStation going</h2><p>ReoStation is free, and it stays free. If it's useful to you, a tip supports its continued development.</p></div>
  <div class="ways"><a class="way" href="https://ko-fi.com/homelabineer"><b>Leave a tip on Ko-fi</b><span>Any amount helps</span></a></div>
 </div></section>
 
