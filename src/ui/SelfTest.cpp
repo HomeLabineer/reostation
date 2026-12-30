@@ -4315,6 +4315,12 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     QDesktopServices::unsetUrlHandler(QStringLiteral("mailto"));
                     const QUrl mail = catcher.got;
                     check("it can go by email, and only the report itself is copied", mail.path() == QLatin1StringView(diagnostics::kEmail) && !mail.toString().contains(QStringLiteral(REOSTATION_VERSION)) && QGuiApplication::clipboard()->text() == t);
+                    waitFor([] { return false; }, 200);
+                    QLabel *told = nullptr;
+                    for (auto *l : d->findChildren<QLabel *>())
+                        if (l->text().contains(QLatin1StringView(diagnostics::kEmail)))
+                            told = l;
+                    check("and the address can be read, for those without a mail program", told && told->width() >= told->sizeHint().width());
                     d->grab().save(dir + QStringLiteral("/report.png"));
                     QStringList leaks;
                     for (const QString &x : {QStringLiteral("127.0.0.1"), QStringLiteral("Cabin"), QStringLiteral("Boathouse"), QStringLiteral("Front Yard"), QStringLiteral("Backyard"), QStringLiteral("Driveway"),
