@@ -12,6 +12,26 @@ Package: reostation
 Priority: optional
 Recommends: qt6-wayland, qt6-image-formats-plugins, gnome-keyring | org.freedesktop.secrets | kwalletmanager, va-driver-all
 Section: video
+Version: 0.47.0+debian13
+Installed-Size: 6077
+Filename: pool/trixie/reostation_0.47.0+debian13_amd64.deb
+Size: 3308714
+SHA256: 7716e045c4ef5cb502082c1ffe220b89417e8a8b7bb310a100a244b49038a13f
+
+Architecture: amd64
+Depends: libavcodec61 (>= 7:7.1.6), libavformat61 (>= 7:7.1.6), libavutil59 (>= 7:7.1.6), libc6 (>= 2.34), libgcc-s1 (>= 3.0), libglib2.0-0t64 (>= 2.12.0), libmpv2 (>= 0.29), libpulse0 (>= 0.99.1), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.8.2), libqt6gui6 (>= 6.8.2), libqt6network6 (>= 6.7.2), libqt6openglwidgets6 (>= 6.1.2), libqt6test6 (>= 6.1.2), libqt6widgets6 (>= 6.4.0), libsecret-1-0 (>= 0.7), libssl3t64 (>= 3.0.0), libstdc++6 (>= 14), libswresample5 (>= 7:7.1.6), libswscale8 (>= 7:7.1.6)
+Description: native app for Reolink cameras and recorders
+ Shows Reolink cameras live and plays what the recorder has saved. It finds
+ events by picture, saves clips, cuts several cameras into one video, answers
+ the doorbell, sends alerts, and changes the settings of cameras and recorders.
+ .
+ ReoStation is not affiliated with Reolink.
+Homepage: https://github.com/HomeLabineer/reostation
+Maintainer: HomeLabineer <homelabineer@users.noreply.github.com>
+Package: reostation
+Priority: optional
+Recommends: qt6-wayland, qt6-image-formats-plugins, gnome-keyring | org.freedesktop.secrets | kwalletmanager, va-driver-all
+Section: video
 Version: 0.46.0+debian13
 Installed-Size: 6037
 Filename: pool/trixie/reostation_0.46.0+debian13_amd64.deb
@@ -37,24 +57,4 @@ Installed-Size: 5708
 Filename: pool/trixie/reostation_0.45.0+debian13_amd64.deb
 Size: 3146264
 SHA256: 710de27fa6a2a66153fe802538f6c497232173865d7fef3fa977aab675c6d157
-
-Architecture: amd64
-Depends: libavcodec61 (>= 7:7.1.6), libavformat61 (>= 7:7.1.6), libavutil59 (>= 7:7.1.6), libc6 (>= 2.34), libgcc-s1 (>= 3.0), libglib2.0-0t64 (>= 2.12.0), libmpv2 (>= 0.29), libpulse0 (>= 0.99.1), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.8.2), libqt6gui6 (>= 6.8.2), libqt6network6 (>= 6.7.2), libqt6openglwidgets6 (>= 6.1.2), libqt6test6 (>= 6.1.2), libqt6widgets6 (>= 6.4.0), libsecret-1-0 (>= 0.7), libssl3t64 (>= 3.0.0), libstdc++6 (>= 14), libswresample5 (>= 7:7.1.6), libswscale8 (>= 7:7.1.6)
-Description: native app for Reolink cameras and recorders
- Shows Reolink cameras live and plays what the recorder has saved. It finds
- events by picture, saves clips, cuts several cameras into one video, answers
- the doorbell, sends alerts, and changes the settings of cameras and recorders.
- .
- ReoStation is not affiliated with Reolink.
-Homepage: https://github.com/HomeLabineer/reostation
-Maintainer: HomeLabineer <homelabineer@users.noreply.github.com>
-Package: reostation
-Priority: optional
-Recommends: qt6-wayland, qt6-image-formats-plugins, gnome-keyring | org.freedesktop.secrets | kwalletmanager, va-driver-all
-Section: video
-Version: 0.44.1+debian13
-Installed-Size: 5660
-Filename: pool/trixie/reostation_0.44.1+debian13_amd64.deb
-Size: 3125350
-SHA256: b01504a0194bc2be08354a9550e6b8ece564b866dfe22d1c325a0c6166edf897
 
