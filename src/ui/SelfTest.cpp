@@ -3886,6 +3886,8 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("by the recorder's clock", times[0]->dateTime().secsTo(times[1]->dateTime()) == 120 && qAbs(times[1]->dateTime().secsTo(QDateTime(when.date(), QTime(14, 35)))) < 60);
             check("named after the camera", d->titleEdit()->text() == QStringLiteral("Backyard"));
             d->grab().save(dir + QStringLiteral("/last-window.png"));
+            // The pretend recorder's clock starts at the same time in every run, so an earlier one may have saved the very same.
+            d->titleEdit()->setText(QStringLiteral("Backyard %1").arg(QDateTime::currentMSecsSinceEpoch()));
             QString saved;
             QObject::connect(d, &SaveDialog::saved, w, [&](const QString &s, const QString &) { saved = s; });
             QElapsedTimer t;
