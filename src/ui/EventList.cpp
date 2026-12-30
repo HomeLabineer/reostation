@@ -234,13 +234,14 @@ QSize EventList::mainSize() const
 }
 
 int EventList::across() const { return two() ? (viewport()->width() - kGap) / 2 : viewport()->width(); }
-int EventList::left(int i) const { return m_right[i] ? across() + kGap : 0; }
+// Between two columns, what is open has the width of one and stands in the middle.
+int EventList::left(int i) const { return m_right[i] ? across() + kGap : m_half[i] ? 0 : (viewport()->width() - across()) / 2; }
 
-int EventList::columns(int i) const { return qMax(1, (viewport()->width() - inset(i) - 2 * kPad + kGap) / (132 + kGap)); }
+int EventList::columns(int i) const { return qMax(1, (across() - inset(i) - 2 * kPad + kGap) / (132 + kGap)); }
 
 QSize EventList::secondSize(int i) const
 {
-    const int c = columns(i), w = (viewport()->width() - inset(i) - 2 * kPad - (c - 1) * kGap) / c;
+    const int c = columns(i), w = (across() - inset(i) - 2 * kPad - (c - 1) * kGap) / c;
     return {w, w * 9 / 16};
 }
 
@@ -319,7 +320,7 @@ int EventList::lastAt(int y) const
     return qBound(0, int(it - m_tops.begin()) - 1, qMax(0, int(m_items.size()) - 1));
 }
 
-QRect EventList::rowRect(int i) const { return {left(i) + inset(i), m_tops[i] - verticalScrollBar()->value(), (m_half[i] ? across() : viewport()->width()) - inset(i), m_high[i]}; }
+QRect EventList::rowRect(int i) const { return {left(i) + inset(i), m_tops[i] - verticalScrollBar()->value(), across() - inset(i), m_high[i]}; }
 
 QRect EventList::headRect(int i) const
 {
@@ -345,7 +346,7 @@ QRect EventList::secondRect(int i, int which) const
 {
     const QSize s = secondSize(i);
     const int c = columns(i);
-    return {QPoint(inset(i) + kPad + which % c * (s.width() + kGap), rowRect(i).y() + kPad + mainSize().height() + kGap + which / c * (s.height() + kGap)), s};
+    return {QPoint(left(i) + inset(i) + kPad + which % c * (s.width() + kGap), rowRect(i).y() + kPad + mainSize().height() + kGap + which / c * (s.height() + kGap)), s};
 }
 
 EventList::Spot EventList::spotAt(const QPoint &p) const
@@ -455,7 +456,7 @@ void EventList::paintRow(QPainter &p, int i) const
     const bool open = isOpen(i), chosen = m_keys[i] == m_selected;
     const QRect r = rowRect(i);
     if (item.inside) // a line along all of them, up to the row they belong to
-        p.fillRect(QRect(9, r.y() - kGap, 3, r.height() + kGap), Timeline::colour(Timeline::mainKind(item.what.kinds)));
+        p.fillRect(QRect(left(i) + 9, r.y() - kGap, 3, r.height() + kGap), Timeline::colour(Timeline::mainKind(item.what.kinds)));
     p.setPen(chosen ? QPen(c.accent, 1.5) : QPen(c.border, 1));
     p.setBrush(c.surface);
     p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 10, 10);

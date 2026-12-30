@@ -45,7 +45,7 @@ public:
     const QList<Item> &items() const { return m_items; } // the rows: with those inside the open visits
     void setEmptyText(const QString &t);
     QString emptyText() const { return m_empty; }
-    void setTwo(bool on); // rows side by side, if there is room; those that are open keep the whole width
+    void setTwo(bool on); // rows side by side, if there is room; those that are open stand in the middle
     bool two() const { return m_two && viewport()->width() >= kTwoFrom; }
     void setStep(int seconds); // between the pictures of an open row
     void setOpen(int index, bool on);

@@ -2355,6 +2355,10 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             click(list->arrowRect(v + 1));
             click(list->pictureRect(v + 2, 0));
             check("and can be played", waitFor([&] { return ev->video()->hasPicture() && ev->now() >= dogs[2].start.addSecs(-5) && ev->now() <= dogs[2].end.addSecs(6) && list->selected() == v + 2; }, 12000));
+            check("without the player all of it stands in the middle", ev->escape() && list->two() && list->arrowRect(v).x() > 100 && list->pictureRect(v, 0).x() == list->pictureRect(v + 1, 0).x()
+                  && list->pictureRect(v + 1, 0).x() == list->pictureRect(v + 4, 0).x() && qAbs(list->arrowRect(v).x() + list->pictureRect(v, 2).right() - list->viewport()->width()) < 24);
+            rest(300);
+            shot(QStringLiteral("visits-middle"));
             click(list->arrowRect(v));
             check("closed, the row stands for all", list->items().size() == rows && list->selected() == v);
             // As it is set.
@@ -3771,7 +3775,15 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             waitFor([&] { return ev->store().entry(EventStore::key(list->items()[3].channel, list->items()[3].what)).ready(); }, 30000);
             list->setOpen(1, true);
             rest(200);
-            check("an open one has the whole width", list->arrowRect(1).y() > list->arrowRect(0).y() && list->arrowRect(1).x() == list->arrowRect(0).x() && list->arrowRect(2).y() > list->secondRect(1, 0).bottom());
+            {
+                const int wide = list->viewport()->width(), one = list->arrowRect(3).x() - list->arrowRect(2).x();
+                const auto middle = [&](int l, int r) { return qAbs(l + r - wide) < 24 && r - l < one; };
+                int far = 0;
+                for (int k = 0; list->secondRect(1, k).y() == list->secondRect(1, 0).y(); ++k)
+                    far = list->secondRect(1, k).right();
+                check("an open one stands in the middle, as wide as the others", list->arrowRect(1).y() > list->arrowRect(0).y() && list->arrowRect(2).y() > list->secondRect(1, 0).bottom()
+                      && list->arrowRect(1).x() > 100 && list->pictureRect(1, 2).right() < list->arrowRect(1).x() + one && middle(list->secondRect(1, 0).x(), far));
+            }
             shot(QStringLiteral("columns-events"));
             list->setOpen(1, false);
             QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->pictureRect(3, 1).center());

@@ -2,6 +2,12 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## Unreleased
+
+### Changed
+
+- Events in two columns: one that is open keeps its width and stands in the middle
+
 ## 0.46.0 (2026-12-29)
 
 ### Added
