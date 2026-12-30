@@ -535,6 +535,7 @@ void EventsPage::nameDay()
     m_calendar->untilToday();
     const DayChoice all(m_days);
     m_dayButton->setText(all.name(m_today));
+    m_dayButton->setMinimumWidth(qMax(110, m_dayButton->sizeHint().width())); // or else it can stay too narrow for a longer name
     m_dayButton->setToolTip(m_days.size() == 1 ? tr("Pick a day") : all.list().replace(QStringLiteral(", "), QStringLiteral("\n")));
     m_dayButton->setAccessibleDescription(m_days.size() == 1 ? QString() : all.list());
     m_later->setEnabled(m_days.first() < m_today);
