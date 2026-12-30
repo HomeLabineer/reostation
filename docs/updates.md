@@ -43,11 +43,13 @@ packaging/updates/apt.sh PACKAGES SITE KEY
 packaging/updates/flatpak.sh FLATPAKS SITE KEY
 ```
 
-4. Write the web page for the new version. Its text is in `packaging/site`, its pictures come from `docs/images`:
+4. Write the web page for the new version into an empty folder and publish that at https://reostation.com. Its text is in `packaging/site`, its pictures come from `docs/images`:
 
 ```bash
-packaging/site/page.sh SITE
+packaging/site/page.sh FOLDER
 ```
+
+The update site's own `index.html` is `packaging/site/moved.html`. It sends people there and needs no change.
 
 5. Commit the site as the branch's only commit and push it. Old packages would otherwise stay in the history forever.
 6. On a fresh system, see that `apt update` offers the new version.

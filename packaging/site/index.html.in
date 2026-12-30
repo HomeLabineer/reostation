@@ -8,18 +8,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ReoStation: Reolink cameras on Linux and Windows</title>
 <meta name="description" content="A free, open source desktop app for Reolink cameras and recorders on Linux and Windows. Live view, recordings, events with pictures, alerts and camera settings.">
-<link rel="canonical" href="https://homelabineer.github.io/reostation/">
+<link rel="canonical" href="https://reostation.com/">
 <link rel="icon" href="reostation.svg">
 <meta property="og:type" content="website">
 <meta property="og:title" content="ReoStation: Reolink cameras on Linux and Windows">
 <meta property="og:description" content="A free, open source desktop app for Reolink cameras and recorders. Not affiliated with Reolink.">
-<meta property="og:url" content="https://homelabineer.github.io/reostation/">
-<meta property="og:image" content="https://homelabineer.github.io/reostation/images/social.png">
+<meta property="og:url" content="https://reostation.com/">
+<meta property="og:image" content="https://reostation.com/images/social.png">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"ReoStation","softwareVersion":"@VERSION@",
 "operatingSystem":"Linux, Windows 11","applicationCategory":"MultimediaApplication","license":"https://www.gnu.org/licenses/gpl-3.0.html",
-"url":"https://homelabineer.github.io/reostation/","downloadUrl":"https://github.com/HomeLabineer/reostation/releases/latest",
+"url":"https://reostation.com/","downloadUrl":"https://github.com/HomeLabineer/reostation/releases/latest",
 "description":"A native desktop app for Reolink cameras and recorders.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
 <style>
@@ -151,7 +151,6 @@ footer .links{display:flex;flex-wrap:wrap;gap:4px 26px;margin-bottom:22px} foote
 </main>
 <footer class="band"><div class="in">
  <div class="links"><a href="https://github.com/HomeLabineer/reostation">Source code</a><a href="https://github.com/HomeLabineer/reostation/blob/main/docs/help/README.md">Help</a><a href="https://github.com/HomeLabineer/reostation/blob/main/CHANGELOG.md">What's new</a><a href="https://github.com/HomeLabineer/reostation/issues">Report a problem</a><a href="https://ko-fi.com/homelabineer">Ko-fi</a></div>
- <p>Came here from your list of update sources? Linux systems get new versions of ReoStation from this address. There's nothing you need to do.</p>
  <p>© 2026 HomeLabineer and contributors. AI wrote nearly all of the code and text, directed by HomeLabineer and tested on real cameras. Not affiliated with Reolink.</p>
 </div></footer>
 <script>
