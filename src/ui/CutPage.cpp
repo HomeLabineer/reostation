@@ -176,6 +176,20 @@ CutPage::CutPage(QWidget *parent) : QWidget(parent), m_cancel(std::make_shared<s
     m_storeLater->setSingleShot(true);
     m_storeLater->setInterval(400);
     connect(m_storeLater, &QTimer::timeout, this, &CutPage::store);
+    m_rest = new QTimer(this); // several players in Clear take hundreds of megabytes
+    m_rest->setSingleShot(true);
+    connect(m_rest, &QTimer::timeout, this, [this] {
+        if (isVisible() || !m_ready)
+            return;
+        m_storeLater->stop();
+        if (!store()) { // then it is only here
+            m_rest->start(restMs);
+            return;
+        }
+        Aside a{m_dir, m_edit.toJson(), m_edit, m_playhead, m_restored};
+        putAway();
+        m_aside = std::move(a);
+    });
     updateText();
 }
 
@@ -231,6 +245,8 @@ QString CutPage::open(const QList<Camera> &cams, const QDateTime &from, const QD
     if (QStorageInfo(base).bytesAvailable() < (secs + 20) * cams.size() * 1'500'000 + 1'000'000'000)
         return tr("There isn't enough free disk space to copy the video. Free up space or select a shorter range.");
     close();
+    m_rest->stop();
+    m_aside.reset();
     // The folder holds nothing but the last cut. That one stays until this one has its footage.
     const auto old = QDir(base).entryList({QStringLiteral("cut-*")}, QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QString &d : old)
@@ -401,6 +417,8 @@ void CutPage::allFetched()
                 QDir(folder() + u'/' + d).removeRecursively();
     applied();
     seek(m_playhead);
+    if (!isVisible()) // nobody waited for it
+        m_rest->start(restMs);
 }
 
 void CutPage::makeStrip(Pane *p)
@@ -437,10 +455,10 @@ bool CutPage::stripsReady() const
     return std::all_of(m_panes.begin(), m_panes.end(), [](const Pane *p) { return p->striped || !p->problem.isEmpty(); });
 }
 
-void CutPage::store()
+bool CutPage::store()
 {
     if (!m_ready)
-        return;
+        return true;
     QJsonArray all;
     for (const Pane *p : m_panes) {
         const Footage &f = p->footage;
@@ -453,8 +471,11 @@ void CutPage::store()
                                {"height", f.size.height()}, {"fps", f.fps}, {"sound", f.sound}, {"clock", clock}});
     }
     QSaveFile out(m_dir + QStringLiteral("/cut.json"));
-    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(QJsonObject{{"footage", all}, {"edit", m_edit.toJson()}}).toJson()) < 0 || !out.commit())
+    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(QJsonObject{{"footage", all}, {"edit", m_edit.toJson()}}).toJson()) < 0 || !out.commit()) {
         emit message(tr("Couldn't save your cut. %1").arg(out.errorString()));
+        return false;
+    }
+    return true;
 }
 
 bool CutPage::hasSaved()
@@ -557,6 +578,11 @@ bool CutPage::restore()
             m_panes.last()->done = true;
         }
         m_ready = m_restored = true;
+        if (const auto a = std::exchange(m_aside, {}); a && a->dir == dir && a->edited == o["edit"].toObject()) { // as if it had never been away
+            m_edit = a->edit;
+            m_playhead = a->playhead;
+            m_restored = a->restored;
+        }
         for (Pane *p : std::as_const(m_panes))
             load(p);
         applied();
@@ -932,6 +958,14 @@ void CutPage::leave()
         close();
         emit openChanged();
     }
+    if (m_ready && !m_rest->isActive()) // it is called again with every other page
+        m_rest->start(restMs);
+}
+
+void CutPage::showEvent(QShowEvent *e)
+{
+    m_rest->stop();
+    QWidget::showEvent(e);
 }
 
 bool CutPage::eventFilter(QObject *o, QEvent *e)

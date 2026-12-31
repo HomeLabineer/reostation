@@ -13,6 +13,7 @@ public:
     using Role = eventpictures::Shot::Role;
     static constexpr int Width = 480; // of a picture, in pixels
     static constexpr qint64 Most = 500'000'000; // bytes on disk, all pictures together
+    static inline qint64 often = 25'000'000; // after so many new ones that is made sure of
     struct Entry {
         QHash<int, int> main;  // Begin, Best and End: when, in tenths of a second
         QList<int> seconds;    // in order
@@ -35,18 +36,20 @@ public:
     void learn(int channel, const QDate &day, const QDateTime &from, const QDateTime &until, const QList<Detection> &found);
     void keep(const QList<QDate> &days) { m_keep = days; } // these aren't forgotten, however old
     static QString key(int channel, const Detection &d);
-    void loadDay(const QDate &day); // what is on disk already
+    void loadDay(const QDate &day); // what is on disk, and nothing else
     const Entry &entry(const QString &key) const;
     void add(const QString &key, Role role, int offset, const QImage &image);
     void finish(const QString &key);
     void fail(const QString &key);
     void forgetFailures();
     QPixmap picture(const QString &key, Role role, int offset) const;
+    void rest(); // nobody is looking: what is on disk needn't be in memory
 
     // These may be called from any thread.
     static QImage image(const movie::Picture &p);
     static void save(const QString &folder, const QString &key, Role role, int offset, const QImage &image);
     static void saveFinished(const QString &folder, const QString &key);
+    static void wrote(const QString &folder, qint64 bytes); // now and then this makes room again
     static void prune(const QString &folder, qint64 most); // with the folders in it; the oldest go first
     QString folder() const { return m_folder; }
 

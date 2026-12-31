@@ -2,6 +2,24 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.48.1 (2026-12-31)
+
+### Changed
+
+- When ReoStation has been minimized or out of sight for a minute, live video pauses, and starts again once you can see it. A camera with its sound on keeps playing, so you can go on listening
+- A recording keeps up to 40 MB of video in memory for each camera, instead of 150 MB
+- The video editor frees its memory 10 minutes after you leave it. Your cut and its undo steps are kept
+- If ReoStation starts when you sign in, it also starts again by itself after a crash. This works from your next sign-in, on Ubuntu, Debian and other systems with systemd, but not with the Flatpak
+- Saving a cut takes a little less memory
+- The log says once an hour how much memory ReoStation uses
+
+### Fixed
+
+- On Ubuntu and Debian, live video slowly used up the computer's memory, until the system closed ReoStation after a day or two
+- The sound of a camera broke up while the window was minimized
+- Saved event pictures could take up more than the 500 MB they're meant to
+- A long day with many alerts slowed down the list beside live video
+
 ## 0.48.0 (2026-12-30)
 
 ### Added

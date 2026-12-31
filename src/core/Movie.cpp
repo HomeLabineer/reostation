@@ -8,6 +8,7 @@
 #include <cstring>
 #include <map>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 extern "C" {
@@ -86,7 +87,7 @@ struct Reader {
         codec.reset(need(avcodec_alloc_context3(c)));
         need(avcodec_parameters_to_context(codec.get(), in->streams[stream]->codecpar), "Could not read the footage");
         codec->pkt_timebase = in->streams[stream]->time_base;
-        codec->thread_count = keysOnly ? 1 : 0;
+        codec->thread_count = keysOnly ? 1 : std::clamp(int(std::thread::hardware_concurrency()), 1, 4); // each one keeps whole pictures, for each camera
         if (keysOnly)
             codec->skip_frame = AVDISCARD_NONKEY;
         need(avcodec_open2(codec.get(), c, nullptr), "Could not decode the footage");

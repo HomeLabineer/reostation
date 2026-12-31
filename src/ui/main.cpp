@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "Autostart.h"
 #include "CutPage.h"
 #include "Diagnostics.h"
 #include "EventsPage.h"
+#include "Health.h"
 #include "LiveLine.h"
 #include "LiveView.h"
 #include "MainWindow.h"
@@ -111,6 +113,11 @@ int main(int argc, char **argv)
         case Settings::Opens::Window: w.show(); break;
         }
         w.start();
+        health::watch(&w);
+#ifndef Q_OS_WIN
+        if (!args.isSet(self))
+            autostart::update();
+#endif
         if (!args.isSet(self))
             one.claim(OnlyOne::name(), [&w](const QByteArray &how) { w.startedAgain(how); });
 #ifndef Q_OS_WIN // there Qt hears it from Windows

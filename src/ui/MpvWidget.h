@@ -33,6 +33,7 @@ public:
     void setMuted(bool on);
     double volume() const; // percent
     bool audible() const; // a sound track is playing and not muted
+    static void *glFunction(const char *name); // what the player draws with
     static inline bool silent = false; // for tests: play sound without a speaker
     bool saveSnapshot(const QString &path);
     double position() const { return m_position; }
@@ -93,6 +94,7 @@ private:
     friend struct MpvCallbacks;
     friend class Pinches;
     void handleEvents();
+    void nextPicture();
     void applyVolume();
     QSizeF shownSize() const;
     void applyZoom();

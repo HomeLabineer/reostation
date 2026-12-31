@@ -1428,6 +1428,7 @@ void MainWindow::rest()
     m_toast->hide();
     m_cut->leave();
     m_events->leave();
+    m_events->shared()->rest();
     m_playback->leave();
     m_live->setActive(false);
     for (RecorderCard *c : std::as_const(m_cards))
@@ -1460,6 +1461,8 @@ void MainWindow::wake()
         showRecorder(m_recorder->number());
     else if (m_pages->currentWidget() == m_live || m_pages->currentWidget() == m_setup)
         showLive();
+    else if (m_pages->currentWidget() == m_cut && !m_cut->isOpen()) // put away meanwhile
+        showCut();
 }
 
 void MainWindow::startHidden()

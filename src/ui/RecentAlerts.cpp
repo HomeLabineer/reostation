@@ -59,14 +59,17 @@ QList<EventList::Item> latest(const EventStore &store, const QList<Camera> &cams
             const auto *f = store.found(c.channel, day);
             if (!f)
                 continue;
+            QHash<qint64, qsizetype> known; // by when it began: where it is
             for (const Detection &d : f->all) {
                 if (d.start.date() != day || d.start > now.addSecs(kAhead) || !shown(d.kinds, buttons))
                     continue;
-                const auto same = std::find_if(some.begin(), some.end(), [&](const auto &x) { return x.channel == c.channel && x.what.start == d.start; });
-                if (same == some.end())
+                const auto same = known.constFind(d.start.toMSecsSinceEpoch());
+                if (same == known.constEnd()) {
+                    known.insert(d.start.toMSecsSinceEpoch(), some.size());
                     some << EventList::Item{d, c.channel, c.name};
-                else if (d.end > same->what.end)
-                    same->what = d;
+                } else if (d.end > some[*same].what.end) {
+                    some[*same].what = d;
+                }
             }
         }
         std::stable_sort(some.begin(), some.end(), [](const auto &a, const auto &b) { return a.what.start > b.what.start; });

@@ -13,6 +13,10 @@ QString path();
 bool on();
 bool set(bool on); // false if it could not be written
 bool sandboxed();
+#ifndef Q_OS_WIN
+QString restartPath(); // tells systemd, which starts these programs on most desktops, to start it again after a crash
+void update(); // writes that if it isn't there yet
+#endif
 }
 
 // Asks the desktop, once. Tells whether it was done, then deletes itself.

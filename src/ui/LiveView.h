@@ -6,6 +6,7 @@
 #include "Groups.h"
 #include "Layouts.h"
 #include "NvrHttp.h"
+#include <QElapsedTimer>
 #include <QWidget>
 #include <functional>
 #include <memory>
@@ -47,6 +48,8 @@ public:
     double shapeOf(int channel) const { return m_state.shapes.value(channel, 16.0 / 9); }
     void setReturn(int minutes); // back to all cameras when nobody touches anything for so long; 0 for never
     static inline int minuteMs = 60000, batteryMs = 180000; // for tests
+    static inline int unseenMs = 60000; // so long after its window went out of sight, video nobody listens to pauses
+    bool unseen() const { return m_unseen; }
     bool asleep(int channel) const; // a battery camera nobody has asked for
     Timeline *timeline() const { return m_strip; }
     TimelinePreview *preview() const { return m_preview; }
@@ -149,6 +152,7 @@ private:
     void sync();   // starts and stops streams to match what should be on screen
     void arrange();
     void play(Tile &t);
+    void lookIfSeen();
     void lookAfter(); // Fluent: messages while a device is away, and the way back from RTSP
     bool busy(const Tile &t) const; // someone listens to it or talks to it
     void fillLayouts();
@@ -210,7 +214,8 @@ private:
     Pager *m_pager, *m_pagerOver, *m_editPager;
     QToolButton *m_addPage, *m_removePage, *m_fit;
     QString m_editName;
-    bool m_active = false, m_filling = false, m_boxes = false;
+    bool m_active = false, m_filling = false, m_boxes = false, m_unseen = false;
+    QElapsedTimer m_hidden; // since its window can't be seen
 
     QWidget *m_canvas, *m_bar, *m_editPanel;
     LayoutEditor *m_editor;

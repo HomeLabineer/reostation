@@ -140,7 +140,8 @@ static bool waitFor(const std::function<bool()> &done, int ms)
     while (!done() && t.elapsed() < ms && !qApp->property("ending").toBool()) {
         QEventLoop l;
         QTimer::singleShot(50, &l, &QEventLoop::quit);
-        l.exec();
+        if (l.exec() < 0) // it has quit already, and no loop waits any more
+            QThread::msleep(50);
     }
     return done();
 }
@@ -2972,6 +2973,63 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             }
             check("without the group all are back", button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000) && !entry(cameras, change));
         }
+        if (part == u"unseen") { // out of sight nothing is loaded, but for what someone listens to
+            const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
+            const int usually = std::exchange(LiveView::unseenMs, 1500);
+            const auto back = qScopeGuard([usually] { LiveView::unseenMs = usually; });
+            const auto show = [&] {
+                w->hide();
+                w->show();
+                return waitFor([&] { return w->windowHandle()->isExposed(); }, 3000);
+            };
+            check("all play", waitFor([&] { return live->playing() == 4; }, 15000));
+            w->showMinimized();
+            rest(800);
+            check("a short look at something else changes nothing", live->playing() == 4 && !live->unseen());
+            check("minimized for longer they pause", waitFor([&] { return live->unseen() && live->playing() == 0; }, 4000));
+            rest(1500);
+            check("and stay so", live->playing() == 0 && live->view(first)->message() == LiveView::tr("Paused while out of sight"));
+            w->setWindowState(Qt::WindowNoState);
+            check("and come back by themselves", show() && waitFor([&] { return !live->unseen() && live->playing() == 4; }, 15000) && live->view(first)->message().isEmpty());
+            live->answer(second); // with its sound
+            live->maximise(-1);
+            check("one with its sound on", waitFor([&] { return live->playing() == 4 && live->view(second)->audible(); }, 15000));
+            w->showMinimized();
+            check("goes on alone", waitFor([&] { return live->unseen() && live->playing() == 1; }, 5000) && live->view(second)->hasPicture());
+            const double at = live->view(second)->position();
+            rest(4000);
+            check("and can still be heard", live->view(second)->audible() && live->view(second)->position() > at + 3 && live->playing() == 1);
+            live->setSound(-1);
+            check("until nobody listens any more", waitFor([&] { return live->playing() == 0; }, 3000));
+            w->setWindowState(Qt::WindowNoState);
+            check("all are back again", show() && waitFor([&] { return live->playing() == 4; }, 15000));
+            w->showPlayback(second);
+            pb->goTo(when);
+            check("a recording with sound", waitFor([&] { return pb->playing() == 1 && pb->audible(); }, 15000));
+            w->showMinimized();
+            rest(1500);
+            const double then = pb->video()->position();
+            rest(4000);
+            check("goes on as well", pb->audible() && qAbs(pb->video()->position() - then - 4) < 0.7);
+            w->setWindowState(Qt::WindowNoState);
+            show();
+            w->showLive();
+            live->setSound(-1);
+            QPointer<CameraWindow> beside = w->openWindow(first);
+            check("a camera window", waitFor([&] { return beside->live()->playing() == 1; }, 15000));
+            beside->showMinimized();
+            rest(800);
+            check("goes on for a moment, too", beside->live()->playing() == 1);
+            check("then it pauses", waitFor([&] { return beside->live()->playing() == 0; }, 4000));
+            beside->close();
+            check("the player leaves nothing behind in the graphics driver", [] {
+                using Fence = GLsync(QOPENGLF_APIENTRYP)(GLenum, GLbitfield);
+                return !reinterpret_cast<Fence>(MpvWidget::glFunction("glFenceSync"))(0x9117, 0);
+            }());
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         if (part == u"awake") { // the screen stays on in full screen; tools/pretend-recorder/desktop.py is the desktop
 #ifdef Q_OS_WIN // it does what it is told, and can't be asked
             auto *awake = w->findChild<KeepAwake *>();
@@ -3974,6 +4032,42 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             w->showLive();
             w->showCut();
             check("and is still there after a look at live view", cut->isVisible() && cut->ready());
+            {
+                const int usually = std::exchange(CutPage::restMs, 1500);
+                const auto back = qScopeGuard([usually] { CutPage::restMs = usually; });
+                const qint64 middle = when.addSecs(5).toMSecsSinceEpoch();
+                check("something is changed", cut->edit().split(middle) && cut->edit().split(middle + 3000) && cut->edit().setRemoved(1, true));
+                cut->applied();
+                cut->seek(middle - 1000);
+                const QJsonObject edited = cut->edit().toJson();
+                w->showLive();
+                rest(700);
+                check("left for a moment its players stay", cut->isOpen());
+                check("for longer they go", waitFor([&] { return !cut->isOpen(); }, 4000) && !cut->findChild<MpvWidget *>());
+                w->showCut();
+                check("but nothing is lost", cut->isVisible() && waitFor([&] { return cut->ready() && cut->video(w->cameras()[3].channel); }, 5000) && cut->edit().toJson() == edited && cut->playhead() == middle - 1000);
+                check("not even what can be undone", cut->edit().canUndo());
+#ifndef Q_OS_WIN
+                {
+                    const QString own = CutPage::root + u'/' + QDir(CutPage::root).entryList({QStringLiteral("cut-*")}, QDir::Dirs).value(0);
+                    QFile::setPermissions(own, QFile::ReadOwner | QFile::ExeOwner);
+                    w->showLive();
+                    rest(3500);
+                    check("one that can't be written stays open", cut->isOpen());
+                    QFile::setPermissions(own, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+                    check("until it can be", waitFor([&] { return !cut->isOpen(); }, 4000));
+                    w->showCut();
+                    check("and is whole again", waitFor([&] { return cut->ready(); }, 5000) && cut->edit().toJson() == edited && cut->edit().canUndo());
+                }
+#endif
+                cut->edit().undo();
+                cut->edit().undo();
+                cut->edit().undo();
+                check("up to the beginning", !cut->edit().canUndo() && cut->edit().pieces().size() == 1 && !cut->changed());
+                cut->applied();
+                rest(2500);
+                check("nor does it go while it is on screen", cut->isOpen() && cut->isVisible());
+            }
             const auto age = [](int hours) {
                 const QString all = CutPage::root.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/cut") : CutPage::root;
                 for (const QString &f : QDir(all).entryList({QStringLiteral("cut-*")}, QDir::Dirs))
@@ -4809,6 +4903,24 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                 b->click();
         w->close();
         waitFor([&] { return !w->isVisible(); }, 3000);
+        // The video editor doesn't keep its players in the tray, and goes on where it was with the window.
+        {
+            const int usually = std::exchange(CutPage::restMs, 1000);
+            const auto back = qScopeGuard([usually] { CutPage::restMs = usually; });
+            w->toFront();
+            CutPage *cut = w->cut();
+            check("the editor opens", cut->open({w->cameras()[3]}, when, when.addSecs(5)).isEmpty() && waitFor([&] { return cut->ready(); }, 40000));
+            w->showCut();
+            waitFor([] { return false; }, 700); // it is being written
+            w->close();
+            check("in the tray it lets go of its players", waitFor([&] { return !w->isVisible() && !cut->isOpen(); }, 5000));
+            w->toFront();
+            check("and is there again with the window", waitFor([&] { return w->isVisible() && cut->isVisible() && cut->ready(); }, 5000));
+            CutPage::discard();
+            w->showLive();
+            w->close();
+            waitFor([&] { return !w->isVisible(); }, 3000);
+        }
         std::printf("      waiting for an animal: type \"play dog\" into the pretend recorder\n");
         std::fflush(stdout);
         std::printf("      an alert from the recorder itself: %s\n", waitFor([&] { return w->isVisible(); }, 20000) ? "yes" : "none came");

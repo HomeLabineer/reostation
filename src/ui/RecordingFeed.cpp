@@ -15,7 +15,8 @@
 #include <QThreadPool>
 
 struct RecordingFeed::Job {
-    std::shared_ptr<ByteQueue> queue = std::make_shared<ByteQueue>();
+    explicit Job(qsizetype most) : queue(std::make_shared<ByteQueue>(most)) {}
+    std::shared_ptr<ByteQueue> queue;
     QDateTime from;
     QString place;
     std::atomic<bool> stopped{false};
@@ -30,19 +31,19 @@ std::shared_ptr<ByteQueue> RecordingFeed::start(const bc::Endpoint &ep, const Ca
                                                 const QDateTime &to, bool mainStream)
 {
     // Several players may show recordings of one camera, so only this one's own earlier ones count.
-    return run(QStringLiteral("recording %1").arg(quintptr(this)), ep, from, to, [=](bc::Session &s, const auto &sink) { recordings::fetch(s, cam, from, to, mainStream, sink); });
+    return run(QStringLiteral("recording %1").arg(quintptr(this)), ep, from, to, 8 << 20 /* the player keeps more */, [=](bc::Session &s, const auto &sink) { recordings::fetch(s, cam, from, to, mainStream, sink); });
 }
 
 std::shared_ptr<ByteQueue> RecordingFeed::startLive(const bc::Endpoint &ep, const Camera &cam)
 {
     const QDateTime now = QDateTime::currentDateTime();
-    return run(QStringLiteral("live %1:%2 %3").arg(ep.host).arg(ep.port).arg(cam.channel), ep, now, now.addYears(1), [=](bc::Session &s, const auto &sink) { recordings::live(s, cam, sink); });
+    return run(QStringLiteral("live %1:%2 %3").arg(ep.host).arg(ep.port).arg(cam.channel), ep, now, now.addYears(1), 24 << 20, [=](bc::Session &s, const auto &sink) { recordings::live(s, cam, sink); });
 }
 
-std::shared_ptr<ByteQueue> RecordingFeed::run(const QString &place, const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, const Source &source)
+std::shared_ptr<ByteQueue> RecordingFeed::run(const QString &place, const bc::Endpoint &ep, const QDateTime &from, const QDateTime &to, qsizetype most, const Source &source)
 {
     stop();
-    auto job = std::make_shared<Job>();
+    auto job = std::make_shared<Job>(most);
     job->from = from;
     job->place = place;
     m_job = job;

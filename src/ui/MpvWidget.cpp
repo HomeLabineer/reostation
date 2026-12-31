@@ -102,15 +102,21 @@ struct MpvCallbacks {
             return queue;
         }
     };
-    static void *glAddress(void *, const char *name)
+    static GLsync QOPENGLF_APIENTRY noFence(GLenum, GLbitfield) { return nullptr; }
+    static void *glAddress(void *, const char *name) { return MpvWidget::glFunction(name); }
+    static void *address(const char *name)
     {
+        // mpv 0.40 and 0.41 make a fence for every picture drawn into someone else's window and never delete one:
+        // gigabytes after a day or two of live video. Nothing here needs fences. Fixed in mpv 0.42.
+        if (!qstrcmp(name, "glFenceSync"))
+            return reinterpret_cast<void *>(&noFence);
         auto *c = QOpenGLContext::currentContext();
         return c ? reinterpret_cast<void *>(c->getProcAddress(name)) : nullptr;
     }
     static void redraw(void *w)
     {
         auto *self = static_cast<MpvWidget *>(w);
-        QMetaObject::invokeMethod(self, [self] { self->update(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(self, [self] { self->nextPicture(); }, Qt::QueuedConnection);
     }
     static void wake(void *w)
     {
@@ -199,6 +205,8 @@ private:
     bool m_zoomed = false;
 };
 
+void *MpvWidget::glFunction(const char *name) { return MpvCallbacks::address(name); }
+
 MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
 {
     static QPointer<Pinches> pinches;
@@ -248,8 +256,8 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
         m_zoomable = false;
     } else {
         set("cache", "yes");
-        set("demuxer-max-bytes", "64MiB");
-        set("demuxer-max-back-bytes", "64MiB");
+        set("demuxer-max-bytes", "32MiB"); // half a minute in Clear; every camera on screen has its own
+        set("demuxer-max-back-bytes", "0"); // going back asks the recorder again
         set("demuxer-lavf-format", "mpegts");
         // We made this stream ourselves, so there is little to find out about it.
         set("demuxer-lavf-analyzeduration", "0.5");
@@ -258,6 +266,12 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     if (mpv_initialize(m_mpv) < 0) {
         mpv_destroy(m_mpv);
         throw std::runtime_error("Could not start the video player");
+    }
+    if (static bool told = false; !std::exchange(told, true)) { // which one it is depends on the system
+        char *v = mpv_get_property_string(m_mpv, "mpv-version"), *f = mpv_get_property_string(m_mpv, "ffmpeg-version");
+        logbook::add(QStringLiteral("player"), QStringLiteral("%1, FFmpeg %2").arg(QString::fromUtf8(v), QString::fromUtf8(f)));
+        mpv_free(v);
+        mpv_free(f);
     }
     mpv_stream_cb_add_ro(m_mpv, "reostation", this, &MpvCallbacks::open);
     mpv_request_log_messages(m_mpv, "error");
@@ -763,6 +777,22 @@ void MpvWidget::initializeGL()
     mpv_render_context_set_update_callback(m_render, &MpvCallbacks::redraw, this);
     if (!m_early.isEmpty())
         load(std::exchange(m_early, {}));
+}
+
+void MpvWidget::nextPicture()
+{
+    const QWindow *w = window()->windowHandle();
+    if (!m_render || (isVisible() && w && w->isExposed() && !window()->isMinimized())) {
+        update();
+        return;
+    }
+    // Nothing is painted while the window is out of sight. The player would wait for that with every picture, and
+    // whoever only listens would hear the sound break up. So it is told that this one is done.
+    int skip = 1, wait = 0;
+    mpv_render_param params[] = {{MPV_RENDER_PARAM_SKIP_RENDERING, &skip}, {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &wait}, {MPV_RENDER_PARAM_INVALID, nullptr}};
+    makeCurrent();
+    mpv_render_context_render(m_render, params);
+    doneCurrent();
 }
 
 void MpvWidget::paintGL()

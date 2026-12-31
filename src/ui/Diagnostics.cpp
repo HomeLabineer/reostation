@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Diagnostics.h"
+#include "Health.h"
 #include "Async.h"
 #include "DeviceSettings.h"
 
@@ -153,6 +154,7 @@ QString system()
         screens << QStringLiteral("%1 x %2 at %3%").arg(s->size().width()).arg(s->size().height()).arg(qRound(s->devicePixelRatio() * 100));
     out += line(QStringLiteral("Screens"), screens.join(QStringLiteral(", ")));
     out += line(QStringLiteral("Language"), QLocale().name());
+    out += line(QStringLiteral("Memory"), health::line());
     return out;
 }
 

@@ -18,6 +18,7 @@
 #include "Talk.h"
 #include "BcSession.h"
 #include "BcCodec.h"
+#include "Health.h"
 #include "LiveLine.h"
 #include "MediaParser.h"
 #include "Recordings.h"
@@ -2047,6 +2048,22 @@ private slots:
         QCOMPARE(list.size(), 1);
         QCOMPARE(list[0].kinds, int(Detection::Motion | Detection::Person));
         QCOMPARE(list[0].start, QDateTime(QDate(2025, 3, 9), QTime(14, 5, 39)));
+    }
+
+    void tellsHowMuchItTakes()
+    {
+        const auto n = health::now();
+        QVERIFY(n.memory > 1'000'000 && n.memory < 10'000'000'000 && n.files > 0);
+#ifndef Q_OS_WIN
+        QVERIFY(n.swapped >= 0 && n.kernel > 1'000'000);
+        std::vector<std::unique_ptr<QFile>> files;
+        for (int i = 0; i < 10; ++i) {
+            files.push_back(std::make_unique<QFile>("/dev/null"));
+            QVERIFY(files.back()->open(QIODevice::ReadOnly));
+        }
+        QCOMPARE(health::now().files, n.files + 10);
+#endif
+        QVERIFY(QRegularExpression("^\\d+ MB, .*\\d+ open files$").match(health::line()).hasMatch());
     }
 
     void clocksAreComparedAsShown()

@@ -61,6 +61,14 @@ The list beside the video shows the latest alerts, with the best view of each. A
 
 With one camera open, turn on the boxes button to outline people, vehicles and animals. It needs a single camera in Clear.
 
+## Listen in the background
+
+1. Rest the pointer on the camera you want to hear, and click the speaker.
+2. Minimize the window, or work in another one.
+
+- **What about the other cameras?** They pause when the window has been out of sight for a minute, which saves power. They start again as soon as you open it.
+- **Don't close the window.** In the tray, ReoStation only watches for alerts and plays nothing.
+
 ## Separate windows
 
 You can open as many cameras in their own windows as you like. In such a window, `F` turns full screen on and off, and `Ctrl+W` closes it.

@@ -40,6 +40,7 @@ The long list. It will move to the docs website later.
 
 - Off until you turn them on. Choose what each camera alerts you to, and set quiet hours.
 - A click within 30 seconds shows the camera live, later it opens the recording. The alert has buttons for both.
+- Minimized or out of sight, live video pauses after a minute. A camera with its sound on keeps playing.
 - Runs in the tray without loading video, and can start when you sign in. GNOME needs the AppIndicator extension for the tray.
 - Tells you when a camera or recorder goes offline and when it's back.
 

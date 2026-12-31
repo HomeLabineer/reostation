@@ -39,6 +39,7 @@
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWindow>
 
 using layouts::Preset;
 
@@ -854,6 +855,7 @@ void LiveView::lookAfter()
     using State = liveline::Playing::State;
     if (!m_active)
         return;
+    lookIfSeen();
     for (Tile *t : std::as_const(m_tiles)) {
         if (t->stream != Stream::Fluent)
             continue;
@@ -892,11 +894,31 @@ void LiveView::lookAfter()
     }
 }
 
+// Minimized, on another workspace or behind other windows, as far as the desktop says so. A short look at something
+// else doesn't count, or the video would have to start again each time.
+void LiveView::lookIfSeen()
+{
+    const QWidget *w = window();
+    if (!w->isMinimized() && (!w->windowHandle() || w->windowHandle()->isExposed()))
+        m_hidden.invalidate();
+    else if (!m_hidden.isValid())
+        m_hidden.start();
+    const bool now = m_hidden.isValid() && m_hidden.hasExpired(unseenMs);
+    // Also when the sound was turned off, or a talk ended, meanwhile.
+    const bool over = now && std::any_of(m_tiles.cbegin(), m_tiles.cend(), [this](const Tile *t) { return t->stream != Stream::None && !busy(*t); });
+    if (now != m_unseen || over) {
+        m_unseen = now;
+        sync();
+    }
+}
+
 void LiveView::setActive(bool on)
 {
     if (on == m_active)
         return;
     m_active = on;
+    m_unseen = false;
+    m_hidden.invalidate();
     if (!on)
         cancelEdit();
     if (Tile *t = tile(m_single); on && t)
@@ -980,7 +1002,8 @@ void LiveView::sync()
         for (const Placement &p : places)
             wanted |= p.channel == t->cam.channel;
         const bool resting = asleep(t->cam.channel);
-        const Stream s = !m_active || !wanted || !t->cam.online || resting ? Stream::None : m_single >= 0 && m_state.singleClear ? Stream::Clear : Stream::Fluent;
+        const bool paused = m_unseen && !busy(*t); // someone may still listen
+        const Stream s = !m_active || !wanted || !t->cam.online || resting || paused ? Stream::None : m_single >= 0 && m_state.singleClear ? Stream::Clear : Stream::Fluent;
         if (wanted && !t->cam.online)
             t->view->setMessage(tr("Offline"));
         if (s != t->stream) {
@@ -998,6 +1021,8 @@ void LiveView::sync()
         }
         if (wanted && t->cam.online && resting)
             t->view->setMessage(t->dozed ? tr("Paused to save battery. Click to resume") : tr("Battery-powered camera. Click to watch"));
+        else if (wanted && t->cam.online && paused && m_active)
+            t->view->setMessage(tr("Paused while out of sight"));
         t->view->setZoomable(m_single >= 0);
         updateTileBar(*t);
     }

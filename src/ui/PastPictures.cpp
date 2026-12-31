@@ -199,13 +199,12 @@ void PastPictures::taken(int channel, const QString &name, const QDateTime &at, 
     m_failures = 0;
     m_near.insert(name, new QImage(image));
     if (at.secsTo(QDateTime::currentDateTime()) > 60) // what is still being written may yet change
-        QThreadPool::globalInstance()->start([folder = m_folder, name, image, tidy = ++m_saved % 300 == 0] {
+        QThreadPool::globalInstance()->start([folder = m_folder, name, image] {
             QDir().mkpath(folder);
             QSaveFile f(folder + u'/' + name);
             if (f.open(QIODevice::WriteOnly) && image.save(&f, "JPEG", 78))
-                f.commit();
-            if (tidy)
-                EventStore::prune(QFileInfo(folder).path(), EventStore::Most);
+                if (const qint64 size = f.size(); f.commit())
+                    EventStore::wrote(folder, size);
         });
     emit got(channel, at, image);
 }

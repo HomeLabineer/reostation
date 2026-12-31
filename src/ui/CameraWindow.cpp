@@ -45,10 +45,8 @@ void CameraWindow::setCamera(const Camera &cam)
     setWindowTitle(tr("%1, live").arg(cam.name));
     m_live->setActive(false);
     m_live->setCameras({cam});
-    apply();
+    m_live->setActive(true); // also minimized: someone may listen, and else it pauses by itself
 }
-
-void CameraWindow::apply() { m_live->setActive(!isMinimized()); }
 
 void CameraWindow::closeEvent(QCloseEvent *e)
 {
@@ -63,7 +61,6 @@ void CameraWindow::changeEvent(QEvent *e)
         m_live->setBarVisible(!isFullScreen());
         const int gap = isFullScreen() ? 0 : 8;
         layout()->setContentsMargins(gap, gap, gap, gap);
-        apply();
     }
 }
 
