@@ -24,10 +24,31 @@ QString path()
 
 bool on() { return QFile::exists(path()); }
 
+// systemd makes a service out of each entry and lets one add to it. It has always read that by the next sign-in.
+QString restartPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/systemd/user/app-io.github.homelabineer.ReoStation@autostart.service.d/restart.conf");
+}
+
+void update()
+{
+    static const QByteArray wanted = "# Written by ReoStation, and removed when it no longer starts at sign-in.\n"
+                                     "[Unit]\nStartLimitIntervalSec=1h\nStartLimitBurst=5\n\n[Service]\nRestart=on-failure\nRestartSec=10\n";
+    if (!on() || sandboxed() || !QFile::exists(QStringLiteral("/run/systemd/system")) || QFile::exists(restartPath())) // someone may have changed it
+        return;
+    QDir().mkpath(QFileInfo(restartPath()).path());
+    QSaveFile f(restartPath());
+    if (f.open(QIODevice::WriteOnly) && f.write(wanted) == wanted.size())
+        f.commit();
+}
+
 bool set(bool on)
 {
-    if (!on)
+    if (!on) {
+        if (QFile::remove(restartPath()))
+            QDir().rmdir(QFileInfo(restartPath()).path());
         return !QFile::exists(path()) || QFile::remove(path());
+    }
     QDir().mkpath(QFileInfo(path()).path());
     QSaveFile f(path());
     // Quoted as the desktop entry specification wants it; a % would start a placeholder.
@@ -35,9 +56,11 @@ bool set(bool on)
     for (const char *c : {"\\", "\"", "`", "$"})
         program.replace(QLatin1StringView(c), QStringLiteral("\\\\") + QLatin1StringView(c));
     program.replace(u'%', QStringLiteral("%%"));
-    return f.open(QIODevice::WriteOnly)
+    const bool ok = f.open(QIODevice::WriteOnly)
         && f.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=ReoStation\nIcon=io.github.homelabineer.ReoStation\nExec=\"%1\" --hidden\nTerminal=false\nX-GNOME-Autostart-enabled=true\n").arg(program).toUtf8()) > 0
         && f.commit();
+    update();
+    return ok;
 }
 
 bool sandboxed() { return QFile::exists(QStringLiteral("/.flatpak-info")); }

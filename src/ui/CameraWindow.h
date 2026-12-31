@@ -19,6 +19,5 @@ protected:
     void leaveEvent(QEvent *e) override;
 
 private:
-    void apply();
     LiveView *m_live;
 };

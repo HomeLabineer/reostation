@@ -4,9 +4,11 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QMutex>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <algorithm>
+#include <atomic>
 
 static constexpr char kRoles[] = "abcs"; // as in Shot::Role
 
@@ -52,8 +54,14 @@ void EventStore::loadDay(const QDate &day)
 {
     if (m_folder.isEmpty())
         return;
+    // What was known may have been deleted meanwhile to make room. Then it has to be fetched again.
+    const QString date = day.toString(QStringLiteral("yyyyMMdd"));
+    m_all.removeIf([&](const auto &i) { return i.key().startsWith(date) && !i->failed; });
+    for (const QString &n : m_near.keys())
+        if (n.startsWith(u'/' + date) && m_near.object(n)->isNull())
+            m_near.remove(n);
     static const QRegularExpression name(QStringLiteral("^(\\d{14}-\\d+-\\d+)-(?:([abcs])(-?\\d+)\\.jpg|all)$"));
-    for (const QString &f : QDir(m_folder).entryList({day.toString(QStringLiteral("yyyyMMdd")) + u'*'}, QDir::Files)) {
+    for (const QString &f : QDir(m_folder).entryList({date + u'*'}, QDir::Files)) {
         const auto m = name.match(f);
         if (!m.hasMatch())
             continue;
@@ -107,6 +115,13 @@ QPixmap EventStore::picture(const QString &key, Role role, int offset) const
     return p;
 }
 
+void EventStore::rest()
+{
+    for (const QString &n : m_near.keys())
+        if (QFile::exists(m_folder + n))
+            m_near.remove(n);
+}
+
 QImage EventStore::image(const movie::Picture &p)
 {
     if (p.rgb.isEmpty())
@@ -118,7 +133,19 @@ void EventStore::save(const QString &folder, const QString &key, Role role, int 
 {
     QSaveFile f(path(folder, key, role, offset)); // never half a picture
     if (!image.isNull() && f.open(QIODevice::WriteOnly) && image.save(&f, "JPEG", 82))
-        f.commit();
+        if (const qint64 size = f.size(); f.commit())
+            wrote(folder, size);
+}
+
+void EventStore::wrote(const QString &folder, qint64 bytes)
+{
+    static std::atomic<qint64> since = 0;
+    static QMutex one;
+    if ((since += bytes) < often || !one.tryLock())
+        return;
+    since = 0;
+    prune(QFileInfo(folder).path(), Most); // the folders of all recorders lie side by side
+    one.unlock();
 }
 
 void EventStore::saveFinished(const QString &folder, const QString &key)

@@ -39,6 +39,7 @@ public:
     static void touch(); // it is being worked on again
     static void discard(); // deletes it
     void putAway(); // stays on disk
+    static inline int restMs = 600'000; // so long after it was left, the players go; for tests
     bool isOpen() const { return !m_panes.isEmpty(); }
     bool ready() const { return m_ready; }
     bool changed() const { return m_edit.changed() || m_restored; }
@@ -65,6 +66,7 @@ signals:
 protected:
     void keyPressEvent(QKeyEvent *) override;
     bool eventFilter(QObject *o, QEvent *e) override;
+    void showEvent(QShowEvent *) override;
 
 private:
     struct Pane {
@@ -85,7 +87,7 @@ private:
     void updateText();
     void arrange();
     void tick();
-    void store();
+    bool store(); // false if there is something to store and it couldn't be written
     void setRate(int rate);
     void split();
     void removePiece();
@@ -106,7 +108,16 @@ private:
     int m_rate = 0, m_selected = 0;
     qint64 m_playhead = 0;
     QElapsedTimer m_since, m_step;
-    QTimer *m_tick, *m_storeLater;
+    QTimer *m_tick, *m_storeLater, *m_rest;
+    // What isn't on disk, of the cut that was put away because nobody was working on it.
+    struct Aside {
+        QString dir;
+        QJsonObject edited;
+        Edit edit;
+        qint64 playhead;
+        bool restored;
+    };
+    std::optional<Aside> m_aside;
     QWidget *m_stage;
     CutLanes *m_lanes;
     QLabel *m_clock, *m_length;

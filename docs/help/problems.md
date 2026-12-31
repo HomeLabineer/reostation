@@ -22,6 +22,7 @@ What to try when something doesn't work.
 - **Several cameras look blurry?** Together they always play in Fluent. Open one camera and choose **Clear**.
 - **The detection boxes button is gray?** Boxes need a single camera, so open one first.
 - **No sound?** Rest the pointer on the camera and click its speaker. If the speaker is gray, that camera has no sound.
+- **The video starts over when you open the window?** It pauses when the window has been minimized or out of sight for a minute. A camera you're listening to keeps playing.
 - **Nobody hears you?** Check that your microphone is connected and chosen in your system's sound settings.
 
 ## Recordings and events

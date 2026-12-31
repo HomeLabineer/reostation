@@ -977,6 +977,19 @@ private slots:
         QCOMPARE(names({drive}, all), QStringList("Drive 00:08:30"));
         QCOMPARE(names({porch, drive}, all, 2), QStringList({"Porch 00:09:00", "Drive 00:08:30"}));
         QVERIFY(names({porch, drive}, 0).isEmpty() && names({}, all).isEmpty());
+        // A busy day doesn't take long, and the longer one of two that began together counts.
+        EventStore busy;
+        QList<D> many;
+        const QDateTime night(day, QTime(23, 59));
+        for (int s = 0; s < 20'000; ++s)
+            many << D{day.startOfDay().addSecs(s * 4), day.startOfDay().addSecs(s * 4 + 1), D::Person} << D{day.startOfDay().addSecs(s * 4), day.startOfDay().addSecs(s * 4 + 2), D::Person};
+        busy.learn(0, day, day.startOfDay(), night, many);
+        QElapsedTimer took;
+        took.start();
+        const auto some = recent::latest(busy, {porch}, all, night, 100'000, {.on = false});
+        QVERIFY2(took.elapsed() < 2000, qPrintable(QString::number(took.elapsed())));
+        QCOMPARE(some.size(), 20'000);
+        QVERIFY(some.first().what.start.secsTo(some.first().what.end) == 2 && some.last().what.start.secsTo(some.last().what.end) == 2);
     }
     void aVisitIsOneAlert()
     {
@@ -1436,6 +1449,38 @@ private slots:
         QVERIFY(again.entry(key).all);
         EventStore::prune(folder, 1);
         QCOMPARE(QDir(folder).entryList(QDir::Files), QStringList("20250312-notes.jpg")); // empty, so it takes no room
+        // Room is made while it runs, too.
+        const QString base = dir.filePath("all"), recorder = base + "/one";
+        QVERIFY(QDir().mkpath(recorder));
+        const qint64 before = EventStore::often;
+        const auto back = qScopeGuard([before] { EventStore::often = before; });
+        QFile large(recorder + "/20250101000000-1-1-a0.jpg");
+        QVERIFY(large.open(QIODevice::WriteOnly) && large.resize(EventStore::Most + 1) && large.setFileTime(QDateTime(day, QTime(0, 0)).addYears(-1), QFileDevice::FileModificationTime));
+        large.close();
+        EventStore::often = 1'000'000'000;
+        EventStore::save(recorder, key, EventStore::Role::Begin, 0, i);
+        QVERIFY(large.exists());
+        EventStore::often = 1;
+        EventStore::save(recorder, key, EventStore::Role::Best, 5, i);
+        QVERIFY(!large.exists());
+        QCOMPARE(QDir(recorder).entryList(QDir::Files).size(), 2);
+        // Out of sight they needn't be in memory.
+        EventStore few(recorder);
+        few.loadDay(day);
+        QCOMPARE(few.entry(key).main.size(), 2);
+        const auto shown = [&] { return !few.picture(key, EventStore::Role::Best, 5).isNull(); };
+        few.add(key, EventStore::Role::End, 9, i); // that one never reached the disk
+        QVERIFY(shown() && few.entry(key).ready());
+        few.rest();
+        QVERIFY(!few.picture(key, EventStore::Role::End, 9).isNull());
+        QVERIFY(QFile::remove(recorder + '/' + key + "-b5.jpg"));
+        QVERIFY(!shown()); // so it wasn't in memory any more
+        // What had to go is fetched again when the day is opened the next time.
+        few.loadDay(day);
+        QVERIFY(!few.entry(key).ready() && few.entry(key).main.size() == 1);
+        EventStore::save(recorder, key, EventStore::Role::Best, 5, i);
+        few.loadDay(day);
+        QVERIFY(few.entry(key).main.size() == 2 && shown());
     }
     void alertsAreChosenPerCamera()
     {
@@ -1534,6 +1579,20 @@ private slots:
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QByteArray t = f.readAll();
         QVERIFY(t.startsWith("[Desktop Entry]\n") && t.contains("--hidden\n") && t.contains("Exec=\"/"));
+        if (QFile::exists("/run/systemd/system") && !autostart::sandboxed()) { // it is started again after a crash
+            QFile r(autostart::restartPath());
+            QVERIFY(r.open(QIODevice::ReadOnly) && r.readAll().contains("\nRestart=on-failure\n"));
+            r.close();
+            QVERIFY(r.open(QIODevice::WriteOnly) && r.write("mine") == 4); // what someone changed stays
+            r.close();
+            autostart::update();
+            QVERIFY(r.open(QIODevice::ReadOnly) && r.readAll() == "mine");
+            QVERIFY(r.remove());
+            autostart::update(); // of an entry from before this existed
+            QVERIFY(r.exists() && autostart::set(false) && !QFileInfo::exists(QFileInfo(r).path()));
+            autostart::update();
+            QVERIFY(!r.exists() && autostart::set(true));
+        }
 #endif
         QVERIFY(autostart::set(false) && !autostart::on());
     }

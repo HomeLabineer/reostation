@@ -44,5 +44,5 @@ private:
     QPointer<QThread> m_thread;
     QCache<QString, QImage> m_near{400};
     QString m_folder;
-    int m_failures = 0, m_saved = 0;
+    int m_failures = 0;
 };

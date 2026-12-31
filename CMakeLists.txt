@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(reostation VERSION 0.48.0 LANGUAGES CXX)
+project(reostation VERSION 0.48.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,7 +53,7 @@ add_library(reostation_core STATIC
   src/core/BcCodec.cpp src/core/BcSession.cpp src/core/MediaParser.cpp
   src/core/Remuxer.cpp src/core/NvrHttp.cpp ${OWN_CORE}
   src/core/ByteQueue.cpp src/core/LiveLine.cpp src/core/Recordings.cpp src/core/Boxes.cpp
-  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp src/core/Talk.cpp src/core/Ptz.cpp src/core/EventPictures.cpp src/core/Alerts.cpp src/core/Follow.cpp src/core/Care.cpp src/core/Devices.cpp src/core/Report.cpp src/core/Deter.cpp src/core/Find.cpp src/core/Updates.cpp)
+  src/core/Edit.cpp src/core/Movie.cpp src/core/DeviceSettings.cpp src/core/Talk.cpp src/core/Ptz.cpp src/core/EventPictures.cpp src/core/Alerts.cpp src/core/Follow.cpp src/core/Care.cpp src/core/Devices.cpp src/core/Report.cpp src/core/Health.cpp src/core/Deter.cpp src/core/Find.cpp src/core/Updates.cpp)
 target_include_directories(reostation_core PUBLIC src/core)
 # Packagers: dnf, apt, file for something people download by hand, or anything else for another package manager.
 # deb is our own package, which looks whether its update source is on.
