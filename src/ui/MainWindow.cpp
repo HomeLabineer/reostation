@@ -1709,6 +1709,7 @@ void MainWindow::placeToast()
 
 void MainWindow::setFull(bool on)
 {
+    m_leaving = !on;
     setWindowState(windowState().setFlag(Qt::WindowFullScreen, on)); // and stays maximised if it was
 }
 
@@ -1829,11 +1830,29 @@ void MainWindow::feedRecent()
     m_recent->setActive(on);
 }
 
+// Out of full screen for the first time after it had started in it.
+void MainWindow::firstWindow()
+{
+    if (isFullScreen() || !std::exchange(m_openedFull, false) || isMaximized())
+        return;
+    // On Wayland a window has no say in where it is. This one has no place yet, and GNOME leaves it in the corner, with
+    // its title under the bar at the top, where nobody can take hold of it. A new one gets a place.
+    const bool again = QGuiApplication::platformName() == u"wayland" && isVisible();
+    if (again)
+        hide();
+    resize(QSize(1440, 880).boundedTo(screen()->availableSize() * 9 / 10)); // it has never had another size
+    if (again) {
+        show();
+        activateWindow();
+    }
+}
+
 void MainWindow::applyFull()
 {
     if (m_full == isFullScreen())
         return;
     m_full = isFullScreen();
+    m_live->hold();
     applyNight();
     applySidebars();
     updateWatch();
@@ -1851,11 +1870,9 @@ void MainWindow::applyFull()
     } else {
         m_mouseTimer->stop();
         setIdle(false);
-        if (std::exchange(m_openedFull, false)) // it has never had another size
-            QTimer::singleShot(0, this, [this] {
-                if (!isFullScreen() && !isMaximized())
-                    resize(QSize(1440, 880).boundedTo(screen()->availableSize() * 9 / 10));
-            });
+        // While it opens, GNOME says for a moment that it isn't in full screen.
+        if (m_openedFull)
+            QTimer::singleShot(m_leaving ? 0 : 5000, this, &MainWindow::firstWindow);
     }
     placeToast();
 }

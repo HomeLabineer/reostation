@@ -753,6 +753,7 @@ void LiveView::setCameras(const QList<Camera> &cams)
             t->since.start();
             updateTileBar(*t);
         });
+        connect(t->view, &MpvWidget::soundTrackChanged, this, [this, t] { updateTileBar(*t); });
         connect(t->view, &MpvWidget::positionChanged, this, [this, t](double s) {
             t->moved.start();
             t->view->setBoxes(m_boxes && t->stream == Stream::Clear ? t->feed->boxesAt(s) : QList<Box>());
@@ -1033,8 +1034,26 @@ void LiveView::sync()
     tellAround();
 }
 
+void LiveView::hold()
+{
+    if (std::exchange(m_held, true))
+        return;
+    QMetaObject::invokeMethod(this, [this] {
+        m_held = false;
+        if (!std::exchange(m_missed, false))
+            return;
+        arrange();
+        if (m_atHome) // it depends on the size
+            openHome();
+    }, Qt::QueuedConnection);
+}
+
 void LiveView::arrange()
 {
+    if (m_held) {
+        m_missed = true;
+        return;
+    }
     const auto places = placements();
     const QRect area = page();
     const double w = area.width(), h = area.height();
@@ -1090,7 +1109,7 @@ bool LiveView::eventFilter(QObject *o, QEvent *e)
     }
     if (o == m_canvas && e->type() == QEvent::Resize) {
         arrange();
-        if (m_atHome)
+        if (m_atHome && !m_held)
             openHome();
     } else if (e->type() == QEvent::Enter || e->type() == QEvent::Leave || e->type() == QEvent::Resize) {
         for (Tile *t : m_tiles)

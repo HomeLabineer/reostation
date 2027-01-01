@@ -3,11 +3,13 @@
 #include "Health.h"
 #include "Report.h"
 
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QStringList>
 #include <QTimer>
+#include <utility>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <psapi.h>
@@ -73,6 +75,18 @@ QString line()
     return out.join(QStringLiteral(", "));
 }
 
+// Milliseconds, but not while the computer sleeps.
+static qint64 awake()
+{
+#ifdef Q_OS_WIN
+    ULONGLONG t = 0;
+    QueryUnbiasedInterruptTime(&t);
+    return qint64(t / 10'000);
+#else
+    return QDeadlineTimer::current().deadline();
+#endif
+}
+
 void watch(QObject *parent)
 {
     QElapsedTimer since;
@@ -82,6 +96,14 @@ void watch(QObject *parent)
     auto *t = new QTimer(parent);
     QObject::connect(t, &QTimer::timeout, parent, tell);
     t->start(60 * 60'000);
+    // The desktop says after a few seconds that the program doesn't answer. Then nobody remembers when that was.
+    auto *beat = new QTimer(parent);
+    QObject::connect(beat, &QTimer::timeout, parent, [last = awake()]() mutable {
+        const qint64 now = awake(), away = now - std::exchange(last, now);
+        if (away > 3000)
+            logbook::add(QStringLiteral("window"), QStringLiteral("stood still for %1 s").arg(double(away - 500) / 1000, 0, 'f', 1));
+    });
+    beat->start(500);
 }
 
 } // namespace health
