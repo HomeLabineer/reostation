@@ -8,10 +8,12 @@
 #include <QHash>
 #include <QMutex>
 #include <QOpenGLWidget>
+#include <array>
 #include <memory>
 #include <vector>
 
 struct mpv_handle;
+struct mpv_event_property;
 struct mpv_render_context;
 
 class MpvWidget : public QOpenGLWidget
@@ -41,7 +43,7 @@ public:
     bool running() const { return m_picture && !m_paused && !m_over; }
 
     void setAudioTrack(bool on); // live streams only fetch sound while it is wanted
-    bool hasSoundTrack() const;
+    bool hasSoundTrack() const { return m_hasSound; }
     QSize videoSize() const { return m_videoSize; }
     double zoom() const { return m_zoom; }
     void zoomAt(const QPointF &at, double factor);
@@ -78,6 +80,7 @@ signals:
     void doubleClicked();
     void clicked();
     void videoSizeChanged();
+    void soundTrackChanged(); // there is one now, or none any more
     void zoomed(bool done); // by hand; done when the mouse or the fingers let go
 
 protected:
@@ -94,6 +97,8 @@ private:
     friend struct MpvCallbacks;
     friend class Pinches;
     void handleEvents();
+    bool learn(const mpv_event_property *p);
+    void shape();
     void nextPicture();
     void applyVolume();
     QSizeF shownSize() const;
@@ -117,6 +122,9 @@ private:
     bool m_live = false, m_sideways = false;
     Mode m_mode;
     QSize m_videoSize;
+    QSize m_raw, m_shown; // as it comes, and as the player shows it
+    std::array<double, 3> m_told{}; // zoom and place the player knows
+    bool m_hasSound = false;
     double m_zoom = 1, m_little = 1; // little: small steps of a touchpad, until there is enough to see
     QPointF m_pan; // of the picture's centre from the widget's, in pixels
     QPointF m_pressed, m_last;

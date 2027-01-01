@@ -14,5 +14,5 @@ struct Now {
 };
 Now now(); // -1 is unknown
 QString line();
-void watch(QObject *parent); // writes it to the log once an hour
+void watch(QObject *parent); // writes it to the log once an hour, and at once when the window stood still for seconds
 } // namespace health

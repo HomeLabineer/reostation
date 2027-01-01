@@ -2973,6 +2973,71 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             }
             check("without the group all are back", button->isHidden() && live->group() == 0 && waitFor([&] { return live->playing() == online; }, 8000) && !entry(cameras, change));
         }
+        if (part == u"smooth") { // the window never stands still, whatever is changed
+            QList<int> there;
+            for (const Camera &c : w->cameras())
+                if (c.online)
+                    there << c.channel;
+            check("all play", waitFor([&] { return live->playing() == there.size(); }, 20000));
+            std::printf("      %d cameras\n", int(there.size()));
+            QElapsedTimer last;
+            qint64 worst = 0;
+            QTimer beat;
+            QObject::connect(&beat, &QTimer::timeout, [&] { worst = std::max(worst, last.restart()); });
+            const auto during = [&](const char *what, const std::function<void()> &change) {
+                waitFor([] { return false; }, 600);
+                worst = 0;
+                last.start();
+                beat.start(5);
+                change();
+                waitFor([] { return false; }, 1200);
+                worst = std::max(worst, last.elapsed());
+                beat.stop();
+                std::printf("      %s: it stood still for %lld ms at most\n", what, worst);
+                return worst;
+            };
+            qint64 most = 0;
+            for (const char *key : {"grid", "one-large", "two-large", "fitted", "pages-2", "fitted"})
+                most = std::max(most, during(key, [&] { live->setLayoutKey(QString::fromLatin1(key)); }));
+            most = std::max(most, during("a smaller window", [&] { w->resize(w->width() - 200, w->height() - 120); }));
+            most = std::max(most, during("ten sizes in a row", [&] {
+                for (int i = 0; i < 10; ++i) {
+                    w->resize(w->width() + (i % 2 ? 40 : -40), w->height());
+                    QCoreApplication::processEvents();
+                }
+            }));
+            most = std::max(most, during("one camera", [&] { live->maximise(second); }));
+            most = std::max(most, during("all again", [&] { live->maximise(-1); }));
+            most = std::max(most, during("full screen", [&] { w->setWindowState(Qt::WindowFullScreen); }));
+            most = std::max(most, during("a grid in full screen", [&] { live->setLayoutKey(QStringLiteral("grid")); }));
+            most = std::max(most, during("and back", [&] { w->setWindowState(Qt::WindowNoState); }));
+            live->edit();
+            LayoutEditor *ed = live->editor();
+            ed->setTiles(layouts::arrange(layouts::Preset::Grid, there, {}, QSizeF(ed->size())));
+            waitFor([] { return false; }, 300);
+            const auto drag = [&](const QPoint &from, const QPoint &by) { // as quickly as a mouse tells it
+                QTest::mousePress(ed, Qt::LeftButton, {}, from);
+                for (int i = 1; i <= 60; ++i) {
+                    QMouseEvent e(QEvent::MouseMove, from + by * i / 60, ed->mapToGlobal(from + by * i / 60), Qt::NoButton, Qt::LeftButton, {});
+                    QCoreApplication::sendEvent(ed, &e);
+                    if (i % 2 == 0)
+                        QCoreApplication::processEvents();
+                }
+                QTest::mouseRelease(ed, Qt::LeftButton, {}, from + by);
+            };
+            const QPoint middle(ed->width() / 2, ed->height() / 2);
+            live->maximise(-1);
+            waitFor([] { return false; }, 300);
+            const auto was = ed->tiles();
+            most = std::max(most, during("sixty steps of a drag in the editor", [&] { drag(middle / 2, middle / 4); }));
+            check("the drag did something", ed->tiles().size() == was.size() && !std::equal(was.begin(), was.end(), ed->tiles().begin(), [](const auto &a, const auto &b) { return a.rect == b.rect; }));
+            most = std::max(most, during("sixty steps of another size", [&] { drag(middle - QPoint(3, 3), -middle / 3); }));
+            QTest::keyClick(ed, Qt::Key_Escape);
+            check("nothing makes the window stand still", most < 1000); // on a fast computer 100 to 300
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         if (part == u"unseen") { // out of sight nothing is loaded, but for what someone listens to
             const auto rest = [](int ms) { waitFor([] { return false; }, ms); };
             const int usually = std::exchange(LiveView::unseenMs, 1500);
@@ -3404,6 +3469,20 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             shot(QStringLiteral("side-live"));
             const QString still = dir + QStringLiteral("/side-snapshot.png"), clip = dir + QStringLiteral("/side.mp4"), piece = dir + QStringLiteral("/side-part.mp4");
             check("so is a picture of it", live->view(wide)->saveSnapshot(still) && lying(QImage(still).size()));
+            {
+                QList<QSize> told; // Fluent comes upright: nothing of the turning may be left over
+                const auto c = QObject::connect(live->view(wide), &MpvWidget::videoSizeChanged, [&] { told << live->view(wide)->videoSize(); });
+                live->setClear(false);
+                check("Fluent comes after it", waitFor([&] { return live->view(wide)->hasPicture() && live->view(wide)->videoSize().width() < 1500; }, 12000));
+                waitFor([] { return false; }, 700);
+                live->setClear(true);
+                check("and Clear again", waitFor([&] { return live->view(wide)->hasPicture() && live->view(wide)->videoSize().width() > 1500; }, 12000));
+                waitFor([] { return false; }, 700);
+                for (const QSize &s : std::as_const(told))
+                    std::printf("      %d x %d\n", s.width(), s.height());
+                check("and never stood upright", told.size() == 2 && std::all_of(told.begin(), told.end(), lying));
+                QObject::disconnect(c);
+            }
             w->showPlayback(wide);
             pb->setClear(true);
             pb->goTo(when);

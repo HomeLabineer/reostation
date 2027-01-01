@@ -41,6 +41,7 @@ public:
 
     void setCameras(const QList<Camera> &cams);
     void setActive(bool on);
+    void hold(); // until the window has finished changing: each step would paint every picture anew
     void updateLabels(); // names, or the time with them, were turned on or off // streams only run while the page is on screen
     void maximise(int channel); // -1 returns to the layout
     int maximised() const { return m_single; }
@@ -151,6 +152,7 @@ private:
     void clearTiles();
     void sync();   // starts and stops streams to match what should be on screen
     void arrange();
+    bool m_held = false, m_missed = false;
     void play(Tile &t);
     void lookIfSeen();
     void lookAfter(); // Fluent: messages while a device is away, and the way back from RTSP

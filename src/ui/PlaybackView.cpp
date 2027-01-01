@@ -395,6 +395,7 @@ PlaybackView::Pane *PlaybackView::addPane(const Camera &cam)
     });
     connect(p->view, &MpvWidget::positionChanged, this, [this, p](double s) { moved(p, s); });
     connect(p->view, &MpvWidget::videoSizeChanged, this, &PlaybackView::arrange);
+    connect(p->view, &MpvWidget::soundTrackChanged, this, [this, p] { updateBar(p); });
     connect(p->view, &MpvWidget::started, this, [this, p] {
         p->over = false;
         updateBar(p);

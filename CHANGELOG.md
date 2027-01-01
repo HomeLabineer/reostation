@@ -2,6 +2,17 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.48.2 (2026-12-31)
+
+### Changed
+
+- The log says when the window stood still for more than three seconds
+
+### Fixed
+
+- With several cameras, the window could stop answering for seconds when the layout or its size changed, above all on slower computers
+- On Ubuntu and other GNOME desktops, the window couldn't be moved after ReoStation had started in full screen: its title was hidden under the bar at the top
+
 ## 0.48.1 (2026-12-31)
 
 ### Changed

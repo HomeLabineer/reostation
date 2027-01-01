@@ -277,6 +277,10 @@ MpvWidget::MpvWidget(Mode mode, QWidget *parent) : QOpenGLWidget(parent)
     mpv_request_log_messages(m_mpv, "error");
     mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, 0, "eof-reached", MPV_FORMAT_FLAG);
+    // Told, never asked for: an answer can take as long as the player waits for its next picture to be painted, and
+    // that is done by whoever is asking. With several cameras the window stood still for seconds.
+    mpv_observe_property(m_mpv, 0, "video-out-params", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, 0, "track-list", MPV_FORMAT_NODE);
     mpv_set_wakeup_callback(m_mpv, &MpvCallbacks::wake, this);
     connect(&Volumes::all(), &Volumes::changed, this, &MpvWidget::applyVolume);
 }
@@ -465,20 +469,6 @@ void MpvWidget::setAudioTrack(bool on)
     mpv_set_property_async(m_mpv, 0, "aid", MPV_FORMAT_STRING, &v);
 }
 
-bool MpvWidget::hasSoundTrack() const
-{
-    int64_t n = 0;
-    mpv_get_property(m_mpv, "track-list/count", MPV_FORMAT_INT64, &n);
-    for (int64_t i = 0; i < n; ++i) {
-        char *t = mpv_get_property_string(m_mpv, ("track-list/" + QByteArray::number(qlonglong(i)) + "/type").constData());
-        const bool audio = !qstrcmp(t, "audio");
-        mpv_free(t);
-        if (audio)
-            return true;
-    }
-    return false;
-}
-
 QSizeF MpvWidget::shownSize() const
 {
     const QSizeF v = m_videoSize.isEmpty() ? QSizeF(16, 9) : QSizeF(m_videoSize);
@@ -499,10 +489,12 @@ void MpvWidget::applyZoom()
     // Never drag the picture further than its own edge.
     const double mx = qMax(0.0, (s.width() - width()) / 2), my = qMax(0.0, (s.height() - height()) / 2);
     m_pan = {qBound(-mx, m_pan.x(), mx), qBound(-my, m_pan.y(), my)};
-    double zoom = std::log2(m_zoom), x = m_pan.x() / s.width(), y = m_pan.y() / s.height();
-    mpv_set_property_async(m_mpv, 0, "video-zoom", MPV_FORMAT_DOUBLE, &zoom);
-    mpv_set_property_async(m_mpv, 0, "video-pan-x", MPV_FORMAT_DOUBLE, &x);
-    mpv_set_property_async(m_mpv, 0, "video-pan-y", MPV_FORMAT_DOUBLE, &y);
+    const std::array<double, 3> now{std::log2(m_zoom), m_pan.x() / s.width(), m_pan.y() / s.height()};
+    static constexpr const char *names[] = {"video-zoom", "video-pan-x", "video-pan-y"};
+    for (size_t i = 0; i < now.size(); ++i)
+        if (double v = now[i]; v != m_told[i]) // each makes it paint again, also when nothing has changed
+            mpv_set_property_async(m_mpv, 0, names[i], MPV_FORMAT_DOUBLE, &v);
+    m_told = now;
     static_cast<Overlay *>(m_overlay)->zoom = m_zoom > 1 ? QStringLiteral("%1×").arg(m_zoom, 0, 'f', 1) : QString();
     m_overlay->update();
     if (!m_dragging)
@@ -663,6 +655,64 @@ QString MpvWidget::hwdec() const
     return out;
 }
 
+// What is true for the player as a whole, whichever video it is about: the same value isn't told a second time.
+bool MpvWidget::learn(const mpv_event_property *p)
+{
+    const auto *data = p->format == MPV_FORMAT_NODE ? static_cast<const mpv_node *>(p->data) : nullptr; // none without a video
+    const auto field = [](const mpv_node &in, const char *name) -> const mpv_node * {
+        for (int i = 0; in.format == MPV_FORMAT_NODE_MAP && i < in.u.list->num; ++i)
+            if (!qstrcmp(in.u.list->keys[i], name))
+                return &in.u.list->values[i];
+        return nullptr;
+    };
+    if (!qstrcmp(p->name, "track-list")) {
+        if (!data || data->format != MPV_FORMAT_NODE_ARRAY || !data->u.list->num) // between two videos
+            return true;
+        bool sound = false;
+        for (int i = 0; i < data->u.list->num; ++i)
+            if (const auto *type = field(data->u.list->values[i], "type"); type && type->format == MPV_FORMAT_STRING)
+                sound |= !qstrcmp(type->u.string, "audio");
+        if (sound != m_hasSound) {
+            m_hasSound = sound;
+            emit soundTrackChanged();
+        }
+        return true;
+    }
+    if (!qstrcmp(p->name, "video-out-params")) {
+        const auto number = [&](const char *name) {
+            const auto *n = data ? field(*data, name) : nullptr;
+            return n && n->format == MPV_FORMAT_INT64 ? int(n->u.int64) : 0;
+        };
+        m_raw = {number("w"), number("h")};
+        m_shown = {number("dw"), number("dh")};
+        if (m_mode == Mode::File && number("rotate") % 180) // a stream has none, and may still show ours from before
+            m_shown.transpose();
+        if (m_picture)
+            shape();
+        return true;
+    }
+    return false;
+}
+
+void MpvWidget::shape()
+{
+    if (m_raw.isEmpty() || m_shown.isEmpty()) // it will be told
+        return;
+    // Files say themselves how to turn them; these streams don't.
+    const bool sideways = m_mode != Mode::File && arrivesSideways(m_raw.width(), m_raw.height());
+    if (sideways != m_sideways) {
+        m_sideways = sideways;
+        int64_t turn = sideways ? 270 : 0;
+        mpv_set_property_async(m_mpv, 0, "video-rotate", MPV_FORMAT_INT64, &turn);
+    }
+    const QSize size = sideways ? m_raw.transposed() : m_shown;
+    if (m_videoSize == size)
+        return;
+    m_videoSize = size;
+    applyZoom();
+    emit videoSizeChanged();
+}
+
 void MpvWidget::handleEvents()
 {
     for (;;) {
@@ -687,33 +737,14 @@ void MpvWidget::handleEvents()
             m_current = static_cast<const mpv_event_start_file *>(e->data)->playlist_entry_id;
             continue;
         }
+        if (e->event_id == MPV_EVENT_PROPERTY_CHANGE && learn(static_cast<const mpv_event_property *>(e->data)))
+            continue;
         if (m_wanted < 0 || m_current != m_wanted)
             continue;
         if (e->event_id == MPV_EVENT_PLAYBACK_RESTART) {
             m_picture = true;
             m_seeking = m_over = false;
-            int64_t w = 0, h = 0;
-            mpv_get_property(m_mpv, "dwidth", MPV_FORMAT_INT64, &w);
-            mpv_get_property(m_mpv, "dheight", MPV_FORMAT_INT64, &h);
-            // Files say themselves how to turn them; these streams don't.
-            int64_t rawWide = 0, rawHigh = 0;
-            mpv_get_property(m_mpv, "video-params/w", MPV_FORMAT_INT64, &rawWide);
-            mpv_get_property(m_mpv, "video-params/h", MPV_FORMAT_INT64, &rawHigh);
-            const bool sideways = m_mode != Mode::File && arrivesSideways(int(rawWide), int(rawHigh));
-            if (sideways != m_sideways) {
-                m_sideways = sideways;
-                int64_t turn = sideways ? 270 : 0;
-                mpv_set_property(m_mpv, "video-rotate", MPV_FORMAT_INT64, &turn);
-            }
-            if (sideways) {
-                w = rawHigh;
-                h = rawWide;
-            }
-            if (w > 0 && h > 0 && m_videoSize != QSize(int(w), int(h))) {
-                m_videoSize = QSize(int(w), int(h));
-                applyZoom();
-                emit videoSizeChanged();
-            }
+            shape();
             setMessage({});
             emit started();
         } else if (e->event_id == MPV_EVENT_END_FILE) {

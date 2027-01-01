@@ -156,6 +156,7 @@ private:
     void offerSave(const QList<Camera> &offered, const QList<int> &channels, const QDateTime &from, const QDateTime &to, const QDeadlineTimer &ready, const QString &name);
     void note(const QString &text, const QString &action = {}, const std::function<void()> &run = {});
     void placeToast();
+    void firstWindow();
     void applyFull();
     void applySidebars(); // shows what is wanted, as far as there is room
     void applyNight();
@@ -225,6 +226,7 @@ private:
     bool m_applyLater = false, m_shown = false, m_hidden = false;
     bool m_alone = false; // started in full screen: maybe nobody is there
     bool m_openedFull = false; // and was never anything else
+    bool m_leaving = false; // full screen, because someone wants it
     QList<Camera> m_cams;
     QString m_error;
     QStackedWidget *m_pages;
