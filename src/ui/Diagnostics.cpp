@@ -179,6 +179,11 @@ Scrubber scrubber(const State &s)
         x.hide(c.name, QStringLiteral("<camera %1>").arg(++n));
         x.hide(c.uid, QStringLiteral("<id>"));
     }
+    for (const QString &name : s.settings.reportNames) // those of devices that can't be reached now, and older ones
+        x.hide(name, QStringLiteral("<camera>"));
+    for (const CameraGroup &g : s.settings.groups)
+        x.hide(g.name, QStringLiteral("<group>"));
+    x.hide(s.settings.clipFolder, QStringLiteral("<clip folder>"));
     x.hide(QSysInfo::machineHostName(), QStringLiteral("<computer>"));
     x.hide(qEnvironmentVariable("USER"), QStringLiteral("<user>"));
     x.hide(qEnvironmentVariable("USERNAME"), QStringLiteral("<user>")); // Windows

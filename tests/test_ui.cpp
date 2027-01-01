@@ -200,6 +200,22 @@ private slots:
         s.save();
         QVERIFY(!Settings::load().previews && !Settings::load().dayColumn);
 
+        // Clocks that are wrong, as on a dial: also where summer time begins or ends on the way.
+        const QDateTime noon(QDate(2026, 7, 10), QTime(12, 0));
+        QCOMPARE(devices::moved(noon, 0), noon);
+        QCOMPARE(devices::moved(noon, -190 * 86400), QDateTime(QDate(2026, 1, 1), QTime(12, 0)));
+        QCOMPARE(devices::moved(QDateTime(QDate(2026, 1, 1), QTime(12, 0)), 190 * 86400), noon);
+
+        // A report leaves names out also while the cameras they belong to can't be reached, and after they were changed.
+        s.remember({"Front Porch", "Barn", ""});
+        s.remember({"Barn", "Old Mill"});
+        QCOMPARE(s.reportNames, QStringList({"Front Porch", "Barn", "Old Mill"}));
+        s.save();
+        QCOMPARE(Settings::load().reportNames, s.reportNames);
+        for (int i = 0; i < 400; ++i)
+            s.remember({QString("Camera %1").arg(i)});
+        QVERIFY(s.reportNames.size() == 300 && s.reportNames.last() == "Camera 399");
+
         // A recorder is removed.
         groups::forget(all, 1);
         QVERIFY(all.size() == 2 && all[0].cameras == (QSet<int>{0, 1}));
@@ -977,6 +993,21 @@ private slots:
         QCOMPARE(names({drive}, all), QStringList("Drive 00:08:30"));
         QCOMPARE(names({porch, drive}, all, 2), QStringList({"Porch 00:09:00", "Drive 00:08:30"}));
         QVERIFY(names({porch, drive}, 0).isEmpty() && names({}, all).isEmpty());
+        // A recorder whose clock is three hours ahead: in the order things really happened.
+        Camera barn;
+        barn.channel = devices::Span;
+        barn.name = "Barn";
+        devices::setAhead(1, 3 * 3600);
+        store.learn(barn.channel, day, day.startOfDay(), now.addSecs(3 * 3600), {{now.addSecs(3 * 3600 - 300), now.addSecs(3 * 3600 - 290), D::Person}, {now.addSecs(3 * 3600 - 2400), now.addSecs(3 * 3600 - 2390), D::Person}});
+        QCOMPARE(names({porch, barn}, recent::Usual), QStringList({"Porch 00:09:00", "Barn 03:05:00", "Porch 23:59:50", "Barn 02:30:00"}));
+        QVERIFY(store.found(barn.channel, day));
+        store.clockSetBack(0, now);
+        QVERIFY(store.found(barn.channel, day) && store.found(0, day)); // up to now is fine
+        store.clockSetBack(1, now.addSecs(60));
+        QVERIFY(!store.found(barn.channel, day) && store.found(0, day));
+        store.learn(barn.channel, day, day.startOfDay(), now, {{now.addSecs(3 * 3600 - 300), now.addSecs(3 * 3600 - 290), D::Person}});
+        devices::remove(1);
+        QCOMPARE(names({barn}, recent::Usual), QStringList()); // or it would be hours from now
         // A busy day doesn't take long, and the longer one of two that began together counts.
         EventStore busy;
         QList<D> many;

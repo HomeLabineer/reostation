@@ -87,6 +87,7 @@ public:
     QString lastNotice() const { return m_lastNotice; } // on the desktop
     QString lastTold() const { return m_lastTold; } // about who is there, in the window or on the desktop
     void report();
+    QStringList reportNames() const { return m_settings.reportNames; }
     Sidebar *dayColumn() const { return m_dayColumn; }
     CameraWindow *openWindow(int channel); // of its own; there is one for each camera at most
     void showMoment(int channel, const QDateTime &at); // in the recordings, from a little earlier
@@ -126,6 +127,7 @@ private:
     void unlock(const Settings::Recorder &r); // gets the password and connects
     void settle(bool now); // shows the cameras once every recorder has answered or had its time
     void apply();
+    void askClock(int number);
     void clockSeen(int number, qint64 ahead);
     void tellClocks();
     void gather(); // all cameras in reach, into m_cams
@@ -219,6 +221,7 @@ private:
     int m_attempts = 0;
     QHash<int, qint64> m_clocks; // recorders whose clock is off, still to be told
     QSet<QString> m_clocksAsked, m_clocksTold; // by address, once each
+    QHash<int, int> m_clockLooks; // how often one that is off was asked again
     QSet<int> m_applied; // recorders whose cameras are shown
     QStringList m_missing; // told about
     QString m_lastTold, m_lastNotice;

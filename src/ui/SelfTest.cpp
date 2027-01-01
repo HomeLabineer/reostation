@@ -2489,7 +2489,7 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             check("what was there still is, and the other day is on its way", list->items().size() >= 9 && list->heads().size() == 2 && list->heads()[0].rows == 9);
             shot(QStringLiteral("days-looking"));
             check("then both are there, the newest first", wait() && from() == QList{last, before} && list->items().size() == 18);
-            check("the button names them", button->text() == QStringLiteral("23 – 24 Dec"));
+            check("the button names them", button->text().startsWith(QStringLiteral("23 – 24 Dec"))); // and the year, if it isn't this one
             click(last.addDays(-4), Qt::ControlModifier);
             check("a day without recordings, too", wait() && list->heads().size() == 3 && list->heads()[2].about == u"No events" && button->text() == u"3 days");
             rest(200);
@@ -4179,6 +4179,53 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
             QApplication::exit(failures ? 1 : 0);
             return;
         }
+        if (part == u"behind") { // AHEAD=... as for the part last: what happens now is looked for by the recorder's clock, not by this computer's
+            check("its clock is known", waitFor([&] { return devices::now(first).date() == when.date(); }, 15000));
+            RecentAlerts *ra = w->recent();
+            w->setRecent(true);
+            check("the latest alerts are those of its own last hour", waitFor([&] { return !ra->items().isEmpty() && ra->items().first().what.start.secsTo(devices::now(first)) < 3600; }, 25000));
+            waitFor([&] { return ra->hasPicture(0); }, 10000);
+            const QString age = ra->list()->item(0) ? ra->list()->item(0)->text() : QString();
+            std::printf("      %s, %s\n", qPrintable(ra->items().isEmpty() ? QString() : ra->items().first().what.start.toString(Qt::ISODate)), qPrintable(age));
+            check("and it says how long ago they were", age.contains(QStringLiteral("min ago")) || age == RecentAlerts::tr("Just now"));
+            live->maximise(first);
+            if (!live->timeline()->isVisible())
+                live->findChild<QToolButton *>(QStringLiteral("stripButton"))->click();
+            check("the timeline below live video shows its day", waitFor([&] { return live->timeline()->isVisible() && live->eventsKnown() > 0; }, 15000) && live->timeline()->timeOf(0).date() == when.date());
+            waitFor([] { return false; }, 1500);
+            shot(QStringLiteral("behind-live"));
+#ifndef Q_OS_WIN
+            AlertSettings *a = w->alertSettings();
+            waitFor([&] { return a->box(first, Detection::Person) != nullptr; }, 5000);
+            if (auto *on = a->findChildren<QCheckBox *>().first(); !on->isChecked())
+                on->click();
+            if (auto *b = a->box(first, Detection::Person); b && !b->isChecked())
+                b->click();
+            QDBusInterface desk(QStringLiteral("io.github.homelabineer.Test"), QStringLiteral("/Test"), QStringLiteral("io.github.homelabineer.Test"));
+            desk.call(QStringLiteral("Hold"), true);
+            w->setTray(true);
+            w->close();
+            waitFor([&] { return !w->isVisible(); }, 3000);
+            order(QStringLiteral("ahead %1").arg(QDateTime::currentDateTime().secsTo(when.addSecs(5)))); // while there is footage
+            emit w->settingsPage()->clockChanged(0);
+            waitFor([&] { return qAbs(devices::now(first).secsTo(when)) < 15; }, 5000);
+            w->door()->take("<body><AlarmEventList><AlarmEvent><channelId>0</channelId><status>MD</status><AItype>people</AItype></AlarmEvent></AlarmEventList></body>");
+            waitFor([&] { return QDBusReply<QString>(desk.call(QStringLiteral("Last"))).value().contains(w->cameras()[0].name); }, 5000);
+            desk.call(QStringLiteral("Press"), QStringLiteral("recording"));
+            check("an alert opens the recording of that moment", waitFor([&] { return w->isVisible() && pb->isVisible() && pb->now().isValid(); }, 5000) && qAbs(pb->now().secsTo(devices::now(first))) < 30);
+            std::printf("      %s, and its clock says %s\n", qPrintable(pb->now().toString(Qt::ISODate)), qPrintable(devices::now(first).toString(Qt::ISODate)));
+            desk.call(QStringLiteral("Hold"), false);
+#endif
+            order(QStringLiteral("ahead 0")); // someone sets it
+            emit w->settingsPage()->clockChanged(0);
+            check("once its clock is right, that counts at once", waitFor([&] { return qAbs(devices::ahead(first)) < 3; }, 5000));
+            w->showLive();
+            live->maximise(first);
+            check("for the timeline as well", waitFor([&] { return live->timeline()->timeOf(0).date() == QDate::currentDate(); }, 15000));
+            std::printf("%d failure(s)\n", failures);
+            QApplication::exit(failures ? 1 : 0);
+            return;
+        }
         if (part == u"last") { // AHEAD=... so that it is Christmas Eve for the recorder: the last minutes from live view
             const auto openLast = [&](const char *text) -> SaveDialog * {
                 w->showLive();
@@ -4656,6 +4703,12 @@ void runSelfTest(MainWindow *w, const QString &dir, const QString &at, const QSt
                     for (const QString &x : std::as_const(leaks))
                         std::printf("      leaks: %s\n", qPrintable(x == cabin.ep.password ? QStringLiteral("the password") : x));
                     check("with nothing private in it", leaks.isEmpty());
+                    // After a crash, and with none of them in reach, only the settings know the names in the log.
+                    diagnostics::State gone;
+                    gone.settings.remember(w->reportNames());
+                    const QString alone = diagnostics::scrubber(gone).clean(QStringLiteral("Front Yard (Cabin): Person, Backyard, Driveway, Can't reach Boathouse"));
+                    std::printf("      %s\n", qPrintable(alone));
+                    check("also of devices that can't be asked", !alone.contains(u"Yard") && !alone.contains(u"Cabin") && !alone.contains(u"Back") && !alone.contains(u"Drive") && !alone.contains(u"Boat") && alone.contains(u"Person"));
                     check("and with what helps", t.contains(QStringLiteral(REOSTATION_VERSION)) && t.contains(QStringLiteral("firmware v1.0.0")) && t.contains(QStringLiteral("1920 x 1080")) && t.contains(QStringLiteral("Log")) && t.contains(QStringLiteral("not connected")));
                     d->reject();
                 }

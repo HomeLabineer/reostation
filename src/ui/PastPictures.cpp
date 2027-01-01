@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "PastPictures.h"
+#include "Devices.h"
 #include "EventStore.h"
 
 #include <QCoreApplication>
@@ -198,7 +199,7 @@ void PastPictures::taken(int channel, const QString &name, const QDateTime &at, 
     }
     m_failures = 0;
     m_near.insert(name, new QImage(image));
-    if (at.secsTo(QDateTime::currentDateTime()) > 60) // what is still being written may yet change
+    if (at.secsTo(devices::now(channel)) > 60) // what is still being written may yet change
         QThreadPool::globalInstance()->start([folder = m_folder, name, image] {
             QDir().mkpath(folder);
             QSaveFile f(folder + u'/' + name);

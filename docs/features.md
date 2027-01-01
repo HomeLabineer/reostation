@@ -61,7 +61,7 @@ The long list. It will move to the docs website later.
 ## Devices
 
 - Several recorders together, and cameras without one, with the recordings on their memory card.
-- ReoStation tells you once if a device's clock is more than 30 seconds off from your computer's, since recordings and events carry the device's time. It never sets the clock itself.
+- ReoStation tells you once if a device's clock is more than 30 seconds off from your computer's, since recordings and events carry the device's time. Recent alerts, the timeline below live video and the Recording button of an alert still find the right moment. It never sets the clock itself.
 - If a device's certificate changes, ReoStation refuses to sign in until you say it's fine. It also refuses devices that only offer outdated encryption.
 - That check covers ReoStation's web connection to the device. Video arrives over Reolink's other connections, which have no certificate, so only use ReoStation on a network you trust.
 

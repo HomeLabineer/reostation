@@ -680,7 +680,7 @@ void SettingsPage::save()
     if (m_saving || !changes())
         return;
     QStringList risks;
-    bool pictures = false, labels = false;
+    bool pictures = false, labels = false, clock = false;
     QString name;
     struct Job {
         device::Group group;
@@ -694,6 +694,7 @@ void SettingsPage::save()
         const auto &g = m_page.groups[i];
         jobs << Job{g, c};
         labels |= g.command == u"Osd";
+        clock |= g.command == u"Time" || g.command == u"Ntp";
         pictures |= g.command == u"Enc" || g.command == u"NetPort";
         for (const Field &f : g.fields) {
             if (!c.contains(f.path))
@@ -748,7 +749,7 @@ void SettingsPage::save()
                 break;
             }
         return d;
-    }, [=, this](const Done &d) {
+    }, [=, this, number = device().number](const Done &d) {
         m_saving = false;
         if (!d.error.isEmpty())
             emit message(tr("Some changes couldn't be saved. %1").arg(d.error));
@@ -764,6 +765,8 @@ void SettingsPage::save()
                 emit picturesChanged();
             if (labels)
                 emit labelsChanged();
+            if (clock)
+                emit clockChanged(number);
         }
     }, [this](const QString &e) {
         m_saving = false;

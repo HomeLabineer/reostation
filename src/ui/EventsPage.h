@@ -39,6 +39,7 @@ public:
     // Goes to exactly this event and plays it once the page is shown. It is in the list even if the buttons or the
     // chosen cameras would leave it out; those stay as they are, and touching them ends the exception.
     void openEvent(const EventList::Item &event);
+    void clockSetBack(int number); // of that recorder: some of what it was asked has to be asked again
     void setDay(const QDate &day) { setDays({day}); }
     void setDays(const QList<QDate> &days); // in any order; only until today, and no more than DayChoice::Most
     QDate day() const { return m_days.first(); } // the newest one

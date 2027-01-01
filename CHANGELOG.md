@@ -2,6 +2,17 @@
 
 Every version lists what was **added**, **changed**, **fixed** or **removed**, and anything about **security**.
 
+## 0.48.3 (2027-01-01)
+
+### Changed
+
+- If a recorder's clock is wrong, recent alerts, the timeline below live video and the Recording button of an alert now go by that clock, so they show the right moment. Alerts of several recorders are in the order they happened. ReoStation checks the clocks once an hour, and when you change them in the settings
+
+### Fixed
+
+- With several devices, one that was switched off could keep the others from connecting for 15 seconds or more
+- Reports of a problem could contain the names of cameras that couldn't be reached at that moment, of camera groups and of saved clips
+
 ## 0.48.2 (2026-12-31)
 
 ### Changed

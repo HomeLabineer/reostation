@@ -179,7 +179,8 @@ void AlertList::setItems(const QList<Item> &items, const QDateTime &now)
         QListWidgetItem *w = item(i);
         const Detection &d = items[i].what;
         const bool several = !items[i].each.isEmpty();
-        const QString when = several ? recent::during(d.start, items[i].last, now) : items[i].inside ? d.start.toString(QStringLiteral("HH:mm:ss")) : recent::when(d.start, now), what = Timeline::names(d.kinds);
+        const QDateTime there = devices::moved(now, devices::ahead(items[i].channel)); // where it was recorded
+        const QString when = several ? recent::during(d.start, items[i].last, there) : items[i].inside ? d.start.toString(QStringLiteral("HH:mm:ss")) : recent::when(d.start, there), what = Timeline::names(d.kinds);
         const QString exact = d.start.toString(QStringLiteral("ddd d MMM, HH:mm:ss")) + (several ? u'–' + items[i].last.toString(QStringLiteral("HH:mm:ss")) : QString());
         const QString many = several ? tr("%1 sightings").arg(items[i].each.size()) : QString(), hint = items[i].open ? tr("Click to hide them") : tr("Click to see each one");
         const std::pair<int, QString> texts[] = {{Qt::DisplayRole, when}, {Qt::AccessibleTextRole, QStringLiteral("%1, %2, %3").arg(what, items[i].camera, when) + (several ? QStringLiteral(", ") + many + QStringLiteral(", ") + (items[i].open ? tr("open") : tr("closed")) : many)},

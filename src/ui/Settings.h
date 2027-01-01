@@ -69,6 +69,8 @@ struct Settings {
     int recentKinds = Detection::Person | Detection::Vehicle | Detection::Animal; // of those with a button there
     bool recentOnScreen = true; // of the cameras on screen, or else of these; empty for all
     QSet<int> recentCameras;
+    QStringList reportNames; // what the cameras are or were called, so a report leaves that out also while they can't be reached
+    void remember(const QStringList &names); // the newest last; not all of them forever
     QString pin; // see PinLock; empty when the settings are open to anyone
     static inline bool readOnly = false; // for tests
     static Settings load();

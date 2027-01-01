@@ -1257,6 +1257,8 @@ int main(int argc, char **argv)
                 rest.isEmpty() ? stage.full.clear() : void(stage.full << rest.toInt() - 1);
             else if (what == u"refuse") // SetImage 2: the second camera takes no picture settings; without anything, all do again
                 rest.isEmpty() ? stage.refuses.clear() : void(stage.refuses << rest);
+            else if (what == u"ahead") // what its clock says from now on, in seconds
+                stage.ahead = rest.toInt();
             else if (what == u"cut")
                 stage.cut = rest;
             else if (what == u"hub")

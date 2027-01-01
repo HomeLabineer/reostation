@@ -533,7 +533,7 @@ LiveView::LiveView(QWidget *parent, bool alone) : QWidget(parent), m_alone(alone
     pictures->addLayout(below);
     box->addLayout(pictures, 1);
     const auto open = [this](const QDateTime &at) {
-        if (m_single >= 0 && at < QDateTime::currentDateTime().addSecs(-5))
+        if (m_single >= 0 && at < devices::now(m_single).addSecs(-5))
             emit recordingRequested(m_single, at);
     };
     connect(m_strip, &Timeline::timePicked, this, open);
@@ -1383,7 +1383,7 @@ void LiveView::showStrip()
         m_stripFor = devices::firstLens(m_single);
         m_stripUntil = {};
         m_stripEvents.clear();
-        m_strip->setDay(QDate::currentDate());
+        m_strip->setDay(devices::now(m_single).date());
     }
     if (!m_stripTimer->isActive()) {
         m_stripTimer->start();
@@ -1394,8 +1394,8 @@ void LiveView::showStrip()
 void LiveView::fillStrip()
 {
     static constexpr int kHours = 4;
-    const QDateTime now = QDateTime::currentDateTime(), dawn = now.date().startOfDay();
-    if (m_stripUntil.isValid() && m_stripUntil.date() != now.date()) { // midnight
+    const QDateTime now = devices::now(m_stripFor), dawn = now.date().startOfDay(); // what is on it has the times of the recorder
+    if (m_stripUntil.isValid() && (m_stripUntil.date() != now.date() || m_stripUntil > now.addSecs(5))) { // midnight, or its clock was set back
         m_stripUntil = {};
         m_stripEvents.clear();
         m_stripFootage.clear();

@@ -3,6 +3,7 @@
 // The latest alerts beside live video, with the best picture of each. Everything it finds and every picture it makes
 // goes into the store of the events page, and the other way round, so nothing is asked for twice.
 #pragma once
+#include "Devices.h"
 #include "AlertList.h"
 #include "Alerts.h"
 #include "Groups.h"
@@ -87,10 +88,12 @@ private:
         QDate day;
     };
     QDateTime now() const { return clock ? clock() : QDateTime::currentDateTime(); }
+    QDateTime now(int channel) const { return clock ? clock() : devices::now(channel); } // as its recorder's clock shows it
     void next(); // gets what is needed most, one thing at a time
     bool mayAsk(const Camera &c) const;
     bool rests(const Rest &r) const { return r.until > m_time.elapsed(); }
     void fail(Rest &r, int factor = 1);
+    void add(Ask &a, const Camera &c, const QDate &day, const std::function<bool(const QDate &day)> &needed) const;
     std::optional<Ask> news() const, older() const, changes() const;
     std::optional<EventList::Item> pictureless() const;
     void search(const Ask &a);

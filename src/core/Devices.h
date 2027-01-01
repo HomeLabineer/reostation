@@ -4,6 +4,7 @@
 // those of recorder 1 from 1000 and so on. Only what goes to a device uses its own numbers, see wire().
 #pragma once
 #include "BcSession.h"
+#include <QDateTime>
 #include <QList>
 
 struct Device {
@@ -33,5 +34,11 @@ void remove(int number);
 QList<Device> all(); // by number
 Device get(int number); // not valid() if there is no such recorder
 inline Device of(int channel) { return get(numberOf(channel)); }
+
+// What a device recorded is found by its own clock, and that may be wrong by hours after a power cut or when the clocks change.
+void setAhead(int number, qint64 seconds); // of this computer's
+qint64 ahead(int channel); // 0 until it was asked
+QDateTime moved(const QDateTime &t, qint64 seconds); // as on a dial, so that summer time begins or ends for neither clock on the way
+inline QDateTime now(int channel) { return moved(QDateTime::currentDateTime(), ahead(channel)); } // as its clock shows it
 
 } // namespace devices

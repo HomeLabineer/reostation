@@ -11,6 +11,7 @@ namespace logbook {
 void add(const QString &area, const QString &text);
 void addNew(const QString &area, const QString &text); // unless its text was just added, from whatever area
 void secret(const QString &what); // never to be written, such as a password
+void names(const QString &folder); // what is in it has names people thought of, so those aren't written
 QStringList last(int lines);
 void clear();
 

@@ -481,6 +481,21 @@ int EventsPage::askedAt() const
     return at;
 }
 
+static constexpr int kJitter = 5; // seconds: a recorder tells its time to the second
+
+// By the recorder's clock. There is nothing to find in a day it hasn't reached, and what was found later than now was found before its clock was set back.
+static bool outdated(const EventStore::Found &f, const QDate &day, const QDateTime &now)
+{
+    return day <= now.date() && (f.until > now.addSecs(kJitter) || (!f.whole(day) && f.until.secsTo(now) > 110));
+}
+
+void EventsPage::clockSetBack(int number)
+{
+    const QDateTime now = devices::now(devices::base(number));
+    m_store.clockSetBack(number, now);
+    m_found.removeIf([&](const auto &i) { return devices::numberOf(i.key().first) == number && i->until > now; });
+}
+
 // What the alerts beside live video have found since.
 bool EventsPage::takeKnown()
 {
@@ -490,7 +505,8 @@ bool EventsPage::takeKnown()
         for (const Camera &c : std::as_const(m_cams)) {
             const auto *known = m_store.found(c.channel, day);
             const auto mine = m_found.constFind({c.channel, day});
-            if (!known || (day != today && !known->whole(day)) || (mine != m_found.constEnd() && known->until <= mine->until))
+            const QDateTime there = devices::now(c.channel).addSecs(kJitter);
+            if (!known || (day != today && !known->whole(day)) || known->until > there || (mine != m_found.constEnd() && known->until <= mine->until && mine->until <= there))
                 continue;
             m_found[{c.channel, day}] = *known;
             any = true;
@@ -862,10 +878,9 @@ void EventsPage::next()
     for (const QDate &d : std::as_const(m_days))
         if (find(d, false))
             return;
-    const QDateTime clock = QDateTime::currentDateTime();
     for (const QDate &d : std::as_const(m_days)) // today, or a day that was today when it was looked up
         for (const Camera &c : std::as_const(m_cams))
-            if (const auto f = m_found.constFind({c.channel, d}); c.online && f != m_found.constEnd() && !f->whole(d) && f->until.secsTo(clock) > 110) {
+            if (const auto f = m_found.constFind({c.channel, d}); c.online && f != m_found.constEnd() && outdated(*f, d, devices::now(c.channel))) {
                 findEvents(c, d);
                 return;
             }
@@ -875,7 +890,7 @@ void EventsPage::findEvents(const Camera &cam, const QDate &day)
 {
     const auto job = m_job = std::make_shared<EventJob>();
     m_jobDay = day;
-    const QDateTime asked = QDateTime::currentDateTime();
+    const QDateTime asked = devices::now(cam.channel);
     runAsync(this, [job, ep = devices::of(cam.channel).ep, cam, day] {
         QList<Detection> found;
         job->run(ep, [&](bc::Session &s) { found = recordings::detections(s, cam, QDateTime(day, QTime(0, 0)), QDateTime(day, QTime(23, 59, 59))); });
