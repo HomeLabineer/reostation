@@ -832,6 +832,35 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(bc::Error, care::startUpdate(http));
         QCOMPARE(sent.size(), before);
     }
+    void aSilentDeviceHoldsUpNobody()
+    {
+        QSemaphore asked, go;
+        std::atomic<int> logins{0};
+        NvrHttp::standIn = [&](const QString &c, const QJsonObject &p) -> QJsonObject {
+            if (c != "Login")
+                return {{"code", 0}, {"value", QJsonObject{{"DevInfo", QJsonObject{{"model", "M"}, {"name", "N"}, {"channelNum", 1}}}}}};
+            ++logins;
+            if (p["User"].toObject()["userName"] == "silent") {
+                asked.release();
+                go.acquire();
+            }
+            return {{"code", 0}, {"value", QJsonObject{{"Token", QJsonObject{{"name", "t"}}}}}};
+        };
+        const auto undo = qScopeGuard([] { NvrHttp::standIn = {}; NvrHttp::signOut(); });
+        const auto ask = [](const char *user) { return [user] { NvrHttp(bc::Endpoint{"192.0.2.1", 9000, user, "x"}, {}).about(); }; };
+        const std::unique_ptr<QThread> silent(QThread::create(ask("silent"))), again(QThread::create(ask("silent"))), other(QThread::create(ask("other")));
+        silent->start();
+        QVERIFY(asked.tryAcquire(1, 5000));
+        again->start();
+        other->start();
+        const bool through = other->wait(3000);
+        const bool waits = !again->wait(200); // the same device is still asked by one at a time
+        go.release(2);
+        QVERIFY(silent->wait(5000) && again->wait(5000) && other->wait(5000));
+        QVERIFY(through);
+        QVERIFY(waits);
+        QCOMPARE(logins.load(), 2); // and then they share the sign-in
+    }
     void reportsKeepSecrets()
     {
         Scrubber s;
@@ -862,6 +891,18 @@ private slots:
         };
         for (const auto &[in, out] : all)
             QCOMPARE(s.clean(in), QString(out));
+        // What people call things, and what they call a clip.
+        QCOMPARE(s.clean("said: Saved the group “Back of the house”. You can pick it"), "said: Saved the group “<name>”. You can pick it");
+        s.hide("Barn  East", "<camera 4>");
+        QCOMPARE(s.clean("Barn  East and Barn East"), "<camera 4> and <camera 4>");
+        logbook::clear();
+        logbook::names("/srv/old clips");
+        logbook::names("/srv/my clips/");
+        logbook::add("said", "Saved to /srv/my clips/2026-12-24 The dog's leg/a b.mp4");
+        logbook::add("said", "Saved to /srv/old clips/Birthday");
+        logbook::add("said", "Couldn't create the folder /srv/my clips");
+        const auto kept = logbook::last(3);
+        QVERIFY(kept[0].endsWith("Saved to /srv/my clips/…") && kept[1].endsWith("Saved to /srv/old clips/…") && kept[2].endsWith("the folder /srv/my clips"));
         s.place("garage.family.example", "<address 3>");
         QCOMPARE(s.clean("Yard at garage.family.example, 192.0.2.9", false), "Yard at <address 3>, <address>"); // without the names
         logbook::clear();

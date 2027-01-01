@@ -86,6 +86,7 @@ Settings Settings::load()
             out << n.toInt();
         return out;
     };
+    s.reportNames = f.value(QStringLiteral("report/names")).toStringList();
     s.noLight = numbers(QStringLiteral("buttons/noLight"));
     s.eventCameras = numbers(QStringLiteral("events/cameras"));
     s.eventsByCamera = f.value(QStringLiteral("events/byCamera"), s.eventsByCamera).toBool();
@@ -209,6 +210,7 @@ void Settings::save() const
         f.setValue(g + QStringLiteral("certificate"), r.certificate);
         f.setValue(g + QStringLiteral("keyring"), r.keyring);
     }
+    reportNames.isEmpty() ? f.remove(QStringLiteral("report/names")) : f.setValue(QStringLiteral("report/names"), reportNames);
     f.setValue(QStringLiteral("devices/next"), next);
     f.setValue(QStringLiteral("clips/folder"), clipFolder);
     f.sync();
@@ -230,6 +232,16 @@ secrets::Attributes Settings::Recorder::keyringEntry() const
     for (const QString &p : keyring.split(u',', Qt::SkipEmptyParts))
         a[p.section(u'=', 0, 0).trimmed()] = p.section(u'=', 1).trimmed();
     return a;
+}
+
+void Settings::remember(const QStringList &names)
+{
+    for (const QString &n : names) {
+        reportNames.removeAll(n);
+        if (!n.trimmed().isEmpty())
+            reportNames << n;
+    }
+    reportNames = reportNames.last(qMin<qsizetype>(reportNames.size(), 300));
 }
 
 const Settings::Recorder *Settings::recorder(int number) const

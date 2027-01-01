@@ -146,6 +146,7 @@ MainWindow::MainWindow()
     setWindowTitle(tr("ReoStation"));
     resize(1440, 880);
     m_settings = Settings::load();
+    logbook::names(m_settings.clipFolder);
     Settings::unsaved = [w = QPointer<MainWindow>(this)](const QString &file) {
         if (w) // not in the middle of whatever is saving
             QTimer::singleShot(0, w, [w, file] { w->note(tr("Couldn't save your settings to %1. Check your free disk space and folder permissions.").arg(file)); });
@@ -621,6 +622,18 @@ MainWindow::MainWindow()
     });
     connect(m_setup, &SettingsPage::restartRequested, this, &MainWindow::restartCamera);
     connect(m_setup, &SettingsPage::labelsChanged, this, &MainWindow::readLabels);
+    connect(m_setup, &SettingsPage::clockChanged, this, [this](int number) {
+        m_clockLooks.remove(number);
+        askClock(number);
+        QTimer::singleShot(15'000, this, [this, number] { askClock(number); }); // a time server may need a moment
+    });
+    auto *clocks = new QTimer(this); // they drift, and not every device knows when summer time begins
+    connect(clocks, &QTimer::timeout, this, [this] {
+        for (const Device &d : devices::all())
+            if (const Link l = m_links.value(d.number); l.ready && !(d.single && std::ranges::any_of(l.cams, &Camera::battery))) // those should sleep
+                askClock(d.number);
+    });
+    clocks->start(3'600'000);
     connect(m_setup, &SettingsPage::picturesChanged, this, [this] { m_recorder->setDevice(devices::get(m_recorder->number()), firstLenses(m_cams)); });
     m_settle = new QTimer(this);
     m_settle->setSingleShot(true);
@@ -716,6 +729,7 @@ QWidget *MainWindow::programSettings()
         if (d.isEmpty())
             return;
         m_settings.clipFolder = d;
+        logbook::names(d);
         m_settings.save();
         m_folder->setText(d);
     });
@@ -1176,7 +1190,7 @@ void MainWindow::notify(int key, const QString &title, const QString &text, cons
 void MainWindow::notifySeen(int key, int channel, int kinds, const QString &title, const QString &text, const QString &live, int fresh, int milliseconds, const std::function<void()> &run)
 {
     const QDateTime when = QDateTime::currentDateTime();
-    const auto recording = [this, channel, when] { showMoment(channel, when); };
+    const auto recording = [this, channel, there = devices::now(channel)] { showMoment(channel, there); };
     Notice &n = m_notices[key];
     n = {n.id, title, text, {{QStringLiteral("live"), live, run}, {QStringLiteral("recording"), tr("Recording"), recording}},
          [=] { when.msecsTo(QDateTime::currentDateTime()) > fresh ? recording() : run(); }, milliseconds, ++m_serial, false};
@@ -1606,6 +1620,10 @@ void MainWindow::heard(int number, const QHash<int, bool> &online)
         return;
     Link &l = m_links[number];
     const QString device = devices::get(number).name;
+    if (l.misses) { // after a power cut its clock may be anywhere, and needs a moment to be right again
+        m_clockLooks.remove(number);
+        QTimer::singleShot(30'000, this, [this, number] { askClock(number); });
+    }
     if (std::exchange(l.away, false))
         tellPresence(3'000'000 + number, tr("%1 is back online").arg(device), tr("It's responding again."));
     l.misses = 0;
@@ -2567,9 +2585,19 @@ void MainWindow::retry()
 void MainWindow::gather()
 {
     m_cams.clear();
+    QStringList names;
     for (const Link &l : std::as_const(m_links))
-        if (l.ready)
+        if (l.ready) {
             m_cams += l.cams;
+            for (const Camera &c : l.cams)
+                names << c.name;
+        }
+    for (const auto &r : std::as_const(m_settings.recorders))
+        names << r.name;
+    if (!std::ranges::all_of(names, [this](const QString &n) { return n.trimmed().isEmpty() || m_settings.reportNames.contains(n); })) {
+        m_settings.remember(names);
+        m_settings.save();
+    }
     // Two front doors: in lists, alerts and file names it has to be clear which.
     QHash<QString, QSet<int>> on;
     for (const Camera &c : std::as_const(m_cams))
@@ -2638,25 +2666,11 @@ void MainWindow::apply()
     m_alertSettings->setCameras(firstLenses(m_cams), {});
     m_groupingSettings->setCameras(firstLenses(m_cams), {});
     tellLabels(0, 0, -1);
-    QList<Device> clocks; // the page about the recorder asks for that of the first one anyway
-    for (const Device &d : all)
+    for (const Device &d : all) // the page about the recorder asks for that of the first one anyway
         if (const QString at = addressOf(d); d.number != shown && !m_clocksAsked.contains(at)) {
             m_clocksAsked << at;
-            clocks << d;
+            askClock(d.number);
         }
-    if (!clocks.isEmpty())
-        runAsync(this, [clocks] {
-            QHash<int, qint64> ahead;
-            for (const Device &d : clocks)
-                try {
-                    ahead[d.number] = NvrHttp(d.ep, d.cert).ahead();
-                } catch (const bc::Error &) { // then its page says so, once opened
-                }
-            return ahead;
-        }, [this](const QHash<int, qint64> &ahead) {
-            for (auto i = ahead.begin(); i != ahead.end(); ++i)
-                clockSeen(i.key(), *i);
-        }, [](const QString &) {});
     runAsync(this, [all] {
         QHash<int, int> able;
         for (const Device &d : all)
@@ -2699,11 +2713,33 @@ void MainWindow::apply()
         m_toast->hide();
 }
 
-// Its times are shown as they come, so what happened "now" would be found at another time.
+void MainWindow::askClock(int number)
+{
+    const Device d = devices::get(number);
+    if (d.valid())
+        runAsync(this, [d] { return NvrHttp(d.ep, d.cert).ahead(); }, [this, number](qint64 ahead) { clockSeen(number, ahead); },
+                 [this, at = addressOf(d)](const QString &) { m_clocksAsked.remove(at); }); // its page says why, once opened
+}
+
+// Its times are shown as they come. What happens "now" is looked for by its clock, see devices::now().
 void MainWindow::clockSeen(int number, qint64 ahead)
 {
     const Device d = devices::get(number);
-    if (qAbs(ahead) <= 30 || !d.valid() || m_clocksTold.contains(addressOf(d)))
+    if (!d.valid())
+        return;
+    const bool back = ahead < devices::ahead(devices::base(number)) - 5;
+    devices::setAhead(number, ahead);
+    if (back)
+        m_events->clockSetBack(number);
+    if (qAbs(ahead) <= 30) { // or is right again
+        m_clocks.remove(number);
+        m_clocksTold.remove(addressOf(d));
+        m_clockLooks.remove(number);
+        return;
+    }
+    if (int &looks = m_clockLooks[number]; looks < 2) // a time server may be about to put it right
+        QTimer::singleShot(looks++ ? 300'000 : 60'000, this, [this, number] { askClock(number); });
+    if (m_clocksTold.contains(addressOf(d)))
         return;
     m_clocksTold << addressOf(d);
     m_clocks[number] = ahead;
@@ -2726,7 +2762,7 @@ void MainWindow::tellClocks()
     names.sort();
     note(names.size() == 1 ? tr("The clock of %1 is %2, so times may not match. Check it in Settings, under Clock.").arg(names.first(), clockText(*off.begin()))
                            : tr("The clocks of %1 don't match this computer, so times may be off. Check them in Settings, under Clock.").arg(names.join(QStringLiteral(", "))),
-         tr("Open settings"), [this, number = off.begin().key()] {
+         tr("Open settings"), [this, number = *std::min_element(off.keyBegin(), off.keyEnd())] {
              showSettings();
              if (m_pages->currentWidget() == m_setup)
                  m_setup->open(SettingsPage::recorder(number));
@@ -2783,6 +2819,7 @@ void MainWindow::removeDevice(int number)
         if (*i && devices::numberOf(i.key()) == number)
             delete *i;
     liveline::hurry(devices::get(number).ep);
+    m_clocksAsked.remove(addressOf(devices::get(number)));
     devices::remove(number);
     apply();
 }
@@ -3138,7 +3175,7 @@ void MainWindow::saveLast(int channel, int seconds)
         for (const Camera &c : std::as_const(m_cams))
             if (devices::numberOf(c.channel) == devices::numberOf(channel))
                 same << c;
-        const QDateTime to = now.addSecs(ahead);
+        const QDateTime to = devices::moved(now, ahead);
         offerSave(same, {channel}, to.addSecs(-seconds), to, ready, cameraName(channel));
     }, [this](const QString &e) { note(e); });
 }

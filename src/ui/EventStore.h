@@ -33,6 +33,7 @@ public:
     };
     const Found *found(int channel, const QDate &day) const; // null if nobody asked yet
     // What there was from a time on. Events that were known from then on, or that were still going on, are replaced.
+    void clockSetBack(int number, const QDateTime &now); // of that recorder: what was known up to later than now isn't complete
     void learn(int channel, const QDate &day, const QDateTime &from, const QDateTime &until, const QList<Detection> &found);
     void keep(const QList<QDate> &days) { m_keep = days; } // these aren't forgotten, however old
     static QString key(int channel, const Detection &d);

@@ -30,7 +30,7 @@ struct Line {
 };
 static QMutex mutex;
 static QList<Line> lines;
-static QStringList secrets;
+static QStringList secrets, folders;
 static QString file;
 static QStringList earlier;
 static qint64 written = 0, most = kMost;
@@ -44,6 +44,10 @@ static QString cleaned(QString t)
     t.replace(login, QStringLiteral("://")).replace(field, QStringLiteral("\\1=<hidden>"));
     for (const QString &s : std::as_const(secrets))
         t.replace(s, QStringLiteral("<hidden>"));
+    for (const QString &f : std::as_const(folders))
+        for (const QString &path : {f, QDir::toNativeSeparators(f)})
+            if (const auto at = t.indexOf(path); at >= 0 && at + path.size() + 1 < t.size() && (t[at + path.size()] == u'/' || t[at + path.size()] == u'\\'))
+                t = t.left(at + path.size() + 1) + QStringLiteral("…");
     return t.simplified().left(400);
 }
 
@@ -178,6 +182,14 @@ void secret(const QString &what)
         secrets << what;
 }
 
+void names(const QString &folder)
+{
+    QMutexLocker lock(&mutex);
+    const QString f = QDir::cleanPath(folder);
+    if (f.size() > 1 && !folders.contains(f))
+        folders << f;
+}
+
 static void put(const QString &area, const QString &text, bool onlyNew)
 {
     QMutexLocker lock(&mutex);
@@ -221,10 +233,12 @@ void clear()
 
 void Scrubber::hide(const QString &what, const QString &instead)
 {
-    const QString w = what.trimmed();
+    const QString w = what.trimmed(), once = what.simplified(); // the log has no two spaces in a row
     if (w.size() < 2)
         return;
     m_known.append({w, instead});
+    if (once != w)
+        m_known.append({once, instead});
     std::stable_sort(m_known.begin(), m_known.end(), [](const Known &a, const Known &b) { return a.what.size() > b.what.size(); });
 }
 
@@ -263,9 +277,12 @@ QString Scrubber::clean(QString t, bool names) const
     };
     for (const Known &k : m_places)
         swap(k);
-    if (names)
+    if (names) {
         for (const Known &k : m_known)
             swap(k);
+        static const QRegularExpression quoted(QStringLiteral("“[^”\n]*”")); // groups and a doorbell's messages
+        t.replace(quoted, QStringLiteral("“<name>”"));
+    }
     if (const QString home = QDir::homePath(); home.size() > 1)
         t.replace(home, QStringLiteral("~")).replace(QDir::toNativeSeparators(home), QStringLiteral("~"));
     for (const auto &[what, instead] : looks)

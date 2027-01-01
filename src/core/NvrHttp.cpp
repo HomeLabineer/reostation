@@ -20,6 +20,7 @@
 #include <QTimer>
 #include <QTimeZone>
 #include <QUrlQuery>
+#include <memory>
 #include <utility>
 
 using bc::Error;
@@ -39,8 +40,9 @@ struct SignIn {
     QByteArray cert;
     QString token;
 };
-static QMutex signInMutex;
+static QMutex signInMutex; // for the lists, never held while a device is asked
 static QHash<QString, SignIn> signIns;
+static QHash<QString, std::shared_ptr<QMutex>> turns; // one signs in at a time, but at each device: one that is silent doesn't hold up the others
 
 NvrHttp::NvrHttp(const bc::Endpoint &ep, const QByteArray &pinned) : m_ep(ep), m_cert(pinned) {}
 
@@ -49,6 +51,11 @@ QString NvrHttp::key() const { return QStringLiteral("%1@%2:%3").arg(m_ep.user, 
 void NvrHttp::signOut()
 {
     QMutexLocker lock(&signInMutex);
+    const auto before = turns;
+    lock.unlock();
+    for (const auto &turn : before) // whoever is still signing in leaves something to sign out of
+        QMutexLocker over(turn.get());
+    lock.relock();
     const auto all = std::exchange(signIns, {});
     lock.unlock();
     closing = false; // the goodbye still has to get through
@@ -144,12 +151,20 @@ QJsonObject NvrHttp::post(const QString &command, const QJsonObject &param, int 
 void NvrHttp::login(const QString &expired)
 {
     QMutexLocker lock(&signInMutex);
-    const auto known = signIns.constFind(key());
+    auto &mine = turns[key()];
+    if (!mine)
+        mine = std::make_shared<QMutex>();
+    const auto turn = mine;
+    lock.unlock();
+    const QMutexLocker waited(turn.get());
+    lock.relock();
+    const SignIn known = signIns.value(key());
+    lock.unlock();
     // A new password has to prove itself.
-    if (known != signIns.constEnd() && known->token != expired && known->ep.password == m_ep.password) {
+    if (!known.token.isEmpty() && known.token != expired && known.ep.password == m_ep.password) {
         if (m_cert.isEmpty())
-            m_cert = known->cert;
-        m_token = known->token;
+            m_cert = known.cert;
+        m_token = known.token;
         return;
     }
     if (bc::rejected(m_ep))
@@ -168,6 +183,7 @@ void NvrHttp::login(const QString &expired)
         throw Error(QStringLiteral("Couldn't sign in to %1. %2").arg(m_ep.host, why));
     }
     m_token = get(r, {"value", "Token", "name"}).toString();
+    lock.relock();
     signIns[key()] = {m_ep, m_cert, m_token};
 }
 

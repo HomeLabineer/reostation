@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 HomeLabineer and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "EventStore.h"
+#include "Devices.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -31,13 +32,18 @@ const EventStore::Found *EventStore::found(int channel, const QDate &day) const
 
 void EventStore::learn(int channel, const QDate &day, const QDateTime &from, const QDateTime &until, const QList<Detection> &found)
 {
-    m_found.removeIf([&](const auto &i) { return i.key().second < until.date().addDays(-14) && i.key().second != day && !m_keep.contains(i.key().second); }); // older ones are hardly opened twice
+    m_found.removeIf([&](const auto &i) { return devices::numberOf(i.key().first) == devices::numberOf(channel) && i.key().second < until.date().addDays(-14) && i.key().second != day && !m_keep.contains(i.key().second); }); // older ones are hardly opened twice
     Found &f = m_found[{channel, day}];
     f.all.removeIf([&](const Detection &old) {
         return old.start >= from || std::any_of(found.begin(), found.end(), [&](const Detection &d) { return d.start == old.start; });
     });
     f.all += found;
     f.until = until;
+}
+
+void EventStore::clockSetBack(int number, const QDateTime &now)
+{
+    m_found.removeIf([&](const auto &i) { return devices::numberOf(i.key().first) == number && i->until > now; });
 }
 
 QString EventStore::key(int channel, const Detection &d)
